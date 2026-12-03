@@ -28,6 +28,7 @@ import numpy as np
 from . import (
     __version__,
     batch,
+    bioformats,
     build,
     config,
     curation,
@@ -208,7 +209,9 @@ class App:
         self._rows = rows
         return {"version": __version__, "build": build(), "app_python": sys.version.split()[0], "home": str(home()),
                 "default_python": models.default_python(), **self.program, "networks": rows, "installed": models.installed(), "gpu_ready": models.gpu_ready(),
-                "can_install": bool(self._installer()), "install": self.install}
+                "can_install": bool(self._installer()), "install": self.install,
+                "bioformats": {"installed": bioformats.installed(), "python": bioformats.python(),
+                               "version": None if busy else bioformats.version()}}
 
     # ---- installing a network from the Settings page (installer/install.py --networks-only)
     @staticmethod
@@ -223,7 +226,7 @@ class App:
 
     def install_network(self, body: dict) -> dict:
         net = str(body.get("network", ""))
-        if net not in models.NETWORKS:
+        if net not in models.NETWORKS and net != "bioformats":
             raise ApiError("no such network")
         if self.install["running"]:
             raise ApiError(f"{self.install['network']} is being installed")
@@ -233,6 +236,22 @@ class App:
         uv, script, target = found
         models.stop_all()  # Windows cannot replace files of a package that a running network has open
         self.install = {"network": net, "running": True, "lines": [], "ok": None}
+        if net == "bioformats":  # Java and Bio-Formats in an environment of their own (bioformats.py)
+            def say(line):
+                self.install["lines"] = (self.install["lines"] + [line])[-12:]
+
+            def go_bf():
+                try:
+                    self.install["ok"] = bioformats.install(uv, say)
+                except OSError as e:
+                    say(str(e))
+                    self.install["ok"] = False
+                if not self.install["ok"]:
+                    say("Installing Bio-Formats failed. It needs the internet (about 120 MB).")
+                self.install["running"] = False
+
+            threading.Thread(target=go_bf, daemon=True).start()
+            return self.install
         cmd = [uv, "run", "--no-project", "--python", "3.12", script, "--target", target, "--uv", uv,
                "--networks", net, "--networks-only", "--device", "auto" if self.program.get("gpu", True) else "cpu"]
 

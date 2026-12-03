@@ -46,7 +46,8 @@ and Linux `.venv/bin/python`) runs every installed network on a made-up image.
 4. **Settings**: which networks are installed, whether they use the graphics card, and which Python runs
    them (your own Cellpose environment can be given there).
 
-Images: TIFF (ImageJ, OME), Zeiss CZI and Leica LIF; 2D, stacks, time-lapse.
+Images: TIFF (ImageJ, OME), Zeiss CZI, Leica LIF, Imaris IMS, Nikon ND2 and DeltaVision DV; other formats through
+Bio-Formats (installed from the Settings page); 2D, stacks, time-lapse.
 
 ## For developers
 

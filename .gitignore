@@ -22,3 +22,4 @@ CLAUDE.md
 .claude/
 Foci-analyzer.code-workspace
 tools/decon_benchmark/real_results/
+bioformats-env/

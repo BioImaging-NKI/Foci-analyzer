@@ -1,6 +1,6 @@
 [project]
 name = "foci-analyzer"
-version = "2.0.0b6"
+version = "2.0.0b7"
 description = "Detection, quantification and colocalization of foci in nuclei and cells (Python successor of the Foci Analyzer Fiji macro)"
 readme = "README.md"
 authors = [{ name = "Bram van den Broek" }]
@@ -17,6 +17,10 @@ dependencies = [
     "plotly>=7.1.0",
     "roifile>=2024.9",
     "liffile>=2026.11.12",
+    "h5py>=3.11",
+    "nd2>=0.10",
+    "mrc>=0.3",
+    "imagecodecs>=2024.9",
 ]
 
 [project.scripts]

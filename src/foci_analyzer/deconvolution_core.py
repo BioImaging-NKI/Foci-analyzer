@@ -71,7 +71,7 @@ class TorchBackend:
 
     def __init__(self, device: str = "cpu"):
         import torch
-        import torch.fft  # noqa: F401  (a module of its own in older versions)
+        import torch.fft
         self.torch, self.device = torch, device
 
     def array(self, a):

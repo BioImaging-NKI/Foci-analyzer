@@ -1,6 +1,8 @@
 """Reading images. Every image becomes an array in the order T, C, Z, Y, X with its calibration.
 
-TIFF (also ImageJ and OME), Zeiss CZI (every scene is an image) and Leica LIF (every series is an image).
+TIFF (also ImageJ and OME), Zeiss CZI (every scene is an image), Leica LIF (every series is an image), Imaris IMS,
+Nikon ND2 (every position is an image) and DeltaVision DV. Other microscope formats go through Bio-Formats
+(bioformats.py), when it is installed.
 """
 
 from __future__ import annotations
@@ -11,6 +13,8 @@ from pathlib import Path
 import numpy as np
 import tifffile
 
+from . import bioformats
+
 
 def _czi():
     try:
@@ -20,7 +24,7 @@ def _czi():
                          "it, for example an Intel Mac); export the images as TIFF") from e
     return czi
 
-EXTENSIONS = (".tif", ".tiff", ".czi", ".lif")
+EXTENSIONS = (".tif", ".tiff", ".czi", ".lif", ".ims", ".nd2", ".dv", ".r3d", *bioformats.EXTENSIONS)
 _MICRON = {"micron", "microns", "um", "µm", "μm", "\\u00b5m"}
 _AXES = "TCZYX"
 
@@ -145,21 +149,28 @@ def _objective_na(name: str) -> tuple[float | None, str | None]:
     return (float(m.group(1)) if m else None), imm
 
 
-def _ome_optics(xml: str, channels: int) -> dict | None:
-    """Optics from OME-XML: the objective of the (first) image, and per channel its wavelengths and pinhole."""
+def _local(e) -> str:
+    return e.tag.rsplit("}", 1)[-1]
+
+
+def _ome_image_element(xml: str, index: int):
+    """(the root, the Image element number `index`) of OME-XML, or (None, None)."""
     import xml.etree.ElementTree as ET
     try:
         root = ET.fromstring(xml)
     except ET.ParseError:
-        return None
+        return None, None
+    images = [e for e in root.iter() if _local(e) == "Image"]
+    return root, images[index] if index < len(images) else None
 
-    def local(e):
-        return e.tag.rsplit("}", 1)[-1]
 
-    objectives = {e.get("ID"): e for e in root.iter() if local(e) == "Objective"}
-    image = next((e for e in root.iter() if local(e) == "Image"), None)
+def _ome_optics(xml: str, channels: int, index: int = 0) -> dict | None:
+    """Optics from OME-XML: the objective of the image, and per channel its wavelengths and pinhole."""
+    root, image = _ome_image_element(xml, index)
     if image is None:
         return None
+    local = _local
+    objectives = {e.get("ID"): e for e in root.iter() if local(e) == "Objective"}
     setting = next((e for e in image.iter() if local(e) == "ObjectiveSettings"), None)
     obj = objectives.get(setting.get("ID")) if setting is not None else next(iter(objectives.values()), None)
     chans = [e for e in image.iter() if local(e) == "Channel"]
@@ -255,10 +266,43 @@ def _ome_calibration(xml: str) -> tuple[float | None, float | None, float | None
     return value("PhysicalSizeX", _LENGTH, "µm"), value("PhysicalSizeZ", _LENGTH, "µm"), value("TimeIncrement", _TIME, "s")
 
 
+def ome_image(xml: str, index: int, channels: int):
+    """Pixel size, Z spacing (µm), frame interval (s), channel colors and optics of image `index` of OME-XML (as
+    Bio-Formats gives it)."""
+    _, image = _ome_image_element(xml, index)
+    if image is None:
+        return None, None, None, None, None
+    pixels = next((e for e in image if _local(e) == "Pixels"), None)
+    px = z = interval = None
+    found = []
+    if pixels is not None:
+        def value(name, units, default):
+            try:
+                v = pixels.get(name)
+                return float(v) * units[pixels.get(f"{name}Unit") or default] if v else None
+            except (ValueError, KeyError):
+                return None
+        px, z, interval = value("PhysicalSizeX", _LENGTH, "µm"), value("PhysicalSizeZ", _LENGTH, "µm"), \
+            value("TimeIncrement", _TIME, "s")
+        for ch in (e for e in pixels if _local(e) == "Channel"):
+            c = ch.get("Color")
+            try:
+                v = int(c) & 0xFFFFFFFF  # RGBA as a signed 32-bit number
+                found.append(_hex(((v >> 24) & 255, (v >> 16) & 255, (v >> 8) & 255)))
+            except (TypeError, ValueError):
+                found.append(None)
+    colors = _colors(found, channels) if found else None
+    if colors and all(c in ("#ffffff", None) for c in colors):
+        colors = None
+    return px, z, interval, colors, _ome_optics(xml, channels, index)
+
+
 def list_series(path: str | Path) -> list[str]:
     """The names of the images in a file; one empty name for a file with a single image."""
     path = Path(path)
     ext = path.suffix.lower()
+    if bioformats.handles(path):
+        return bioformats.list_series(path)
     if ext == ".lif":
         import liffile
         with liffile.LifFile(path) as lif:
@@ -268,6 +312,13 @@ def list_series(path: str | Path) -> list[str]:
         with czi.open_czi(str(path)) as doc:
             scenes = sorted(doc.scenes_bounding_rectangle)
         return [f"scene {s + 1}" for s in scenes] if len(scenes) > 1 else [""]
+    if ext == ".nd2":
+        import nd2
+        with nd2.ND2File(path) as f:
+            n = f.sizes.get("P", 1)
+        return [f"position {i + 1}" for i in range(n)] if n > 1 else [""]
+    if ext == ".ims":
+        _ims_open(path).close()  # a file that is not an Imaris file is a remark in the image list
     return [""]
 
 
@@ -406,6 +457,176 @@ def _read_lif(path: Path, series: int):
     return arr, info
 
 
+def _num(v) -> float | None:
+    try:
+        f = float(v)
+        return f if np.isfinite(f) else None
+    except (TypeError, ValueError):
+        return None
+
+
+# ---- Imaris (.ims): HDF5. DataSet/ResolutionLevel 0/TimePoint t/Channel c/Data (Z, Y, X, padded to whole blocks),
+# the description in DataSetInfo (its attributes are arrays of single characters)
+def _ims_open(path: Path):
+    import h5py
+    try:
+        f = h5py.File(path, "r")
+    except OSError as e:
+        raise ValueError(f"not an Imaris file that can be read ({e})") from e
+    if "DataSet" not in f or "DataSetInfo" not in f:
+        f.close()
+        raise ValueError("not an Imaris file (no DataSet)")
+    return f
+
+
+def _ims_attrs(group) -> dict[str, str]:
+    out = {}
+    for k, v in group.attrs.items():
+        a = np.asarray(v).ravel()
+        try:
+            out[k] = bytes(a).decode("utf-8", "replace") if a.dtype.kind == "S" else str(a[0])
+        except (TypeError, ValueError, IndexError):
+            pass
+    return out
+
+
+def _ims_modality(v: str) -> str | None:
+    m = v.lower().replace(" ", "")
+    if "wf" in m or "widefield" in m:  # Huygens: IncohWFMicr; Imaris: Wide Field
+        return "widefield"
+    if "conf" in m or "nipkow" in m or "spinning" in m:
+        return "confocal"
+    return None
+
+
+def _read_ims(path: Path):
+    from datetime import datetime
+    with _ims_open(path) as f:
+        level = f["DataSet/ResolutionLevel 0"]
+        times = sorted(level, key=lambda k: int(k.split()[-1]))
+        chans = sorted(level[times[0]], key=lambda k: int(k.split()[-1]))
+        meta = f["DataSetInfo"]
+        image = _ims_attrs(meta["Image"]) if "Image" in meta else {}
+        first = level[times[0]][chans[0]]
+        a = _ims_attrs(first)
+        shape = first["Data"].shape
+        nz, h, w = (int(_num(a.get(k)) or _num(image.get(k[-1])) or n)
+                    for k, n in zip(("ImageSizeZ", "ImageSizeY", "ImageSizeX"), shape))
+        arr = np.zeros((len(times), len(chans), nz, h, w), first["Data"].dtype)
+        for t, tk in enumerate(times):
+            for c, ck in enumerate(chans):
+                arr[t, c] = level[tk][ck]["Data"][:nz, :h, :w]  # without the padding of the blocks
+        ext = [_num(image.get(k)) for k in ("ExtMin0", "ExtMax0", "ExtMin2", "ExtMax2")]
+        px = (ext[1] - ext[0]) / w if None not in ext[:2] else None
+        z = (ext[3] - ext[2]) / nz if None not in ext[2:] else None
+        unit = str(image.get("Unit", "um")).strip()
+        if unit.lower() not in _MICRON:
+            k = _LENGTH.get(unit)
+            px, z = (px * k if px else None, z * k if z else None) if k else (None, None)
+        tinfo = _ims_attrs(meta["TimeInfo"]) if "TimeInfo" in meta else {}
+        stamps = []
+        for i in range(1, len(times) + 1):
+            try:
+                stamps.append(datetime.fromisoformat(tinfo.get(f"TimePoint{i}", "").strip().replace(" ", "T")))
+            except ValueError:
+                break
+        interval = ((stamps[-1] - stamps[0]).total_seconds() / (len(stamps) - 1) or None) if len(stamps) > 1 else None
+        cinfo = [_ims_attrs(meta[f"Channel {c}"]) if f"Channel {c}" in meta else {} for c in range(len(chans))]
+        ics = _ims_attrs(meta["ICS"]) if "ICS" in meta else {}
+    info = _info(path, path.stem, arr, px if px and px > 0 else None, z if z and z > 0 else None, 0, interval)
+    found = []
+    for ci in cinfo:
+        try:
+            rgb = [float(v) for v in ci.get("Color", "").split()[:3]]
+            found.append(_hex([round(255 * min(1.0, max(0.0, v))) for v in rgb]) if len(rgb) == 3 else None)
+        except ValueError:
+            found.append(None)
+    info.colors = _colors(found, info.channels)
+    modes = {_ims_modality(ci.get("SensorType") or ci.get("MicroscopeMode") or "") for ci in cinfo} - {None}
+    info.optics = _optics(modes.pop() if len(modes) == 1 else None, image.get("NumericalAperture"),
+                          ics.get("Refraction index of design medium") or image.get("LensRefractiveIndex"), None,
+                          image.get("ObjectiveName") or image.get("Objective"),
+                          [ci.get("LSMExcitationWavelength") for ci in cinfo],
+                          [ci.get("LSMEmissionWavelength") for ci in cinfo], None, info.channels)
+    return arr, info
+
+
+# ---- Nikon ND2 (the nd2 package): every position (P) is an image
+def _read_nd2(path: Path, series: int):
+    import nd2
+    with nd2.ND2File(path) as f:
+        sizes = dict(f.sizes)
+        axes = "".join(sizes)
+        if "P" in axes:  # only the frames of this position
+            data = np.asarray(np.take(f.to_dask(), series, axis=axes.index("P")))
+            axes = axes.replace("P", "")
+        else:
+            data = np.asarray(f.asarray())
+        arr = _to_tczyx(data, axes)
+        vs = f.voxel_size()
+        chans = list(getattr(f.metadata, "channels", None) or [])
+        interval = None
+        for loop in f.experiment or []:
+            if getattr(loop, "type", "") == "TimeLoop":
+                period = getattr(loop.parameters, "periodMs", None)
+                interval = float(period) / 1000 if period else None
+    n = sizes.get("P", 1)
+    calibrated = bool(chans) and vs.x and vs.x != 1
+    info = _info(path, path.stem + (f" position {series + 1}" if n > 1 else ""), arr,
+                 vs.x if calibrated else None, vs.z, series, interval)
+    found, ex, em, ph, modes = [], [], [], [], set()
+    na = index = objective = None
+    for ch in chans:
+        try:
+            rgb = int(ch.channel.colorRGB)  # 0x00BBGGRR
+            found.append(_hex((rgb & 255, (rgb >> 8) & 255, (rgb >> 16) & 255)))
+        except (AttributeError, TypeError, ValueError):
+            found.append(None)
+        mic = getattr(ch, "microscope", None)
+        flags = [str(x).lower() for x in (getattr(mic, "modalityFlags", None) or [])]
+        modes.add("confocal" if any("confocal" in x for x in flags)
+                  else "widefield" if any("widefield" in x for x in flags) else None)
+        na = na or getattr(mic, "objectiveNumericalAperture", None)
+        index = index or getattr(mic, "immersionRefractiveIndex", None)
+        objective = objective or getattr(mic, "objectiveName", None)
+        ex.append(getattr(ch.channel, "excitationLambdaNm", None))
+        em.append(getattr(ch.channel, "emissionLambdaNm", None))
+        try:  # the pinhole (µm, at the pinhole) in Airy units
+            ph.append(float(mic.pinholeDiameterUm)
+                      / (1.22 * float(em[-1]) / 1000 / float(na) * float(mic.objectiveMagnification)))
+        except (AttributeError, TypeError, ValueError, ZeroDivisionError):
+            ph.append(None)
+    info.colors = _colors(found, info.channels)
+    modes -= {None}
+    info.optics = _optics(modes.pop() if len(modes) == 1 else None, na, index, objective, objective, ex, em, ph,
+                          info.channels)
+    return arr, info
+
+
+# ---- DeltaVision (.dv, .r3d; the mrc package): a widefield microscope
+def _read_dv(path: Path):
+    import mrc
+    with mrc.DVFile(path) as f:
+        sizes = f.sizes  # asarray() drops axes of size 1
+        arr = _to_tczyx(np.asarray(f.asarray()).reshape([sizes[a] for a in f.axes]), f.axes)
+        vs, lens, md = f.voxel_size, f.lens, f.metadata
+    ext = md.get("extended_header") or {}
+    head = md.get("header") or {}
+    t, c = arr.shape[:2]
+    interval = None
+    if t > 1:
+        try:
+            interval = (ext[f"T{t - 1}C0Z0"]["timeStampSeconds"] - ext["T0C0Z0"]["timeStampSeconds"]) / (t - 1) or None
+        except (KeyError, TypeError):
+            pass
+    info = _info(path, path.stem, arr, vs.x or None, vs.z, 0, interval)
+    ex = [(ext.get(f"T0C{i}Z0") or {}).get("exWavelen") for i in range(c)]
+    em = [(ext.get(f"T0C{i}Z0") or {}).get("emWavelen") or head.get(f"wave{i + 1}") for i in range(c)]
+    na, imm = _objective_na(str(lens or ""))
+    info.optics = _optics("widefield", na, None, imm, str(lens) if lens else None, ex, em, None, c)
+    return arr, info
+
+
 def read_image(path: str | Path, series: int = 0) -> tuple[np.ndarray, ImageInfo]:
     """The pixels (T, C, Z, Y, X) and the description of an image file."""
     path = Path(path)
@@ -414,4 +635,12 @@ def read_image(path: str | Path, series: int = 0) -> tuple[np.ndarray, ImageInfo
         return _read_czi(path, series)
     if ext == ".lif":
         return _read_lif(path, series)
+    if ext == ".ims":
+        return _read_ims(path)
+    if ext == ".nd2":
+        return _read_nd2(path, series)
+    if ext in (".dv", ".r3d"):
+        return _read_dv(path)
+    if bioformats.handles(path):
+        return bioformats.read_image(path, series)
     return _read_tiff(path)

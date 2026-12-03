@@ -191,8 +191,8 @@ def env_for(python: str) -> dict:
 class Worker:
     """One running `model_worker.py`; requests go through it one at a time."""
 
-    def __init__(self, python: str):
-        self.python = python
+    def __init__(self, python: str, script: str = "model_worker.py"):
+        self.python, self.script = python, script
         self.lock = threading.Lock()
         self.proc: subprocess.Popen | None = None
         self.done: set[str] = set()  # operations that ran in this process: their network is in memory
@@ -200,7 +200,7 @@ class Worker:
         self.log = Path(self.dir) / "worker.log"
 
     def _start(self) -> None:
-        script = Path(__file__).with_name("model_worker.py")
+        script = Path(__file__).with_name(self.script)
         self.proc = subprocess.Popen(
             [self.python, "-u", str(script)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=self.log.open("ab"), text=True, encoding="utf-8",

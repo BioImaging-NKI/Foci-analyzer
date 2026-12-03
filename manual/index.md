@@ -32,7 +32,7 @@ conditions.</p>
 
 -   :material-folder-multiple-image:{ .lg } **1 · Experiment**
 
-    Open images or folders, one condition per group to compare. TIFF, CZI and LIF; 2D, stacks and
+    Open images or folders, one condition per group to compare. TIFF, CZI, LIF, IMS, ND2, DV and, with Bio-Formats, many more; 2D, stacks and
     time-lapses, also large stitched images. [The Experiment page](guide/experiment.md)
 
 -   :material-tune-variant:{ .lg } **2 · Settings**

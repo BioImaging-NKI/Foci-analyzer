@@ -102,10 +102,9 @@ def _synthetic():
 @pytest.mark.parametrize("dimension", ["3D", "max projection"])
 @pytest.mark.parametrize("method", ["watershed", "multi-scale"])
 def test_pipeline_with_deconvolution(dimension, method):
-    from test_analysis import PX, settings
-
     from foci_analyzer import pipeline
     from foci_analyzer.stages import StageCache
+    from test_analysis import PX, settings
     data, info, spots = _synthetic()
     s = settings(method=method)
     s.foci_general.dimension = dimension
@@ -131,10 +130,9 @@ def test_pipeline_with_deconvolution(dimension, method):
 
 
 def test_pipeline_no_deconvolution_without_stack_or_microscope():
-    from test_analysis import settings, synthetic
-
     from foci_analyzer import pipeline
     from foci_analyzer.stages import StageCache
+    from test_analysis import settings, synthetic
     data, info, _ = synthetic(slices=1)
     s = settings()
     s.foci_general.deconvolve = True
@@ -173,10 +171,9 @@ def test_resolve_from_file_and_estimates():
 
 
 def test_viewer_gets_the_deconvolved_image():
-    from test_analysis import settings
-
     from foci_analyzer import pipeline, server
     from foci_analyzer.stages import StageCache
+    from test_analysis import settings
     data, info, _ = _synthetic()
     s = settings()
     s.foci_general.dimension = "max projection"

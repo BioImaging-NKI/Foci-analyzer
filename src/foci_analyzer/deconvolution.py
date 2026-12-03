@@ -108,8 +108,8 @@ def resolve(info, cal, general, fc) -> tuple[Optics | None, list[str]]:
     notes = []
     modality = general.microscope if general.microscope != "from file" else f.get("modality")
     if modality not in MODALITIES:
-        return None, ["no deconvolution: the file does not say whether the microscope is widefield or confocal; "
-                      "choose it under Foci (Microscope)"]
+        return None, [("no deconvolution: the file does not say whether the microscope is widefield or confocal; "
+                       "choose it under Foci (Microscope)")]
     NA = general.numerical_aperture or f.get("NA")
     if not NA:
         NA = estimated_na(cal.pixel_size, modality)

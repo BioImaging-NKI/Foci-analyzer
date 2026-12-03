@@ -54,6 +54,9 @@ function renderImages() {
     el("td", { class: analyzedMark(im.id), textContent: analyzedMark(im.id) ? "✓" : "", title: analyzedTitle(im.id) }), el("td", { textContent: im.name }), el("td", { textContent: im.condition }), el("td", { class: "path", textContent: im.folder, title: im.folder })));
   $("image-count").textContent = S.images.length ? `(${S.images.length})` : "";
   $("remarks").replaceChildren(...S.remarks.map((r) => el("li", { textContent: r })));
+  if (S.remarks.some((r) => r.includes("Bio-Formats, which is not installed")))
+    $("remarks").prepend(el("li", { class: "bad" }, "Some files need Bio-Formats to be read. ",
+      el("button", { class: "primary", textContent: "Install Bio-Formats…", onclick: goBioformats })));
   const sel = $("image-select"); sel.replaceChildren(el("option", { value: "", textContent: "Choose an image…" }));
   for (const im of S.images) {
     const m = analyzedMark(im.id);
@@ -983,6 +986,26 @@ $("cancel").onclick = async () => {
 };
 
 // ---------------------------------------------------------------- settings page
+function goBioformats() {  // the Bio-Formats card of the Settings page, for files that need it
+  showPage("settings");
+  const card = $("bioformats-card");
+  card.scrollIntoView({ behavior: "smooth", block: "center" });
+  card.classList.add("flash"); setTimeout(() => card.classList.remove("flash"), 2500);
+}
+function renderBioformats(p) {
+  const bf = p.bioformats || {}, busy = p.install.running && p.install.network === "bioformats";
+  $("bioformats").classList.remove("muted");
+  $("bioformats").replaceChildren(
+    bf.installed && !busy ? el("div", { textContent: `Installed${bf.version ? `: Bio-Formats ${bf.version}` : ""} (${bf.python})` })
+      : !p.can_install ? el("div", { textContent: "Not installed. Run the setup of Foci Analyzer again to be able to install it here." })
+      : el("div", { class: "row" }, el("span", { textContent: busy ? "Installing…" : "Not installed. " }),
+        el("button", { class: "primary", textContent: busy ? "Installing…" : "Install Bio-Formats", disabled: p.install.running,
+          title: "Download Java and Bio-Formats into the folder of Foci Analyzer (about 120 MB; a minute or two)",
+          onclick: () => installNetwork("bioformats", "Bio-Formats") })),
+    el("pre", { id: "bioformats-log", hidden: !(busy || (p.install.network === "bioformats" && p.install.ok === false)) || !p.install.lines.length,
+      textContent: p.install.network === "bioformats" ? p.install.lines.join("\n") : "" }));
+}
+
 async function loadProgram(change) {
   status("Asking the networks which versions they have…", false, -1);
   try {
@@ -1007,6 +1030,7 @@ async function loadProgram(change) {
       el("div", { class: "row" }, el("label", { textContent: "Python of the networks" }), helpIcon("The python.exe of the environment that holds the networks, for example C:/PythonProjects/Cellpose4/Scripts/python.exe. Empty = the environment installed with Foci Analyzer. A conda environment works too (…/envs/name/python.exe). A network can have its own in the table above."),
         el("div", { style: "flex:1" }, general), el("button", { class: "primary", textContent: "Apply", onclick: apply })));
     general.style.width = "100%";
+    renderBioformats(p);
     $("program-about").replaceChildren(el("b", { textContent: `Foci Analyzer ${p.version}` }), p.build ? ` (${p.build})` : "",
       ` · Python ${p.app_python} · the window keeps its state in ${p.home}`);
     status("");
@@ -1018,11 +1042,12 @@ async function installNetwork(name, label) {
   const poll = async () => {
     try {
       const st = await (await api("/api/program/install")).json();
-      const log = $("program-log");
+      const log = $(name === "bioformats" ? "bioformats-log" : "program-log");
       if (log) { log.hidden = false; log.textContent = st.lines.join("\n"); log.scrollTop = log.scrollHeight; }
       if (st.running) { status(`Installing ${label}… ${st.lines.at(-1) || ""}`, false, -1); setTimeout(poll, 1500); return; }
       status(st.ok ? `${label} is installed` : `Installing ${label} failed: see the messages on the Settings page`, !st.ok);
       loadProgram();
+      if (st.ok && name === "bioformats") scan();  // the files that needed it are images now
     } catch (e) { status(e.message, true); }
   };
   loadProgram().then(poll);

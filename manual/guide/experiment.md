@@ -31,10 +31,33 @@ in the statistics, with **Test per** *folder* on the Results page.
 The image list updates itself after every change. **Update the image list** looks again in all folders,
 for example after you typed a folder name or copied new images into a folder.
 
+## File types
+
+Foci Analyzer reads these files itself:
+
+| File | From | Notes |
+|---|---|---|
+| `.tif`, `.tiff` | ImageJ/Fiji, OME-TIFF, most programs | pixel size from ImageJ or OME metadata |
+| `.czi` | Zeiss | every scene is an image |
+| `.lif` | Leica | every series is an image; tile scans are placed by stage position |
+| `.ims` | Imaris (Bitplane/Oxford Instruments) | also files Huygens saved as Imaris |
+| `.nd2` | Nikon | every position (multipoint) is an image |
+| `.dv`, `.r3d` | DeltaVision | |
+
+Other microscope files go through **Bio-Formats**, the reader of Fiji, which reads about 150 file types:
+Olympus `.oib`, `.oif`, `.oir` and `.vsi`, Huygens and other `.ics`, Zeiss `.zvi` and `.lsm`, MetaMorph `.nd`
+and `.stk`, Slidebook `.sld`, Volocity `.mvd2`, Abberior `.obf` and `.msr`, Gatan `.dm3` and `.dm4`, Hamamatsu
+`.ndpi` and `.dcimg`, and more. Bio-Formats runs in Java and is not installed with Foci Analyzer. When files in
+the experiment need it, the image list says so with a button **Install Bio-Formats…**, which leads to the
+Settings page. Installing takes a minute or two and about 120 MB (Java included); the files then appear in the
+list. The pixel size, the channel colors and the microscope optics come from the OME metadata that
+Bio-Formats gives.
+
 ## Files with several images
 
-A CZI file with several scenes, or a LIF file with several series, gives one image per scene or series in
-the list (for example *DKO-2-11_0hR_Olap · Series008*). They are analyzed as separate images.
+A CZI file with several scenes, a LIF file with several series, or an ND2 file with several positions, gives
+one image per scene, series or position in the list (for example *DKO-2-11_0hR_Olap · Series008*). They are
+analyzed as separate images.
 
 A tile scan that was not stitched on the microscope opens as one image: every tile goes where the stage was
 when it was taken. Where tiles overlap, the later tile covers the earlier one; the tiles are not aligned on

@@ -2,8 +2,15 @@
 
 Every entry says whether results change.
 
-## Not released yet
+## 2.0.0b7 (2026-12-03)
 
+- New file types: Imaris `.ims` (also Huygens results saved as Imaris), Nikon `.nd2` (every position is an
+  image) and DeltaVision `.dv` / `.r3d`, with their pixel size, channel colors (IMS, ND2) and microscope optics. Results do not change for
+  files that opened before.
+- **Bio-Formats** for all other microscope files (Olympus `.oib`/`.oir`/`.vsi`, `.ics`, `.zvi`, `.lsm`,
+  MetaMorph `.nd`/`.stk`, and more): installed from the Settings page (Java included, about 120 MB). When files in
+  the experiment need it, the image list says so, with a button that leads to the Settings page. Results do
+  not change for files that opened before (TIFF, CZI and LIF keep their own readers).
 - **Deconvolve** (section Foci, off by default): the foci channels of a stack are deconvolved
   (Richardson-Lucy) before the foci are found, with the PSF computed from the optics in the file (CZI, LIF,
   OME-TIFF) or estimated. It helps most for widefield stacks with a projection. Foci Analyzer chooses the
