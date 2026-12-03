@@ -236,3 +236,4 @@ button.small-btn:hover { background: var(--accent); color: #fff; }
 
 .card.flash { outline: 3px solid var(--accent, #2f7cf6); outline-offset: 2px; transition: outline-color 0.5s; }
 .dec-fit { justify-content: space-between; margin: 2px 0 6px; } .dec-fit .seg button { padding: 2px 10px; }
+details.advanced .subhead { margin: 10px 0 2px; padding-top: 6px; border-top: 1px dotted var(--line); color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; }

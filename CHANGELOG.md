@@ -18,6 +18,10 @@ Every entry says whether results change.
 - Filtered and deconvolved slices of a stack load faster: only the slice that is shown is converted for
   the viewer, not the whole stack. Results do not change.
 
+- The advanced deconvolution settings (*Iterations*, *Numerical aperture*, *Immersion*, and *Emission
+  wavelength* of a foci channel) are grouped under their own subheading, and only shown with **Deconvolve**
+  on. Results do not change.
+
 ## 2.0.0b7 (2026-12-03)
 
 - New file types: Imaris `.ims` (also Huygens results saved as Imaris), Nikon `.nd2` (every position is an

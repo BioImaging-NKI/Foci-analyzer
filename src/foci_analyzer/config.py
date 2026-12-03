@@ -17,7 +17,7 @@ import tomli_w
 def opt(default: Any, label: str, help: str = "", *, advanced: bool = False, choices: list[str] | None = None,
         min: float | None = None, max: float | None = None, step: float | None = None, unit: str = "",
         slider: bool = False, when: dict | None = None, off_when: dict | None = None, catalog: bool = False,
-        range_of: str | None = None, zero: str | None = None):
+        range_of: str | None = None, zero: str | None = None, group: str | None = None):
     """A setting with what the window needs to show it. `help` is the context help (the ? in the form).
 
     `when` names settings of the same group and the values for which this one is shown; `off_when` those for
@@ -25,11 +25,12 @@ def opt(default: Any, label: str, help: str = "", *, advanced: bool = False, cho
     name, chosen from the pretrained models of the network (models.CATALOG) or a model of your own.
     `range_of`: this setting is the upper end of a range whose lower end is that setting; the form shows the
     two as one slider with two ends when both are shown. `zero`: the word the form shows instead of 0 (an empty
-    field means 0), for settings where 0 means automatic, none or no limit.
+    field means 0), for settings where 0 means automatic, none or no limit. `group`: advanced settings of one
+    topic (such as deconvolution) are shown together under this subheading, after the other advanced settings.
     """
     meta = {"label": label, "help": help, "advanced": advanced, "choices": choices, "min": min, "max": max,
             "step": step, "unit": unit, "slider": slider, "when": when, "off_when": off_when,
-            "catalog": catalog, "range_of": range_of, "zero": zero}
+            "catalog": catalog, "range_of": range_of, "zero": zero, "group": group}
     return field(default=default, metadata=meta)
 
 
@@ -127,14 +128,15 @@ class FociGeneralSettings:
                           "projection and 20 for 3D, confocal 5. More iterations make the image sharper but "
                           "also turn noise and texture into small spikes; the automatic numbers were the best "
                           "on test images.", advanced=True, min=0, max=200, when={"deconvolve": [True]},
-                          zero="auto")
+                          zero="auto", group="Deconvolution")
     numerical_aperture: float = opt(0.0, "Numerical aperture", "Of the objective, for the PSF. Empty (auto): from the file, "
                                     "or estimated (from the pixel size) when the file does not say.", advanced=True,
-                                    min=0, max=1.7, step=0.05, when={"deconvolve": [True]}, zero="auto")
+                                    min=0, max=1.7, step=0.05, when={"deconvolve": [True]}, zero="auto",
+                                    group="Deconvolution")
     immersion: str = opt("from file", "Immersion", "The immersion medium of the objective, for the PSF. 'from "
                          "file': as the file says, or estimated from the numerical aperture.", advanced=True,
                          choices=["from file", "oil", "silicone", "glycerol", "water", "air"],
-                         when={"deconvolve": [True]})
+                         when={"deconvolve": [True]}, group="Deconvolution")
 
 
 @dataclass
@@ -196,7 +198,8 @@ class FociChannelSettings:
                                  when={"method": ["watershed", "multi-scale"], "threshold_scope": ["fixed value"]})
     emission: float = opt(0.0, "Emission wavelength", "Only used for deconvolution: the emission wavelength of "
                           "this channel, for the PSF. Empty (auto): from the file, or estimated from the channel color.",
-                          advanced=True, min=0, max=1000, step=1, unit="nm", zero="auto")
+                          advanced=True, min=0, max=1000, step=1, unit="nm", zero="auto",
+                          group="Deconvolution")
     spotiflow_model: str = opt("general", "Spotiflow model", "The pretrained Spotiflow model, or a model of your "
                                "own (the last choice: its folder). 3D models need a stack and 'Detect foci in' 3D.",
                                catalog=True, when={"method": ["spotiflow"]})

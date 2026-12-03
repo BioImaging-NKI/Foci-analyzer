@@ -232,14 +232,19 @@ function rangeControl(f, g, group) {
     el("div", { class: "dual" }, el("div", { class: "track" }), fill, lo, hi));
 }
 function fieldsOf(section, group, index) {
-  const shown = section.fields.filter((f) => !f.when || Object.entries(f.when).every(([k, values]) => values.includes(group[k])));
+  const shown = section.fields.filter((f) => (!f.when || Object.entries(f.when).every(([k, values]) => values.includes(group[k])))
+    && (f.group !== "Deconvolution" || S.settings.foci_general?.deconvolve));  // e.g. the emission of a foci channel
   const upper = (f) => shown.find((g) => g.range_of === f.key);  // f is the lower end of a range that is shown
   const one = (f) => (upper(f) ? rangeControl(f, upper(f), group) : control(f, group, section.key, index));
   const basic = shown.filter((f) => !f.advanced && !f.range_of), adv = shown.filter((f) => f.advanced && !f.range_of);
   const open = store(`fa.adv.${section.key}`);
+  // advanced settings of one topic (f.group, such as deconvolution) come last, under a subheading of their own
+  const groups = [...new Set(adv.map((f) => f.group || ""))].sort((a, b) => (a ? 1 : 0) - (b ? 1 : 0));
+  const advanced = groups.flatMap((g) => [g ? el("div", { class: "subhead", textContent: g }) : null,
+    ...adv.filter((f) => (f.group || "") === g).map(one)]);
   return [...basic.map(one),
     adv.length ? el("details", { class: "advanced", open: !!open, ontoggle: (e) => store(`fa.adv.${section.key}`, e.target.open) },
-      el("summary", { textContent: "Advanced" }), adv.map(one)) : null];
+      el("summary", { textContent: "Advanced" }), advanced) : null];
 }
 const ESTIMATE_HELP = "Estimate the foci size and threshold of this channel from the shown image (after Analyze this image), "
   + "as a starting point. Threshold: the number "
