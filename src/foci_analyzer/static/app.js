@@ -182,8 +182,15 @@ function control(f, group, sectionKey, index) {
   }
   else if (f.type === "str") input = el("input", { id, type: "text", value: v, onchange: (e) => set(e.target.value) });
   else {
-    input = el("input", { id, type: "number", value: v, min: f.min ?? "", max: f.max ?? "", step: f.step ?? (f.type === "int" ? 1 : "any"),
-      onchange: (e) => { const n = number(e); if (n === null) e.target.value = group[f.key]; else { set(n); if (range) range.value = n; } } });
+    // f.zero: 0 means automatic, none or no limit; the field is then empty and shows that word
+    const shown = (x) => (f.zero && x === 0 ? "" : x);
+    input = el("input", { id, type: "number", value: shown(v), min: f.min ?? "", max: f.max ?? "", step: f.step ?? (f.type === "int" ? 1 : "any"),
+      placeholder: f.zero || "",
+      onchange: (e) => {
+        const n = f.zero && e.target.value.trim() === "" ? 0 : number(e);
+        if (n === null) e.target.value = shown(group[f.key]);
+        else { set(n); e.target.value = shown(n); if (range) range.value = n; }
+      } });
     if (f.slider) range = el("input", { type: "range", min: f.min, max: f.max, step: f.step, value: v, "aria-label": f.label,
       oninput: (e) => { const n = number(e); input.value = n; liveThreshold(sectionKey, index, f.key, n); set(n, 120); } });
   }
@@ -1012,7 +1019,7 @@ async function loadProgram(change) {
     const p = await (await api("/api/program", change)).json();
     const inputs = {};
     S.installed = p.installed; S.gpu = p.gpu_ready; renderSettings();
-    $("opt-gpu").checked = p.gpu !== false; $("opt-workers").value = p.workers || 0;
+    $("opt-gpu").checked = p.gpu !== false; $("opt-workers").value = p.workers || "";
     const version = (n) => n.version ? n.version : !p.can_install ? "not installed"
       : el("button", { textContent: p.install.running && p.install.network === n.name ? "Installing…" : "Install", disabled: p.install.running,
         title: "Download and install this network into the folder of Foci Analyzer (a few GB; takes minutes)", onclick: () => installNetwork(n.name, n.label) });

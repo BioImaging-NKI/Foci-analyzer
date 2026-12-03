@@ -17,18 +17,19 @@ import tomli_w
 def opt(default: Any, label: str, help: str = "", *, advanced: bool = False, choices: list[str] | None = None,
         min: float | None = None, max: float | None = None, step: float | None = None, unit: str = "",
         slider: bool = False, when: dict | None = None, off_when: dict | None = None, catalog: bool = False,
-        range_of: str | None = None):
+        range_of: str | None = None, zero: str | None = None):
     """A setting with what the window needs to show it. `help` is the context help (the ? in the form).
 
     `when` names settings of the same group and the values for which this one is shown; `off_when` those for
     which it is shown but grayed out (not used). `catalog`: a model
     name, chosen from the pretrained models of the network (models.CATALOG) or a model of your own.
     `range_of`: this setting is the upper end of a range whose lower end is that setting; the form shows the
-    two as one slider with two ends when both are shown.
+    two as one slider with two ends when both are shown. `zero`: the word the form shows instead of 0 (an empty
+    field means 0), for settings where 0 means automatic, none or no limit.
     """
     meta = {"label": label, "help": help, "advanced": advanced, "choices": choices, "min": min, "max": max,
             "step": step, "unit": unit, "slider": slider, "when": when, "off_when": off_when,
-            "catalog": catalog, "range_of": range_of}
+            "catalog": catalog, "range_of": range_of, "zero": zero}
     return field(default=default, metadata=meta)
 
 
@@ -36,10 +37,11 @@ def opt(default: Any, label: str, help: str = "", *, advanced: bool = False, cho
 class ImageSettings:
     """Image"""
     nuclei_channel: int = opt(1, "Nuclei channel", "The channel with the nuclear stain (for example DAPI). "
-                              "Foci are counted per nucleus. 0 = no nuclei channel.", min=0)
+                              "Foci are counted per nucleus. Empty (none, 0): no nuclei channel.", min=0, zero="none")
     cell_channel: int = opt(0, "Cell channel", "A channel that shows whole cells (cytoplasm or membrane). When "
                             "set, cells are segmented instead of nuclei and foci are counted per cell. "
-                            "0 = none. With both channels at 0 the whole image is treated as one cell.", min=0)
+                            "Empty (none, 0): no cell channel. With neither channel the whole image is treated as one cell.", min=0,
+                            zero="none")
     xy_binning: int = opt(1, "XY binning", "Average n × n pixels before the analysis. Use it for images "
                           "sampled much finer than the foci size; it reduces noise and time.", advanced=True,
                           min=1)
@@ -66,18 +68,18 @@ class SegmentationSettings:
     min_diameter: float = opt(4.0, "Smallest diameter", "Objects with a smaller diameter (of a circle with "
                               "the same area) are removed.", min=0, unit="µm")
     max_diameter: float = opt(50.0, "Largest diameter", "Objects with a larger diameter are removed. "
-                              "0 = no limit.", min=0, unit="µm")
+                              "Empty (no limit, 0): no upper limit.", min=0, unit="µm", zero="no limit")
     exclude_on_edges: bool = opt(True, "Remove objects on the image edge", "A nucleus that is cut by the image "
                                  "edge has an incomplete foci count.", advanced=True)
     model: str = opt("", "Model", "The pretrained model of the network, or a model of your own (the last choice). "
                      "Cellpose 3 and Cellpose 4 models run in environments of their own; models of a network that is "
                      "not installed are grayed out (install it on the Settings page).", catalog=True,
                      when={"method": ["cellpose", "instanseg", "stardist"]})
-    diameter: float = opt(0.0, "Expected diameter", "The typical diameter of the nuclei or cells. 0 = automatic: Cellpose "
+    diameter: float = opt(0.0, "Expected diameter", "The typical diameter of the nuclei or cells. Empty (auto): Cellpose "
                           "estimates it; StarDist is given the image at 0.25 µm per pixel and, when the nuclei then "
                           "come out smaller than 16 or larger than 120 pixels, at the scale where they are closest "
                           "to 40 pixels. Set it when the automatic choice is off.",
-                          advanced=True, min=0, unit="µm", when={"method": ["cellpose", "instanseg", "stardist"]})
+                          advanced=True, min=0, unit="µm", when={"method": ["cellpose", "instanseg", "stardist"]}, zero="auto")
     probability: float = opt(0.5, "Probability threshold", "Lower finds more and larger objects.",
                              advanced=True, min=0, max=1, step=0.05, when={"method": ["cellpose", "instanseg", "stardist"]})
     threshold_factor: float = opt(1.0, "Threshold", "For 'threshold': the Otsu threshold of the image times this "
@@ -121,13 +123,14 @@ class FociGeneralSettings:
                           "file says (CZI, LIF and OME-TIFF files do; plain TIFF files do not). A spinning disk "
                           "counts as confocal.", choices=["from file", "widefield", "confocal"],
                           when={"deconvolve": [True]})
-    iterations: int = opt(0, "Iterations", "Richardson-Lucy iterations. 0: automatic (widefield 40 for a "
-                          "projection and 20 for 3D, confocal 5). More iterations make the image sharper but "
+    iterations: int = opt(0, "Iterations", "Richardson-Lucy iterations. Empty (auto): widefield 40 for a "
+                          "projection and 20 for 3D, confocal 5. More iterations make the image sharper but "
                           "also turn noise and texture into small spikes; the automatic numbers were the best "
-                          "on test images.", advanced=True, min=0, max=200, when={"deconvolve": [True]})
-    numerical_aperture: float = opt(0.0, "Numerical aperture", "Of the objective, for the PSF. 0: from the file, "
+                          "on test images.", advanced=True, min=0, max=200, when={"deconvolve": [True]},
+                          zero="auto")
+    numerical_aperture: float = opt(0.0, "Numerical aperture", "Of the objective, for the PSF. Empty (auto): from the file, "
                                     "or estimated (from the pixel size) when the file does not say.", advanced=True,
-                                    min=0, max=1.7, step=0.05, when={"deconvolve": [True]})
+                                    min=0, max=1.7, step=0.05, when={"deconvolve": [True]}, zero="auto")
     immersion: str = opt("from file", "Immersion", "The immersion medium of the objective, for the PSF. 'from "
                          "file': as the file says, or estimated from the numerical aperture.", advanced=True,
                          choices=["from file", "oil", "silicone", "glycerol", "water", "air"],
@@ -192,8 +195,8 @@ class FociChannelSettings:
                                  advanced=True, min=0,
                                  when={"method": ["watershed", "multi-scale"], "threshold_scope": ["fixed value"]})
     emission: float = opt(0.0, "Emission wavelength", "Only used for deconvolution: the emission wavelength of "
-                          "this channel, for the PSF. 0: from the file, or estimated from the channel color.",
-                          advanced=True, min=0, max=1000, step=1, unit="nm")
+                          "this channel, for the PSF. Empty (auto): from the file, or estimated from the channel color.",
+                          advanced=True, min=0, max=1000, step=1, unit="nm", zero="auto")
     spotiflow_model: str = opt("general", "Spotiflow model", "The pretrained Spotiflow model, or a model of your "
                                "own (the last choice: its folder). 3D models need a stack and 'Detect foci in' 3D.",
                                catalog=True, when={"method": ["spotiflow"]})
@@ -211,7 +214,8 @@ class ColocalizationSettings:
     max_distance: float = opt(0.3, "Largest distance", advanced=True, min=0, step=0.05, unit="µm", when={"method": ["centroid distance"]})
     chance_repeats: int = opt(10, "Chance control repeats", "The colocalization expected by chance: the foci of "
                               "the second channel are placed at random positions in the cell this many times "
-                              "(0 = off). The Results page shows it in gray next to the measured colocalization.", advanced=True, min=0)
+                              "(empty or 0: off). The Results page shows it in gray next to the measured colocalization.",
+                              advanced=True, min=0, zero="off")
 
 
 @dataclass

@@ -6,6 +6,9 @@ Every entry says whether results change.
 
 - **Open images…** shows the new file types too: IMS, ND2 and DV with TIFF, CZI and LIF, and the types read
   with Bio-Formats under their own filter. Results do not change.
+- Settings where 0 means automatic, none or no limit show that word instead of 0 (*Iterations*, *Numerical
+  aperture*, *Emission wavelength*, *Expected diameter* and *Images at a time*: auto; *Cell channel*: none;
+  *Largest diameter*: no limit when set to 0); an empty field is 0. Results do not change.
 
 ## 2.0.0b7 (2026-12-03)
 

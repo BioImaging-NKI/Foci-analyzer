@@ -53,6 +53,8 @@ def render() -> str:
         for f in sec["fields"]:
             name = f"**{f['label']}**<br>`{f['key']}`" + ("<br>*advanced*" if f["advanced"] else "")
             default = _value(f["default"]) + (f" {f['unit']}" if f["unit"] and f["default"] != "" else "")
+            if f.get("zero") and f["default"] == 0:  # the form shows a word instead of 0
+                default = f"{f['zero']} (0)"
             text = f["help"] or ""
             if f["choices"]:
                 text += " Choices: " + ", ".join(f"`{c}`" for c in f["choices"]) + "."
