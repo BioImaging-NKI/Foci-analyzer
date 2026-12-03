@@ -48,7 +48,8 @@ import sys, tkinter as tk
 from tkinter import filedialog
 root = tk.Tk(); root.withdraw(); root.attributes("-topmost", True)
 if sys.argv[1] == "files":
-    out = filedialog.askopenfilenames(title="Choose images", filetypes=[("Images", sys.argv[3]), ("All files", "*.*")])
+    out = filedialog.askopenfilenames(title="Choose images", filetypes=[("Images", sys.argv[3]), ("Bio-Formats files", sys.argv[4]),
+                                                                                ("All files", "*.*")])
     sys.stdout.write("\\n".join(out))
 elif sys.argv[1] == "open-settings":
     sys.stdout.write(filedialog.askopenfilename(title="Load analysis settings", initialdir=sys.argv[2] or None,
@@ -1031,9 +1032,12 @@ class App:
 def pick(kind: str, start: str = "") -> list[str]:
     """Folders or files chosen in a normal dialog (a browser cannot give the path of a folder)."""
     try:
-        from .io import EXTENSIONS  # every file type that can be read (Bio-Formats ones too)
-        patterns = " ".join(f"*{e}" for e in EXTENSIONS)
-        out = subprocess.run([sys.executable, "-c", _PICK, kind, start, patterns], capture_output=True, text=True,
+        from .io import (
+            EXTENSIONS,  # every file type that can be read: our own first, Bio-Formats as a second filter
+        )
+        own = " ".join(f"*{e}" for e in EXTENSIONS if not bioformats.handles(f"x{e}"))
+        other = " ".join(f"*{e}" for e in bioformats.EXTENSIONS)
+        out = subprocess.run([sys.executable, "-c", _PICK, kind, start, own, other], capture_output=True, text=True,
                              timeout=600, check=False)
     except (OSError, subprocess.TimeoutExpired) as e:
         raise ApiError(f"the dialog could not be opened: {e}", 500) from e
