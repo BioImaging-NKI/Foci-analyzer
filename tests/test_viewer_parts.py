@@ -70,7 +70,8 @@ def test_spline_rounds_off_the_pixel_steps_but_keeps_the_shape():
     (_, pts), = list(export._contours(lab))
     smooth = export.spline_outline(pts)
     from scipy.spatial import cKDTree
-    assert cKDTree(pts).query(smooth)[0].max() < 2.0  # no corner cut off
+    assert cKDTree(pts).query(smooth)[0].max() < 1.2  # no corner cut off: within about a pixel everywhere
+    assert cKDTree(smooth).query(pts)[0].max() < 1.2  # and no part of the outline left out
 
     def turning(p):  # total turning angle in full turns: 1 for a smooth convex outline, more for steps and dents
         d = np.diff(np.vstack([p, p[:1]]), axis=0)

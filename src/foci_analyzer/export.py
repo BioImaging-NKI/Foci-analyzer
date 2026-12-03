@@ -211,31 +211,26 @@ def _contours(lab2d: np.ndarray, ids: np.ndarray | None = None):
                 yield i, np.column_stack([c[:, 1] + x0, c[:, 0] + y0])
 
 
-def spline_outline(pts: np.ndarray) -> np.ndarray:
-    """A closed outline (n, 2) as a periodic smoothing spline, in the pixels of the grid the cells were found in
-    (after binning), so its steps are one pixel. The spline may deviate from the outline by 1 % of the radius,
-    at least half a pixel: that rounds the pixel steps off but keeps the shape (4 % of the radius cut the corners
-    of elongated and dented nuclei)."""
-    from scipy.interpolate import splev, splprep
+def spline_outline(pts: np.ndarray, sigma: float = 1.5) -> np.ndarray:
+    """A closed outline (n, 2) smoothed along its length, in the pixels of the grid the cells were found in (after
+    binning), so its steps are one pixel. The outline is resampled every half pixel and smoothed with a Gaussian of
+    `sigma` pixels along its length: that rounds the pixel steps off, while no point moves more than about a pixel,
+    also at corners and necks (a smoothing spline over the whole outline cut those by 2 to 4 pixels)."""
+    from scipy.ndimage import gaussian_filter1d
     p = np.asarray(pts, float)
     if len(p) > 1 and np.allclose(p[0], p[-1]):
         p = p[:-1]
-    step = np.hypot(*np.diff(np.vstack([p, p[:1]]), axis=0).T)
-    p, step = p[step > 1e-6], step[step > 1e-6]
     if len(p) < 6:
         return np.asarray(pts, float)
-    perimeter = float(step.sum())
-    dev = max(0.5, 0.01 * perimeter / (2 * np.pi))
     closed = np.vstack([p, p[:1]])
-    try:
-        tck, _ = splprep(closed.T, s=len(p) * dev * dev, per=1, quiet=2)
-        u = np.linspace(0, 1, int(np.clip(perimeter / 1.5, 12, 4000)), endpoint=False)
-        x, y = splev(u, tck)
-    except (ValueError, TypeError, SystemError):
+    along = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(closed, axis=0).T))])
+    perimeter = float(along[-1])
+    if not perimeter > 0:
         return np.asarray(pts, float)
-    out = np.column_stack([x, y])
-    if not np.isfinite(out).all():
-        return np.asarray(pts, float)
+    n = max(12, int(perimeter / 0.5))
+    u = np.linspace(0, perimeter, n, endpoint=False)
+    out = np.column_stack([np.interp(u, along, closed[:, 0]), np.interp(u, along, closed[:, 1])])
+    out = gaussian_filter1d(out, sigma / (perimeter / n), axis=0, mode="wrap")
 
     def area(q):
         return 0.5 * abs(np.dot(q[:, 0], np.roll(q[:, 1], 1)) - np.dot(q[:, 1], np.roll(q[:, 0], 1)))
@@ -243,8 +238,8 @@ def spline_outline(pts: np.ndarray) -> np.ndarray:
     a0, a1 = area(p), area(out)
     if a0 > 0 and a1 > 0:  # rounding off the corners shrinks a shape a little: keep the area of the outline
         c = out.mean(0)
-        out = c + (out - c) * float(np.clip(np.sqrt(a0 / a1), 0.9, 1.1))
-    return out
+        out = c + (out - c) * float(np.clip(np.sqrt(a0 / a1), 0.97, 1.03))
+    return out[::3] if len(out) >= 36 else out  # a point every 1.5 pixels is enough to draw it
 
 
 def frame_rois(r: FrameResult, t: int, frames: int, slices: int, colocalizing: dict | None = None,

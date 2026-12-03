@@ -22,6 +22,10 @@ Every entry says whether results change.
   wavelength* of a foci channel) are grouped under their own subheading, and only shown with **Deconvolve**
   on. Results do not change.
 
+- Smooth outlines of nuclei and cells follow them within about a pixel, also at corners and necks (the
+  spline over the whole outline cut those by 2 to 4 pixels): the outline is now smoothed along its length over
+  1.5 pixels. Also in the Fiji overlays. Results do not change.
+
 ## 2.0.0b7 (2026-12-03)
 
 - New file types: Imaris `.ims` (also Huygens results saved as Imaris), Nikon `.nd2` (every position is an
