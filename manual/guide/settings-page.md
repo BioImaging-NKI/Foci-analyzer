@@ -28,9 +28,12 @@ used for the Cellpose 4 models as well when there is no Cellpose 4 environment o
 
 - **Use the graphics card for the neural networks**: off makes the networks run on the processor; slower,
   but it leaves the graphics card free or avoids running out of its memory.
-- **Images at a time (Analyze all images)**: how many images are analyzed side by side. 0 = automatic: half
-  the processors (at most 6), or 3 when a neural network is used. Lower it when the computer runs out of
-  memory on large images.
+- **Images at a time (Analyze all images)**: how many images are analyzed side by side. Empty (auto): half
+  the processors (at most 6), or 3 when a neural network or deconvolution is used. Lower it when the computer
+  runs out of memory on large images.
+- **Open Foci Analyzer in a window of its own** (on by default): Foci Analyzer starts in a window of its own,
+  Edge or Chrome as an app window without tabs or address bar, like a normal program. Off: in a tab of your
+  browser. It takes effect the next time Foci Analyzer starts; without Edge or Chrome it always opens in a tab.
 
 The line below gives the version of Foci Analyzer and the folder where the window keeps its state (the last
 settings and experiment).

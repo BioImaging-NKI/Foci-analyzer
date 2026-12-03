@@ -93,6 +93,11 @@ async function scan() {
 }
 $("add-condition").onclick = () => { S.conditions.push({ name: `Condition ${S.conditions.length + 1}`, folders: [], pattern: "*", recursive: false }); renderConditions(); };
 $("scan").onclick = scan;
+$("clear-all").onclick = () => {
+  if (!S.conditions.length) return;
+  if (!window.confirm("Remove all conditions and images from the experiment? Nothing is deleted from the disk.")) return;
+  S.conditions = []; renderConditions(); scan();
+};
 $("output").onchange = scan;
 $("pick-output").onclick = async () => { const p = await pick("folder"); if (p && p[0]) { $("output").value = p[0]; scan(); } };
 async function quick(kind) {
@@ -359,7 +364,7 @@ async function openImage(id, analyze = false) {
     if (load !== V.load) return;
     play(false); V.filtered = "";
     for (const b of $("filter-mode").children) b.classList.toggle("on", b.dataset.f === "raw");
-    Object.assign(V, { id, info, z: Math.floor(info.slices / 2), t: 0, preview: null, cand: [], slots: {}, lastDim: "", polys: {}, polysPrev: {}, sel: 0, selPt: null });
+    Object.assign(V, { id, info, z: Math.floor(info.slices / 2), t: 0, preview: null, cand: [], slots: {}, lastDim: "", lastOn: "", polys: {}, polysPrev: {}, sel: 0, selPt: null });
     V.multi.clear();
     const top = info.dtype === "uint8" ? 255 : 65535;
     V.ch = info.ranges.map(([lo, hi], c) => ({ on: true, lo, hi, auto: [lo, hi], top: Math.min(top, Math.max(hi * 3, lo + 10)), color: channelColor(c) }));
@@ -403,7 +408,7 @@ async function loadStored() {
     const cand = await Promise.all(r.channels.map(async (ch) =>
       new Float32Array(await (await api(`/api/candidates?path=${encodeURIComponent(id)}&t=${t}&ch=${ch.channel}`)).arrayBuffer())));
     if (id !== V.id || t !== V.t || V.preview) return;
-    V.preview = r; V.cand = cand;
+    V.preview = r; V.cand = cand; followDetection(r);
     if (V.filtered) renderChannels(); renderCellColor(); syncMode(); syncLayers(); previewInfo();
     status(`From the last run of Analyze all images (same settings) · ${r.cells} cells`);
     return true;
@@ -558,6 +563,7 @@ async function runPreview(segment = false) {
       // foci found on a projection: show that projection (once, so a later choice of the user stays)
       if (V.info.slices > 1 && r.dimension !== "3D" && r.dimension !== V.lastDim) V.mode = DET[r.dimension] ? "det" : "mip";
       V.lastDim = r.dimension;
+      followDetection(r);
       if (V.filtered) renderChannels(); renderCellColor(); syncMode(); syncLayers(); previewInfo(); selectCell(V.sel, V.selPt);
       const secs = (performance.now() - start) / 1000;
       status(`Ready · ${r.cells} ${r.cells === 1 ? "cell" : "cells"}${r.channels.map((c) => `, ${c.foci} foci in channel ${c.channel}`).join("")}`
@@ -853,6 +859,15 @@ function decSwitch() {
       el("button", { textContent: "Scale", class: decClip() ? "" : "on", onclick: () => set(false) }),
       el("button", { textContent: "Clip", class: decClip() ? "on" : "", onclick: () => set(true) })));
 }
+// The view follows the image the foci are detected in: Deconvolved when they are found in the deconvolved image,
+// back to Raw when no longer. Only when that changes, so a view the user chose afterwards stays.
+function followDetection(r) {
+  const on = (r.channels || []).some((c) => c.detected_on === "deconvolved") ? "deconvolved" : "raw";
+  if (on === V.lastOn) return;
+  V.lastOn = on;
+  if (on === "deconvolved" && V.filtered !== "deconvolved") setFiltered("deconvolved");
+  else if (on === "raw" && V.filtered === "deconvolved") setFiltered("");
+}
 function canShow(mode) { return !!(V.preview && (V.preview.channels || []).some((x) => x[mode])); }
 function setFiltered(mode) {
   if (mode && !canShow(mode)) {
@@ -1042,7 +1057,7 @@ async function loadProgram(change) {
     const p = await (await api("/api/program", change)).json();
     const inputs = {};
     S.installed = p.installed; S.gpu = p.gpu_ready; renderSettings();
-    $("opt-gpu").checked = p.gpu !== false; $("opt-workers").value = p.workers || "";
+    $("opt-gpu").checked = p.gpu !== false; $("opt-workers").value = p.workers || ""; $("opt-window").checked = p.window !== false;
     const version = (n) => n.version ? n.version : !p.can_install ? "not installed"
       : el("button", { textContent: p.install.running && p.install.network === n.name ? "Installing…" : "Install", disabled: p.install.running,
         title: "Download and install this network into the folder of Foci Analyzer (a few GB; takes minutes)", onclick: () => installNetwork(n.name, n.label) });
@@ -1083,6 +1098,7 @@ async function installNetwork(name, label) {
   loadProgram().then(poll);
 }
 $("opt-apply").onclick = () => loadProgram({ gpu: $("opt-gpu").checked, workers: parseInt($("opt-workers").value, 10) || 0 });
+$("opt-window").onchange = () => loadProgram({ window: $("opt-window").checked });
 
 // The program stopped without this tab (closed by the setup, or ended otherwise): say so instead of a window
 // that no longer answers, and load the window again as soon as Foci Analyzer runs again.

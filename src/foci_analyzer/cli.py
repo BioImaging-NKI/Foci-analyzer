@@ -23,6 +23,71 @@ from pathlib import Path
 
 from . import __version__
 
+
+# ---- the window: a browser window of its own (Edge or Chrome as an "app": no tabs, no address bar), or a tab
+def _app_browser() -> str | None:
+    """Edge or Chrome, for an app window: the default browser when it is one of them, else whichever is there."""
+    import shutil
+    found: dict[str, str] = {}
+    if sys.platform == "win32":
+        for env in ("PROGRAMFILES(X86)", "PROGRAMFILES", "LOCALAPPDATA"):
+            base = os.environ.get(env)
+            if not base:
+                continue
+            for name, rel in (("edge", "Microsoft/Edge/Application/msedge.exe"),
+                              ("chrome", "Google/Chrome/Application/chrome.exe")):
+                if name not in found and (Path(base) / rel).is_file():
+                    found[name] = str(Path(base) / rel)
+        default = ""
+        try:
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\Shell\Associations"
+                                r"\UrlAssociations\http\UserChoice") as k:
+                default = str(winreg.QueryValueEx(k, "ProgId")[0]).lower()
+        except OSError:
+            pass
+        order = ["chrome", "edge"] if "chrome" in default else ["edge", "chrome"]
+    elif sys.platform == "darwin":
+        for name, p in (("chrome", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"),
+                        ("edge", "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"),
+                        ("chromium", "/Applications/Chromium.app/Contents/MacOS/Chromium")):
+            if Path(p).is_file():
+                found[name] = p
+        order = ["chrome", "edge", "chromium"]
+    else:
+        for name, exe in (("chrome", "google-chrome"), ("chrome", "google-chrome-stable"), ("chromium", "chromium"),
+                          ("chromium", "chromium-browser"), ("edge", "microsoft-edge")):
+            if name not in found and (p := shutil.which(exe)):
+                found[name] = p
+        order = ["chrome", "chromium", "edge"]
+    return next((found[n] for n in order if n in found), None)
+
+
+def own_window_wanted() -> bool:
+    """The choice on the Settings page (Program): a window of its own (the default) or a tab."""
+    try:
+        home = Path(os.environ.get("FOCI_ANALYZER_HOME") or Path.home() / ".foci_analyzer")
+        return bool(json.loads((home / "program.json").read_text(encoding="utf-8")).get("window", True))
+    except (OSError, ValueError, AttributeError):
+        return True
+
+
+def open_window(url: str) -> None:
+    """Show the window: in a browser window of its own when wanted and possible, else in a tab."""
+    exe = _app_browser() if own_window_wanted() else None
+    if exe:
+        import subprocess
+        try:
+            flags = (getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+                     if sys.platform == "win32" else 0)
+            subprocess.Popen([exe, f"--app={url}", "--start-maximized"], stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True,
+                             creationflags=flags, start_new_session=sys.platform != "win32")
+            return
+        except OSError:
+            pass
+    webbrowser.open(url)
+
 STARTING = """<!doctype html><html><head><meta charset="utf-8"><title>Foci Analyzer (starting)</title>
 <link rel="icon" href="/static/favicon.png"><style>
 body{margin:0;height:100vh;display:flex;align-items:center;justify-content:center;font:16px system-ui,sans-serif;
@@ -165,14 +230,14 @@ def main(argv: list[str] | None = None) -> int:
     except OSError as e:
         if _already_running(url):  # started twice: show the window that is there
             if not args.no_browser:
-                webbrowser.open(url)
+                open_window(url)
             return 0
         print(f"Port {args.port} cannot be used ({e}). Try another one with --port.")
         return 1
     serving = threading.Thread(target=httpd.serve_forever, daemon=True)
     serving.start()
     if not args.no_browser and not args.after_update:
-        webbrowser.open(url)
+        open_window(url)
 
     startup = StartingHandler.startup = Startup(Path(os.environ.get("FOCI_ANALYZER_HOME") or Path.home() / ".foci_analyzer"))
     try:
@@ -202,7 +267,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.after_update and not args.no_browser:
         time.sleep(3)  # the tab that started the update asks every second
         if not StartingHandler.seen:
-            webbrowser.open(url)
+            open_window(url)
     try:
         while serving.is_alive():  # /api/quit stops serve_forever
             serving.join(0.5)

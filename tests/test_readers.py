@@ -125,3 +125,26 @@ def test_bioformats_ics():
     assert arr.shape == (1, 2, 67, 1200, 1200)
     assert info.pixel_size == pytest.approx(0.0684, abs=1e-4) and info.z_spacing == pytest.approx(0.1259, abs=1e-4)
     assert info.optics["emission"] == [525, 712]
+
+
+# ---- the window (cli.open_window)
+def test_open_window(tmp_path, monkeypatch):
+    import json
+    import subprocess
+    import webbrowser
+
+    from foci_analyzer import cli
+    calls = []
+    monkeypatch.setenv("FOCI_ANALYZER_HOME", str(tmp_path))
+    monkeypatch.setattr(cli, "_app_browser", lambda: "C:/edge/msedge.exe")
+    monkeypatch.setattr(subprocess, "Popen", lambda cmd, **k: calls.append(("app", cmd)))
+    monkeypatch.setattr(webbrowser, "open", lambda url: calls.append(("tab", url)))
+    cli.open_window("http://127.0.0.1:8770/")  # default: a window of its own
+    assert calls[-1] == ("app", ["C:/edge/msedge.exe", "--app=http://127.0.0.1:8770/", "--start-maximized"])
+    (tmp_path / "program.json").write_text(json.dumps({"window": False}))
+    cli.open_window("http://127.0.0.1:8770/")
+    assert calls[-1] == ("tab", "http://127.0.0.1:8770/")
+    (tmp_path / "program.json").write_text(json.dumps({"window": True}))
+    monkeypatch.setattr(cli, "_app_browser", lambda: None)  # no Edge or Chrome: a tab
+    cli.open_window("http://127.0.0.1:8770/")
+    assert calls[-1] == ("tab", "http://127.0.0.1:8770/")

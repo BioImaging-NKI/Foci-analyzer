@@ -109,7 +109,8 @@ class App:
         self.progress = batch.Progress()
         self._planes: OrderedDict[tuple, np.ndarray] = OrderedDict()
         self.last: OrderedDict[tuple, pipeline.FrameResult] = OrderedDict()  # what the viewer shows, per image and frame
-        self.program = {"python": "", "pythons": {}, "gpu": True, "workers": 0}  # of this computer, not of an analysis
+        self.program = {"python": "", "pythons": {}, "gpu": True, "workers": 0,  # of this computer, not of an analysis
+                        "window": True}  # a browser window of its own (cli.open_window), else a tab
         self.warm = False  # start the networks ahead of their first use (the window does, tests do not)
         self._warming: set[str] = set()
         self._curated: dict[tuple, tuple] = {}  # per image and frame: (raw result, removal version, curated result)
@@ -130,7 +131,8 @@ class App:
         try:
             saved = json.loads((home() / "program.json").read_text(encoding="utf-8"))
             self.program = {"python": str(saved.get("python", "")), "pythons": dict(saved.get("pythons", {})),
-                            "gpu": bool(saved.get("gpu", True)), "workers": int(saved.get("workers", 0) or 0)}
+                            "gpu": bool(saved.get("gpu", True)), "workers": int(saved.get("workers", 0) or 0),
+                            "window": bool(saved.get("window", True))}
         except (OSError, ValueError, AttributeError, TypeError):
             pass
         self._apply_program()
@@ -294,7 +296,8 @@ class App:
         self.program = {"python": str(body.get("python", self.program["python"])).strip().strip('"'),
                         "pythons": {k: str(v).strip().strip('"') for k, v in pythons.items() if k in models.NETWORKS and str(v).strip()}
                         if "pythons" in body else self.program["pythons"],
-                        "gpu": bool(body.get("gpu", self.program.get("gpu", True))), "workers": workers}
+                        "gpu": bool(body.get("gpu", self.program.get("gpu", True))), "workers": workers,
+                        "window": bool(body.get("window", self.program.get("window", True)))}
         for path in [self.program["python"], *self.program["pythons"].values()]:
             if path and not Path(path).is_file():
                 raise ApiError(f"there is no such file: {path} (give the python of the environment: python.exe in its Scripts folder on Windows, bin/python elsewhere)")

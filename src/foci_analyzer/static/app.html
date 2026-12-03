@@ -37,6 +37,7 @@
     <div class="row">
       <button id="add-condition">Add condition</button>
       <button id="scan" title="Look again in the folders of all conditions for images whose name matches 'Files named', for example after typing a folder or after adding files to a folder. The list is updated by itself when folders are added with the buttons.">Update the image list</button>
+      <button id="clear-all" title="Empty the experiment: remove all conditions and their folders and images from the list (nothing is deleted from the disk; the results folder stays)">Clear all</button>
     </div>
     <div class="row" style="margin-top:10px">
       <label for="output">Results folder</label>
@@ -186,6 +187,10 @@
       <input type="number" id="opt-workers" min="0" max="32" step="1" placeholder="auto" style="width:70px">
       <span class="help" data-help="How many images are analyzed side by side. Empty (auto): half the processors (at most 6), or 3 when a neural network is used. Lower it when the computer runs out of memory on large images."></span>
       <button id="opt-apply">Apply</button>
+    </div>
+    <div class="row">
+      <label><input type="checkbox" id="opt-window"> Open Foci Analyzer in a window of its own</label>
+      <span class="help" data-help="On: Foci Analyzer starts in a window of its own (Edge or Chrome as an app window, without tabs or address bar), like a normal program. Off: in a tab of your browser. Takes effect the next time Foci Analyzer starts. Needs Edge or Chrome; otherwise it opens in a tab."></span>
     </div>
     <div id="program-about"></div>
   </section>

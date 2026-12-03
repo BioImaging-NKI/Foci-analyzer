@@ -2,8 +2,17 @@
 
 Every entry says whether results change.
 
-## Not released yet
+## 2.0.0b8 (2026-12-04)
 
+- Foci Analyzer opens in a window of its own (Edge or Chrome as an app window, without tabs or address bar), like a
+  normal program; **Open Foci Analyzer in a window of its own** on the Settings page switches back to a browser
+  tab. Results do not change.
+- **Clear all** on the Experiment page empties the experiment (nothing is deleted from the disk). Results do not
+  change.
+- With **Detection image** `deconvolved`, the viewer shows **Deconvolved** after the analysis (and **Raw** again
+  when the foci are no longer found in the deconvolved image). Results do not change.
+- Multi-scale with **Detection image** `deconvolved`: the foci extents are grown on the deconvolved image minus
+  its own background (it was the background of the raw image). Results change slightly for that combination.
 - **Open images…** shows the new file types too: IMS, ND2 and DV with TIFF, CZI and LIF, and the types read
   with Bio-Formats under their own filter. Results do not change.
 - Settings where 0 means automatic, none or no limit show that word instead of 0 (*Iterations*, *Numerical

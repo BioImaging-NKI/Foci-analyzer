@@ -23,7 +23,7 @@ Results page compares conditions.
   with DAPI in the name. The extension may be given or left out (`*.tif` and `*` both work).
 - **with sub-folders** also looks in the folders inside the folder.
 - **Remove** and **Remove condition** take a folder or a whole condition out of the experiment (nothing is
-  deleted from the disk).
+  deleted from the disk). **Clear all** (next to **Update the image list**) empties the whole experiment.
 
 A condition can have several folders. Each folder then counts as one experiment (a biological replicate)
 in the statistics, with **Test per** *folder* on the Results page.

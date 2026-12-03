@@ -57,7 +57,7 @@ class ChannelResult:
     def summary(self) -> dict:
         return {"channel": self.channel, "method": self.method, "noise": self.noise, "threshold": self.threshold,
                 "floor": self.floor, "height_unit": self.height_unit, "candidates": len(self.height),
-                "foci": len(self.kept), "filtered": self.filtered is not None,
+                "foci": len(self.kept), "filtered": self.filtered is not None, "detected_on": self.detected_on,
                 # the deconvolved image: its contrast range (0.1 and 99.9 percentile) and its maximum (deconvolution
                 # puts the light of a focus into its peak, far above the percentile)
                 # (as computed; the viewer scales them when it shows the image scaled: see deconvolved_display)
@@ -237,7 +237,9 @@ def analyze_frame(cache: StageCache, image_key: str, data: np.ndarray, info: Ima
                 lambda: an.multiscale_filter(img, sizes, cal, general.z_elongation, an.match_z(labels, raw.shape[0]),
                                              fc.threshold_scope == "per cell"),
                 lambda: an.background_large(raw, hi))
-            smooth = ndi.gaussian_filter(img.astype(np.float32), tuple(0.5 * x for x in lo)) - bg
+            # the background of the image the extents are grown in (bg, of the raw image, is for the measurements)
+            bg_img = bg if img is raw else an.background_large(img, hi)
+            smooth = ndi.gaussian_filter(img.astype(np.float32), tuple(0.5 * x for x in lo)) - bg_img
             return raw, img, F, bg, lo, (sizes, scale, n_img, n_cell, smooth, rnd), None
 
         k_det, (raw, img, F, bg, sigma, multi_data, Fd) = cache.run(
