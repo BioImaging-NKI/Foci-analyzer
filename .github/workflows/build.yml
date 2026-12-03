@@ -106,7 +106,10 @@ jobs:
           import re, sys
           text = open("CHANGELOG.md", encoding="utf-8").read()
           m = re.search(r"^## " + re.escape(sys.argv[1]) + r"\b.*?$(.*?)(?=^## |\Z)", text, re.M | re.S)
-          print(m.group(1).strip() if m else "See CHANGELOG.md.")
+          notes = m.group(1).strip() if m else "See CHANGELOG.md."
+          # every item on one line: versions before 2.0.0b7 show the notes as they are, with the line ends
+          notes = re.sub(r"[ \t]{2,}", " ", re.sub(r"\n(?=[ \t]+\S)", " ", notes.replace("\r\n", "\n")))
+          print(notes)
           EOF
       - uses: softprops/action-gh-release@v2
         with:
