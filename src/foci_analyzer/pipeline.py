@@ -42,6 +42,15 @@ class ChannelResult:
     raw: np.ndarray | None = None  # the image the foci were detected in (a stack or a projection)
     filtered: tuple | None = None  # (filtered image, divisor): filtered / divisor is in the units of `height`
     deconvolved: np.ndarray | None = None  # the deconvolved detection image (as `raw`), when deconvolved
+    _decon_max: float | None = None
+
+    def deconvolved_display(self) -> tuple[float, float]:
+        """(maximum, factor) of the deconvolved image for the viewer: the viewer shows 16-bit images, so an image
+        whose peaks go above 65535 is shown scaled down by `factor` (only for display; nothing is measured in it)."""
+        if self._decon_max is None:
+            self._decon_max = float(self.deconvolved.max())
+        m = self._decon_max
+        return m, (65535.0 / m if m > 65535 else 1.0)
 
     def summary(self) -> dict:
         return {"channel": self.channel, "method": self.method, "noise": self.noise, "threshold": self.threshold,
@@ -49,9 +58,11 @@ class ChannelResult:
                 "foci": len(self.kept), "filtered": self.filtered is not None,
                 # the deconvolved image: its contrast range (0.1 and 99.9 percentile) and its maximum (deconvolution
                 # puts the light of a focus into its peak, far above the percentile)
+                # (scaled down when the peaks would not fit in 16 bits: see deconvolved_display)
                 "deconvolved": None if self.deconvolved is None else
-                [*(float(v) for v in np.percentile(self.deconvolved[..., ::4, ::4], [0.1, 99.9])),
-                 float(self.deconvolved.max())]}
+                [*(float(v) * self.deconvolved_display()[1]
+                   for v in np.percentile(self.deconvolved[..., ::4, ::4], [0.1, 99.9])),
+                 min(self.deconvolved_display()[0], 65535.0)]}
 
 
 @dataclass

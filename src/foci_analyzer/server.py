@@ -736,8 +736,19 @@ class App:
         return out.tobytes()
 
     @staticmethod
-    def _overlay_labels(r: pipeline.FrameResult, kind: str, q: dict) -> np.ndarray:
+    def _one_plane(a: np.ndarray, z) -> np.ndarray:
+        """Slice z of a stack (Z, Y, X), or its maximum projection, as a stack of one slice; "all": the stack."""
+        if z == "all" or a.shape[0] == 1:
+            return a
+        return a[z:z + 1] if isinstance(z, int) else a.max(0, keepdims=True)
+
+    @staticmethod
+    def _overlay_labels(r: pipeline.FrameResult, kind: str, q: dict, z="all") -> np.ndarray:
         """The label image (Z, Y, X) behind an overlay.
+
+        z: for the images converted for display (filtered, deconvolved), only this slice (an int) or the maximum
+        projection (anything else but "all") is converted, as an image of one slice: converting a whole stack
+        for every slice that is looked at is slow.
 
         cells, foci (of channel `ch`); coloc: only the foci that colocalize with a focus of another channel;
         overlap: 1 where foci of two channels (of the pair `pair`, "a,b") lie on top of each other; value: the cells, numbered 1 to 65535
@@ -756,12 +767,13 @@ class App:
             if ch is None or ch.filtered is None:
                 raise ApiError("no filtered image for this channel: press Analyze this image")
             F, div = ch.filtered
-            return np.clip(F / div / max(ch.threshold, 1e-12) * 100, 0, 65535).astype(np.uint16)
+            return np.clip(App._one_plane(F, z) / div / max(ch.threshold, 1e-12) * 100, 0, 65535).astype(np.uint16)
         if kind == "deconvolved":  # the deconvolved detection image (the option Deconvolve)
             ch = next((c for c in r.channels if str(c.channel) == q.get("ch")), None)
             if ch is None or ch.deconvolved is None:
                 raise ApiError("no deconvolved image for this channel: switch on Deconvolve and press Analyze this image")
-            return np.clip(np.rint(ch.deconvolved), 0, 65535).astype(np.uint16)
+            f = ch.deconvolved_display()[1]  # peaks above 65535: the whole image scaled down to fit
+            return np.clip(np.rint(App._one_plane(ch.deconvolved, z) * f), 0, 65535).astype(np.uint16)
         if kind == "overlap":
             if q.get("pair"):  # the foci channels "a,b" only
                 want = {int(v) for v in str(q["pair"]).split(",") if v.strip().isdigit()}
@@ -816,7 +828,7 @@ class App:
         with self.lock:
             out = self._contours.get(key)
         if out is None:
-            lab = self._overlay_labels(r, kind, q)
+            lab = self._overlay_labels(r, kind, q, z)
             small = lab[0] if lab.shape[0] == 1 else (lab[z] if isinstance(z, int) else lab.max(0))
             if kind == "reach":  # one outline around every group of touching grown cells
                 from scipy import ndimage as ndi
@@ -846,7 +858,7 @@ class App:
         with self.lock:
             plane = self._planes.get(key)
         if plane is None:
-            lab = self._overlay_labels(r, kind, q)
+            lab = self._overlay_labels(r, kind, q, z)
             small = lab[0] if lab.shape[0] == 1 else (lab[z] if isinstance(z, int) else lab.max(0))
             if r.binning > 1:
                 small = np.repeat(np.repeat(small, r.binning, 0), r.binning, 1)

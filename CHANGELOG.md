@@ -12,6 +12,10 @@ Every entry says whether results change.
 
 - The display slider of a deconvolved channel reaches its brightest pixel (it stopped at twice the 99.9
   percentile, while deconvolution puts the light of a focus into its peak). Results do not change.
+- A deconvolved image whose peaks go above 65535 is shown scaled down to fit the 16 bits of the viewer
+  (they were cut off). The foci are still measured in the raw image. Results do not change.
+- Filtered and deconvolved slices of a stack load faster: only the slice that is shown is converted for
+  the viewer, not the whole stack. Results do not change.
 
 ## 2.0.0b7 (2026-12-03)
 
