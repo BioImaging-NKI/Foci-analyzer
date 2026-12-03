@@ -114,9 +114,9 @@ class FociGeneralSettings:
                            "out-of-focus light back where it came from: foci stand out more against the haze of a "
                            "widefield image, and a projection of the stack is sharper. Only for stacks. Foci "
                            "Analyzer chooses the rest: widefield 40 iterations for a projection and 20 for 3D, "
-                           "confocal 5. In 3D the deconvolved stack gives the positions of the foci and the raw "
-                           "stack their height (the threshold), because deconvolution turns noise into small "
-                           "spikes. The intensities are always measured in the raw image. Runs on the graphics "
+                           "confocal 5. 'Detection image' chooses whether the foci are found in the "
+                           "deconvolved or the raw image. The intensities are always measured in the raw image. "
+                           "Runs on the graphics "
                            "card when the neural networks are installed, else on the processor (about a minute "
                            "per channel). Off by default: it helps most for widefield stacks with a projection, "
                            "much less for confocal images.")
@@ -124,6 +124,14 @@ class FociGeneralSettings:
                           "file says (CZI, LIF and OME-TIFF files do; plain TIFF files do not). A spinning disk "
                           "counts as confocal.", choices=["from file", "widefield", "confocal"],
                           when={"deconvolve": [True]})
+    detect_on: str = opt("deconvolved", "Detection image", "Which image the foci are found in when the foci "
+                         "channels are deconvolved. deconvolved: the positions, heights (the threshold) and extents "
+                         "come from the filtered deconvolved image. deconvolved, raw heights: the positions from the "
+                         "deconvolved image, the heights and extents from the raw image; deconvolution turns noise "
+                         "into small spikes, which then do not pass the threshold (on test stacks in 3D this kept "
+                         "the counts close to the raw ones). raw: as without deconvolution; the deconvolved image "
+                         "is only there to look at. The intensities are always measured in the raw image.",
+                         choices=["deconvolved", "deconvolved, raw heights", "raw"], when={"deconvolve": [True]})
     iterations: int = opt(0, "Iterations", "Richardson-Lucy iterations. Empty (auto): widefield 40 for a "
                           "projection and 20 for 3D, confocal 5. More iterations make the image sharper but "
                           "also turn noise and texture into small spikes; the automatic numbers were the best "

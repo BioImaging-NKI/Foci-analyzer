@@ -105,8 +105,12 @@ class TorchBackend:
         return float(x.double().mean())
 
 
-def _rl(y: np.ndarray, psf: np.ndarray, iterations: int, background: float, xp) -> np.ndarray:
-    """Richardson-Lucy with SHB acceleration on one block; the estimate at the voxels of `y`."""
+def _rl(y: np.ndarray, psf: np.ndarray, iterations: int, background: float, xp, stop=None) -> np.ndarray:
+    """Richardson-Lucy with SHB acceleration on one block; the estimate at the voxels of `y`. stop: asked every
+    iteration; True ends the computation (Canceled).
+
+    (A smaller object domain in Z, not reaching half the PSF beyond the stack, saves 15 to 30 % of the time but
+    changes the result by 15 to 45 % per voxel, most in the first and last planes: not used.)"""
     N, P = y.shape, psf.shape
     hw = tuple((p - 1) // 2 for p in P)
     M = tuple(n + p - 1 for n, p in zip(N, P))  # the object domain
@@ -138,6 +142,8 @@ def _rl(y: np.ndarray, psf: np.ndarray, iterations: int, background: float, xp) 
     prev = x
     r = xp.zeros(M)
     for it in range(1, int(iterations) + 1):
+        if stop is not None and stop():
+            raise Canceled("stopped")
         if it > 1:
             a = (it - 1) / (it + 2)
             p = xp.floor(x + a * (x - prev), 1e-6)
@@ -152,12 +158,16 @@ def _rl(y: np.ndarray, psf: np.ndarray, iterations: int, background: float, xp) 
     return xp.to_numpy(x[obs])
 
 
+class Canceled(Exception):
+    """The computation was stopped."""
+
+
 def domain_voxels(shape: tuple[int, ...], psf_shape: tuple[int, ...]) -> int:
     return int(np.prod([fast_len(n + p - 1) for n, p in zip(shape, psf_shape)]))
 
 
 def deconvolve(img: np.ndarray, psf: np.ndarray, iterations: int, background: float, xp,
-               max_voxels: int = 2**25, progress=None) -> np.ndarray:
+               max_voxels: int = 2**25, progress=None, stop=None) -> np.ndarray:
     """Deconvolve `img` (Z, Y, X; or Y, X) with `psf` (odd sizes, same number of dimensions).
 
     The image is cut into tiles in Y and X when its domain would exceed `max_voxels`; every tile gets a margin of
@@ -174,7 +184,7 @@ def deconvolve(img: np.ndarray, psf: np.ndarray, iterations: int, background: fl
     while t > 32 and domain_voxels((*img.shape[:-2], min(H, t + 2 * my), min(Wd, t + 2 * mx)), psf.shape) > max_voxels:
         t = int(t * 0.8)
     if t >= H and t >= Wd:
-        return _rl(img, psf, iterations, background, xp)
+        return _rl(img, psf, iterations, background, xp, stop)
     out = np.empty_like(img)
     ys, xs = list(range(0, H, t)), list(range(0, Wd, t))
     done = 0
@@ -183,7 +193,7 @@ def deconvolve(img: np.ndarray, psf: np.ndarray, iterations: int, background: fl
             y1, x1 = min(H, y0 + t), min(Wd, x0 + t)
             a0, a1 = max(0, y0 - my), min(H, y1 + my)
             b0, b1 = max(0, x0 - mx), min(Wd, x1 + mx)
-            est = _rl(img[..., a0:a1, b0:b1], psf, iterations, background, xp)
+            est = _rl(img[..., a0:a1, b0:b1], psf, iterations, background, xp, stop)
             out[..., y0:y1, x0:x1] = est[..., y0 - a0:y1 - a0, x0 - b0:x1 - b0]
             done += 1
             if progress:

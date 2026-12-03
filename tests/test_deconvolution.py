@@ -111,12 +111,9 @@ def test_pipeline_with_deconvolution(dimension, method):
     s.foci_general.deconvolve, s.foci_general.microscope = True, "widefield"
     r = pipeline.analyze_frame(StageCache(), "k", data, info, s)
     notes = " ".join(r.remarks)
-    if dimension == "3D" and method != "watershed":
-        assert "no deconvolution in 3D" in notes
-    else:
-        assert "channel 2 deconvolved: widefield" in notes and "on the processor" in notes
-        assert "estimated" in notes  # the synthetic image has no optics: NA and emission are estimated
-        assert r.channels[0].deconvolved is not None
+    assert "channel 2 deconvolved: widefield" in notes and "on the processor" in notes
+    assert "estimated" in notes  # the synthetic image has no optics: NA and emission are estimated
+    assert r.channels[0].deconvolved is not None and r.channels[0].detected_on == "deconvolved"
     assert sorted(r.cells["foci_ch2"]) == [3, 6]
     f = r.foci[r.foci.channel == 2]
     for _, sy, sx in spots:
@@ -210,3 +207,44 @@ def test_deconvolved_above_16_bit_is_scaled_for_display():
     ch.deconvolved = d / 10  # fits: shown as it is
     ch._decon_max = None
     assert server.App._overlay_labels(r, "deconvolved", {"ch": "2"}, 1)[0, 0, 0] == 100
+
+
+@pytest.mark.parametrize("on", ["deconvolved", "deconvolved, raw heights", "raw"])
+def test_detect_on(on):
+    from foci_analyzer import pipeline
+    from foci_analyzer.stages import StageCache
+    from test_analysis import settings
+    data, info, _ = _synthetic()
+    s = settings()
+    s.foci_general.dimension = "3D"
+    s.foci_general.deconvolve, s.foci_general.microscope, s.foci_general.detect_on = True, "widefield", on
+    r = pipeline.analyze_frame(StageCache(), "k", data, info, s)
+    ch = r.channels[0]
+    assert ch.detected_on == on and ch.deconvolved is not None
+    assert sorted(r.cells["foci_ch2"]) == [3, 6]
+    plain = settings()
+    plain.foci_general.dimension = "3D"
+    r0 = pipeline.analyze_frame(StageCache(), "k", data, info, plain)
+    same_filter = np.array_equal(ch.filtered[0], r0.channels[0].filtered[0])
+    assert same_filter == (on != "deconvolved")  # the Filtered view shows the image the threshold applies to
+    if on == "raw":  # as without deconvolution
+        assert np.array_equal(ch.pos, r0.channels[0].pos)
+
+
+def test_cancel_stops_and_does_not_fall_back(monkeypatch):
+    from foci_analyzer import deconvolution, models
+    from foci_analyzer.stages import Canceled
+    img = np.random.default_rng(0).poisson(100, (5, 40, 40)).astype(np.float32)
+    k = np.ones((3, 5, 5), np.float32)
+    with pytest.raises(Canceled):  # on the processor: stopped within an iteration
+        deconvolution.deconvolve(img, k, 50, engine="numpy", stop=lambda: True)
+
+    class Stopped:  # the models process was ended by Cancel
+        def call(self, *a, **k):
+            raise ValueError("the model process stopped (python). ")
+
+    monkeypatch.setattr(deconvolution, "_torch_python", lambda: "python")
+    monkeypatch.setattr(models, "worker", lambda python="": Stopped())
+    monkeypatch.setattr(deconvolution.core, "deconvolve", lambda *a, **k: pytest.fail("fell back to the processor"))
+    with pytest.raises(Canceled):
+        deconvolution.deconvolve(img, k, 50)

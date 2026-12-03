@@ -244,9 +244,17 @@ Foci Analyzer chooses everything else:
 - **The number of iterations**: widefield 40 for a projection and 20 for 3D, confocal 5. More iterations make
   the image sharper, but also turn noise and the texture of the nucleus into small spikes that pass the
   threshold. *Iterations* (Advanced) overrules it.
-- **In 3D** the deconvolved stack only gives the positions of the foci; their height, which is compared with
-  the threshold, comes from the raw stack. Without this, the spikes made from noise would multiply the foci
-  count.
+- **Detection image** says which image the foci are found in:
+    - `deconvolved` (the default): their positions, heights (compared with the threshold) and extents all come
+      from the filtered deconvolved image. **Filtered** then shows that image.
+    - `deconvolved, raw heights`: the positions come from the deconvolved image, the heights and extents from
+      the raw image. Deconvolution turns noise and the texture of the nucleus into small spikes; this way they
+      do not pass the threshold. On test stacks in 3D this kept the counts close to those without
+      deconvolution, where `deconvolved` found 2 to 4 times as many at the default threshold; with
+      `deconvolved` in 3D, expect to need a higher *Threshold*. Watershed only.
+    - `raw`: as without deconvolution; the deconvolved image is only there to look at, for comparison.
+- **Estimate** works on the image the foci are found in, so with `deconvolved` it suggests a foci size and
+  threshold for the deconvolved image (foci are smaller there, and the noise is spikier).
 - **The intensities** of the foci are always measured in the raw image, so they stay comparable with
   images that were not deconvolved.
 
@@ -255,7 +263,7 @@ from about 15 seconds to a few minutes per channel, depending on the size of the
 changing the threshold or the foci size afterwards does not deconvolve again. **Deconvolved** next to **Raw**
 and **Filtered** in the viewer (++r++) shows the deconvolved image.
 
-Deconvolution is not used with *multi-scale* or *spotiflow* in 3D. Check the foci counts with and without it
+Check the foci counts with and without it
 on a few images: in a projection it often finds more faint foci, and whether those are real depends on
 the sample.
 

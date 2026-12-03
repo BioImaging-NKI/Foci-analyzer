@@ -45,9 +45,11 @@ of focus, which takes every pixel from the slice where it is sharpest):
    field of view and the stack is allowed for) and a constant background (the 1st percentile). The PSF is a
    vectorial (Richards-Wolf) widefield PSF, integrated over the pixel; for a confocal, the excitation PSF
    times the emission PSF blurred by the pinhole. Widefield 40 iterations for a projection, 20 for 3D;
-   confocal 5. In a projection, the projected deconvolved stack is the image of steps 1 to 4. In 3D, the
-   candidates are the local maxima of the filtered deconvolved stack, and each gets as height the highest
-   value of the filtered raw stack within one voxel. Steps 5 and the measurements use the raw image.
+   confocal 5. With *Detection image* `deconvolved` (the default), the (projected) deconvolved
+   stack is the image of steps 1 to 5. With `deconvolved, raw heights`, the candidates are the local maxima of
+   the filtered deconvolved image, and each gets as height the highest value of the filtered raw image within
+   one voxel; steps 4 and 5 use the raw image. With `raw`, the deconvolved image is not used for the
+   detection. The measurements always use the raw image.
 1. **Filter.** The image is filtered at the *Foci size* (taken as the full width at half maximum of a
    focus; in Z times the *Axial elongation*): *DoG*, the difference of two Gaussians around that size;
    *LoG*, the Laplacian of Gaussian; or *wavelet*, the product of two neighboring à trous wavelet planes

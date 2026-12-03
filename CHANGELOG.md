@@ -26,6 +26,16 @@ Every entry says whether results change.
   spline over the whole outline cut those by 2 to 4 pixels): the outline is now smoothed along its length over
   1.5 pixels. Also in the Fiji overlays. Results do not change.
 
+- **Detection image** (section Foci, with **Deconvolve**): the foci are found in the deconvolved image, also in
+  3D (`deconvolved`, the new default), only their positions (`deconvolved, raw heights`, what 3D did before), or in
+  the raw image (`raw`, for comparison). Multi-scale and Spotiflow are now deconvolved in 3D too. **Filtered**
+  and **Estimate** use the image the foci are found in. Results change for deconvolved stacks in 3D: more foci
+  at the same threshold (on a widefield test stack about twice as many), so a higher *Threshold* may be needed.
+- **Cancel** stops a deconvolution: it went on on the processor, much slower, after the graphics card had been
+  stopped. Results do not change.
+- **Analyze all images** with **Deconvolve** on analyzes the images side by side in one process, sharing the
+  graphics card, instead of one deconvolution per image process on the same card. Results do not change.
+
 ## 2.0.0b7 (2026-12-03)
 
 - New file types: Imaris `.ims` (also Huygens results saved as Imaris), Nikon `.nd2` (every position is an

@@ -222,10 +222,14 @@ def _torch_python() -> str:
     return py if py and models._versions_in(py).get("torch") else ""
 
 
-def deconvolve(img: np.ndarray, kernel: np.ndarray, iterations: int, engine: str = "auto") -> tuple[np.ndarray, str]:
+def deconvolve(img: np.ndarray, kernel: np.ndarray, iterations: int, engine: str = "auto",
+               stop=None) -> tuple[np.ndarray, str]:
     """The deconvolved image (Z, Y, X; float32) and where it ran ("graphics card (cuda)", "processor", ...).
 
-    engine: "auto" (the models environment when it has PyTorch, else numpy), "torch" or "numpy"."""
+    engine: "auto" (the models environment when it has PyTorch, else numpy), "torch" or "numpy". stop: asked
+    during the computation; True stops it (stages.Canceled). Cancel in the window also ends the models process:
+    that stops the computation on the graphics card, and is not a reason to start again on the processor."""
+    from .stages import Canceled
     img = np.asarray(img, np.float32)
     bg = background(img)
     py = _torch_python() if engine in ("auto", "torch") else ""
@@ -237,8 +241,13 @@ def deconvolve(img: np.ndarray, kernel: np.ndarray, iterations: int, engine: str
             where = {"cuda": "graphics card", "mps": "graphics chip"}.get(dev, "processor")
             return out["img"], f"{where} (PyTorch)"
         except ValueError as e:
+            if (stop is not None and stop()) or "process stopped" in str(e):
+                raise Canceled("stopped") from None
             if engine == "torch":
                 raise
             print(f"deconvolution in the models environment failed, now on the processor: {e}", file=sys.stderr)
-    out = core.deconvolve(img, kernel, iterations, bg, core.NumpyBackend(), NUMPY_MAX_VOXELS)
+    try:
+        out = core.deconvolve(img, kernel, iterations, bg, core.NumpyBackend(), NUMPY_MAX_VOXELS, stop=stop)
+    except core.Canceled:
+        raise Canceled("stopped") from None
     return out, "processor"

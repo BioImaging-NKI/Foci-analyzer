@@ -41,7 +41,8 @@ class ChannelResult:
     table: dict = field(default_factory=dict)
     raw: np.ndarray | None = None  # the image the foci were detected in (a stack or a projection)
     filtered: tuple | None = None  # (filtered image, divisor): filtered / divisor is in the units of `height`
-    deconvolved: np.ndarray | None = None  # the deconvolved detection image (as `raw`), when deconvolved
+    deconvolved: np.ndarray | None = None  # the deconvolved image (as `raw`), when deconvolved
+    detected_on: str = "raw"  # the image the foci were detected in: "deconvolved", "deconvolved, raw heights", "raw"
     _decon_max: float | None = None
 
     def deconvolved_display(self, clip: bool = False) -> tuple[float, float]:
@@ -186,16 +187,18 @@ def analyze_frame(cache: StageCache, image_key: str, data: np.ndarray, info: Ima
     def one(n, fc):  # one foci channel; the channels are done at the same time
 
         multi = fc.method == "multi-scale"
-        in3d = general.dimension == "3D" and data.shape[1] > 1
 
-        # deconvolution (an option): in a projection the deconvolved image is the detection image; in 3D it gives
-        # the positions only, the raw stack the heights (deconvolution turns noise into spikes that would pass the
-        # threshold). The intensities are always measured in the raw image.
-        k_dec, dstack = None, None
+        # deconvolution (an option): the foci are detected in the deconvolved image, or only their positions
+        # (heights from the raw image), or in the raw image (Detection image). The intensities are always
+        # measured in the raw image.
+        k_dec, dstack, on = None, None, "raw"
         if general.deconvolve:
             optics, notes = deconvolution.resolve(info, cal, general, fc)
-            if optics is not None and in3d and fc.method != "watershed":
-                optics, notes = None, ["no deconvolution in 3D with this method (only with watershed)"]
+            on = general.detect_on
+            if on == "deconvolved, raw heights" and fc.method != "watershed":
+                on = "deconvolved"
+                remarks.append(f"channel {fc.channel}: 'deconvolved, raw heights' is for the watershed method; "
+                               "the foci are detected in the deconvolved image")
             if optics is None:
                 remarks.append(f"channel {fc.channel}: " + "; ".join(notes))
             else:
@@ -203,7 +206,7 @@ def analyze_frame(cache: StageCache, image_key: str, data: np.ndarray, info: Ima
 
                 def run_decon(ch=fc.channel, optics=optics, its=its):
                     k = deconvolution.psf(optics, cal.pixel_size, cal.z_spacing, data.shape[1])
-                    return deconvolution.deconvolve(data[ch - 1], k, its)
+                    return deconvolution.deconvolve(data[ch - 1], k, its, stop=lambda: cache.canceled)
 
                 k_dec, (dstack, where) = cache.run(
                     "deconvolve", {"ch": fc.channel, "optics": asdict(optics), "it": its}, (k_prep,), run_decon,
@@ -211,13 +214,19 @@ def analyze_frame(cache: StageCache, image_key: str, data: np.ndarray, info: Ima
                 remarks.append(f"channel {fc.channel} deconvolved: {optics.describe()}, {its} iterations, on the "
                                f"{where}" + (f" ({'; '.join(notes)})" if notes else ""))
 
-        def detect(fc=fc, dstack=dstack):
+        # the detection image: the deconvolved image (Detection image: deconvolved), or the raw image; with
+        # "deconvolved, raw heights" the positions come from the filtered deconvolved image (Fd), the rest from raw
+        if dstack is None:
+            on = "raw"
+
+        def detect(fc=fc, dstack=dstack, on=on):
             raw = an.project(data[fc.channel - 1], general.dimension)
-            img = an.project(dstack, general.dimension) if dstack is not None and not in3d else raw
+            dec = an.project(dstack, general.dimension) if dstack is not None else None
+            img = dec if on == "deconvolved" else raw
             sigma = an.sigma_px(fc.size, cal, raw.shape[0], general.z_elongation)
             if not multi:
                 F, bg = an.together(lambda: an.spot_filter(img, sigma, fc.filter), lambda: an.background(raw, sigma))
-                Fd = an.spot_filter(dstack, sigma, fc.filter) if dstack is not None and in3d else None
+                Fd = an.spot_filter(dec, sigma, fc.filter) if on == "deconvolved, raw heights" else None
                 return raw, img, F, bg, sigma, None, Fd
             # multi-scale: the filter at every size; the noise per size needs the cells, so this stage follows
             # the segmentation. `smooth` (the image lightly smoothed, without its background) gives the extents.
@@ -234,6 +243,7 @@ def analyze_frame(cache: StageCache, image_key: str, data: np.ndarray, info: Ima
         k_det, (raw, img, F, bg, sigma, multi_data, Fd) = cache.run(
             "filter", {"ch": fc.channel, "dim": general.dimension, "size": fc.size, "filter": fc.filter,
                        "ze": general.z_elongation, "method": "multi-scale" if multi else "", "decon": k_dec or "",
+                       "on": on,
                        **({"size_max": fc.size_max, "per_cell": fc.threshold_scope == "per cell"} if multi else {})},
             ((k_prep, k_seg) if multi else (k_prep,)) + ((k_dec,) if k_dec else ()), detect,
             f"Filtering channel {fc.channel}" + (" at several sizes" if multi else ""), (3 + 3 * n, steps))
@@ -255,7 +265,7 @@ def analyze_frame(cache: StageCache, image_key: str, data: np.ndarray, info: Ima
             S = F if fc.threshold_scope == "fixed value" else F / unit
             if Fd is None:
                 pos, height, cell = an.find_candidates(S, sigma, floor, cellmap, True)
-            else:  # deconvolved (3D): the local maxima of the deconvolved stack, their height in the raw stack
+            else:  # deconvolved, raw heights: the local maxima of the deconvolved image, their height in the raw one
                 unit_d, noise_d = an.noise_unit(Fd, an.match_z(labels, raw.shape[0]), fc.threshold_scope)
                 fixed = fc.threshold_scope == "fixed value"
                 pos, _, cell = an.find_candidates(Fd if fixed else Fd / unit_d, sigma, noise_d if fixed else 1.0,
@@ -286,6 +296,7 @@ def analyze_frame(cache: StageCache, image_key: str, data: np.ndarray, info: Ima
         res.raw = raw
         if dstack is not None:
             res.deconvolved = img if img is not raw else an.project(dstack, general.dimension)
+            res.detected_on = on
         if fc.method != "spotiflow":  # for the viewer (Filtered): no copy, the cache holds the filtered image anyway
             res.filtered = (F, 1.0 if fc.threshold_scope == "fixed value" else unit)
         if only_candidates:

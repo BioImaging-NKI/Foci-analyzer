@@ -639,8 +639,12 @@ class App:
         prepared, cal, _ = pipeline._prepare(data, im.info, s)
         if prepared.shape[-2:] != r.labels.shape[-2:]:
             raise ApiError("the analysis does not fit this image any more: press Analyze this image")
+        # the image the foci are detected in: the deconvolved one when the foci are detected in it
+        ch = next((c for c in r.channels if c.channel == fc.channel), None)
+        stack = ch.deconvolved if ch is not None and ch.deconvolved is not None and ch.detected_on == "deconvolved" \
+            else prepared[fc.channel - 1]
         try:
-            return an.estimate_foci(prepared[fc.channel - 1], r.labels, cal, s.foci_general, fc)
+            return an.estimate_foci(stack, r.labels, cal, s.foci_general, fc)
         except ValueError as e:
             raise ApiError(f"no estimate: {e}") from e
 

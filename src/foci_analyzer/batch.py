@@ -145,8 +145,9 @@ def run(images: list[ImageEntry], s: config.Settings, folder: str, results: Resu
     try:
         # Without networks: processes side by side. With networks: threads in this process, so the one model
         # process (and its GPU) is used by one image at a time while the other images read and do their foci.
+        # (deconvolution too: it runs in the model process, on the graphics card)
         networks = s.segmentation.method in ("cellpose", "stardist", "instanseg") or any(
-            f.method == "spotiflow" for f in s.foci)
+            f.method == "spotiflow" for f in s.foci) or s.foci_general.deconvolve
         workers = min(len(images), WORKERS or (3 if networks else min(max(1, (os.cpu_count() or 2) // 2), 6)))
         done: dict[int, tuple] = {}
 
