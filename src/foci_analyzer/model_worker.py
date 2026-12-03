@@ -211,8 +211,47 @@ def trackastra(arrays, p):
     return {"links": np.array(rows, np.int32).reshape(-1, 4)}, {}
 
 
+# ---------------------------------------------------------------- deconvolution
+BYTES_PER_VOXEL = 56  # of the deconvolution domain: the estimates, the PSF transforms and the FFT buffers
+
+
+def deconvolve(arrays, p):
+    """Richardson-Lucy on the graphics card (deconvolution_core.py, next to this file). Tiles get smaller when
+    the memory runs out."""
+    import os
+
+    import torch
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import deconvolution_core as dc
+
+    device = _device()
+    if device == "cuda":
+        free = torch.cuda.mem_get_info()[0] if hasattr(torch.cuda, "mem_get_info") else \
+            torch.cuda.get_device_properties(0).total_memory // 2
+        budget = int(0.8 * free / BYTES_PER_VOXEL)
+    else:
+        budget = int(p.get("max_voxels") or 2**25)
+    img, psf = arrays["img"], arrays["psf"]
+    while True:
+        try:
+            out = dc.deconvolve(img, psf, int(p["iterations"]), float(p["background"]), dc.TorchBackend(device), budget)
+            break
+        except RuntimeError as e:  # out of memory (torch.cuda.OutOfMemoryError is a RuntimeError)
+            if device == "mps" and "out of memory" not in str(e).lower():
+                device = "cpu"  # an operation the Apple graphics chip does not have
+                continue
+            if "out of memory" not in str(e).lower() or budget < 2**20:
+                raise
+            if device == "cuda":
+                torch.cuda.empty_cache()
+            budget //= 2
+    if device == "cuda":
+        torch.cuda.empty_cache()
+    return {"img": out}, {"device": device, "max_voxels": budget}
+
+
 OPS = {"ping": ping, "warm": warm, "cellpose": cellpose, "stardist": stardist, "instanseg": instanseg, "spotiflow": spotiflow,
-       "trackastra": trackastra}
+       "trackastra": trackastra, "deconvolve": deconvolve}
 
 
 def main():

@@ -737,6 +737,11 @@ class App:
                 raise ApiError("no filtered image for this channel: press Analyze this image")
             F, div = ch.filtered
             return np.clip(F / div / max(ch.threshold, 1e-12) * 100, 0, 65535).astype(np.uint16)
+        if kind == "deconvolved":  # the deconvolved detection image (the option Deconvolve)
+            ch = next((c for c in r.channels if str(c.channel) == q.get("ch")), None)
+            if ch is None or ch.deconvolved is None:
+                raise ApiError("no deconvolved image for this channel: switch on Deconvolve and press Analyze this image")
+            return np.clip(np.rint(ch.deconvolved), 0, 65535).astype(np.uint16)
         if kind == "overlap":
             if q.get("pair"):  # the foci channels "a,b" only
                 want = {int(v) for v in str(q["pair"]).split(",") if v.strip().isdigit()}
@@ -828,7 +833,7 @@ class App:
             plane = np.zeros((im.info.height, im.info.width), "<u2")
             oy, ox = r.offset[1] + r.border, r.offset[0] + r.border
             plane[oy:oy + small.shape[0], ox:ox + small.shape[1]] = (
-                small if kind in ("value", "overlap", "filtered") else _wrap16(small))
+                small if kind in ("value", "overlap", "filtered", "deconvolved") else _wrap16(small))
             with self.lock:
                 self._planes[key] = plane
                 while len(self._planes) > 12:

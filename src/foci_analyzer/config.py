@@ -106,6 +106,32 @@ class FociGeneralSettings:
     z_elongation: float = opt(2.0, "Axial elongation", "How much longer a focus is in Z than in XY because "
                               "of the microscope optics. Used for the filter size in Z (3D detection).",
                               advanced=True, min=0.5, max=10, step=0.5, unit="×")
+    deconvolve: bool = opt(False, "Deconvolve", "Deconvolve the foci channels before the foci are detected "
+                           "(Richardson-Lucy, with the PSF computed from the optics in the file). It puts the "
+                           "out-of-focus light back where it came from: foci stand out more against the haze of a "
+                           "widefield image, and a projection of the stack is sharper. Only for stacks. Foci "
+                           "Analyzer chooses the rest: widefield 40 iterations for a projection and 20 for 3D, "
+                           "confocal 5. In 3D the deconvolved stack gives the positions of the foci and the raw "
+                           "stack their height (the threshold), because deconvolution turns noise into small "
+                           "spikes. The intensities are always measured in the raw image. Runs on the graphics "
+                           "card when the neural networks are installed, else on the processor (about a minute "
+                           "per channel). Off by default: it helps most for widefield stacks with a projection, "
+                           "much less for confocal images.")
+    microscope: str = opt("from file", "Microscope", "The kind of microscope, for the PSF. 'from file': as the "
+                          "file says (CZI, LIF and OME-TIFF files do; plain TIFF files do not). A spinning disk "
+                          "counts as confocal.", choices=["from file", "widefield", "confocal"],
+                          when={"deconvolve": [True]})
+    iterations: int = opt(0, "Iterations", "Richardson-Lucy iterations. 0: automatic (widefield 40 for a "
+                          "projection and 20 for 3D, confocal 5). More iterations make the image sharper but "
+                          "also turn noise and texture into small spikes; the automatic numbers were the best "
+                          "on test images.", advanced=True, min=0, max=200, when={"deconvolve": [True]})
+    numerical_aperture: float = opt(0.0, "Numerical aperture", "Of the objective, for the PSF. 0: from the file, "
+                                    "or estimated (from the pixel size) when the file does not say.", advanced=True,
+                                    min=0, max=1.7, step=0.05, when={"deconvolve": [True]})
+    immersion: str = opt("from file", "Immersion", "The immersion medium of the objective, for the PSF. 'from "
+                         "file': as the file says, or estimated from the numerical aperture.", advanced=True,
+                         choices=["from file", "oil", "silicone", "glycerol", "water", "air"],
+                         when={"deconvolve": [True]})
 
 
 @dataclass
@@ -165,6 +191,9 @@ class FociChannelSettings:
                                  "filtered image. The viewer shows the value that the current image uses.",
                                  advanced=True, min=0,
                                  when={"method": ["watershed", "multi-scale"], "threshold_scope": ["fixed value"]})
+    emission: float = opt(0.0, "Emission wavelength", "Only used for deconvolution: the emission wavelength of "
+                          "this channel, for the PSF. 0: from the file, or estimated from the channel color.",
+                          advanced=True, min=0, max=1000, step=1, unit="nm")
     spotiflow_model: str = opt("general", "Spotiflow model", "The pretrained Spotiflow model, or a model of your "
                                "own (the last choice: its folder). 3D models need a stack and 'Detect foci in' 3D.",
                                catalog=True, when={"method": ["spotiflow"]})

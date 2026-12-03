@@ -1,0 +1,194 @@
+"""Deconvolution: the PSF model and Richardson-Lucy (numpy; the PyTorch path runs the same code)."""
+
+import numpy as np
+import pytest
+
+from foci_analyzer import deconvolution as dv
+from foci_analyzer import deconvolution_core as core
+
+WF = dv.Optics("widefield", 1.4, 1.518, 0.52)
+CONF = dv.Optics("confocal", 1.4, 1.518, 0.52, 0.488, 1.0)
+
+
+def fwhm_lateral(p):
+    z, y, x = np.unravel_index(np.argmax(p), p.shape)
+    return int((p[z, y] >= p[z, y, x] / 2).sum())
+
+
+def test_psf_shape_and_symmetry():
+    p = dv.psf(WF, 0.1, 0.3, 10)
+    assert p.shape == (19, 51, 51)
+    assert p.dtype == np.float32
+    assert abs(float(p.sum()) - 1) < 1e-5
+    assert np.unravel_index(np.argmax(p), p.shape) == (9, 25, 25)
+    assert np.allclose(p, p[:, ::-1, :], atol=1e-7) and np.allclose(p, p[:, :, ::-1], atol=1e-7)
+    assert np.allclose(p, p[::-1], atol=1e-7)  # no aberration: symmetric about focus
+    assert dv.psf(WF, 0.1, 0.3, 1).shape == (1, 51, 51)
+
+
+def test_psf_widths():
+    # lateral FWHM of a widefield PSF at NA 1.4, 520 nm is about 0.51 λ / NA = 190 nm
+    p = dv.psf(WF, 0.02, 0.1, 5)
+    assert 7 <= fwhm_lateral(p) <= 11
+    c = dv.psf(CONF, 0.02, 0.1, 5)
+    assert fwhm_lateral(c) < fwhm_lateral(p)
+    # the confocal PSF is confined in Z, the widefield one is not
+    wf, cf = dv.psf(WF, 0.1, 0.5, 8), dv.psf(dv.Optics("confocal", 1.4, 1.518, 0.52, 0.488, 1.0), 0.1, 0.5, 8)
+    assert cf.sum(axis=(1, 2))[0] < 0.5 * wf.sum(axis=(1, 2))[0]
+
+
+def test_iterations():
+    assert dv.iterations_for("widefield", "max projection") == 40
+    assert dv.iterations_for("widefield", "3D") == 20
+    assert dv.iterations_for("confocal", "3D") == 5
+    assert dv.iterations_for("confocal", "max projection", 12) == 12
+
+
+def test_fast_len():
+    assert core.fast_len(97) == 98 and core.fast_len(1) == 1 and core.fast_len(1024) == 1024
+
+
+def test_deconvolution_sharpens_and_keeps_light():
+    rng = np.random.default_rng(1)
+    k = dv.psf(WF, 0.1, 0.3, 12)
+    obj = np.zeros((12, 96, 96), np.float32)
+    pts = [(6, 30, 30), (5, 60, 40), (7, 45, 70)]
+    for p in pts:
+        obj[p] = 30000.0
+    # the image: the object convolved with the PSF (direct sum: the PSF center at its middle)
+    from scipy.signal import fftconvolve
+    img = fftconvolve(obj, k, mode="same") + 100.0
+    img = rng.poisson(img).astype(np.float32)
+    # Richardson-Lucy from a flat start gathers the light of an isolated point slowly on a background: at 80
+    # iterations most of it (with 3000 photons, still little; the fixed iterations were chosen with this behaviour)
+    out = core.deconvolve(img, k, 80, 100.0, core.NumpyBackend())
+    assert out.shape == img.shape and out.dtype == np.float32
+    for p in pts:
+        assert out[p] > 0.6 * 30000  # the light of each point is pulled back together
+        z, y, x = p
+        local = out[z - 1:z + 2, y - 3:y + 4, x - 3:x + 4]
+        assert np.unravel_index(np.argmax(local), local.shape) == (1, 3, 3)
+    # the light near the points is what was put in (within 15 %)
+    near = np.zeros(img.shape, bool)
+    for z, y, x in pts:
+        near[:, y - 6:y + 7, x - 6:x + 7] = True
+    assert out[near].sum() == pytest.approx(3 * 30000, rel=0.15)
+
+
+def test_tiles_agree_with_one_block():
+    rng = np.random.default_rng(2)
+    k = dv.psf(WF, 0.15, 0.5, 6)
+    img = rng.poisson(200 + 50 * rng.random((6, 150, 170))).astype(np.float32)
+    bg = dv.background(img)
+    one = core.deconvolve(img, k, 10, bg, core.NumpyBackend())
+    tiled = core.deconvolve(img, k, 10, bg, core.NumpyBackend(), max_voxels=2**17)
+    assert np.abs(tiled - one).mean() < 0.02 * one.mean()
+
+
+def test_engine_numpy():
+    img = np.random.default_rng(3).poisson(150.0, (4, 40, 40)).astype(np.float32)
+    out, where = dv.deconvolve(img, dv.psf(CONF, 0.1, 0.4, 4), 5, engine="numpy")
+    assert where == "processor" and out.shape == img.shape and np.isfinite(out).all()
+    # a flat image stays flat on average: the mean minus the background
+    assert out.mean() == pytest.approx(img.mean() - dv.background(img), rel=0.05)
+
+
+# ---------------------------------------------------------------- in the pipeline
+def _synthetic():
+    from test_analysis import synthetic
+    return synthetic(slices=7)
+
+
+@pytest.mark.parametrize("dimension", ["3D", "max projection"])
+@pytest.mark.parametrize("method", ["watershed", "multi-scale"])
+def test_pipeline_with_deconvolution(dimension, method):
+    from test_analysis import PX, settings
+
+    from foci_analyzer import pipeline
+    from foci_analyzer.stages import StageCache
+    data, info, spots = _synthetic()
+    s = settings(method=method)
+    s.foci_general.dimension = dimension
+    s.foci_general.deconvolve, s.foci_general.microscope = True, "widefield"
+    r = pipeline.analyze_frame(StageCache(), "k", data, info, s)
+    notes = " ".join(r.remarks)
+    if dimension == "3D" and method != "watershed":
+        assert "no deconvolution in 3D" in notes
+    else:
+        assert "channel 2 deconvolved: widefield" in notes and "on the processor" in notes
+        assert "estimated" in notes  # the synthetic image has no optics: NA and emission are estimated
+        assert r.channels[0].deconvolved is not None
+    assert sorted(r.cells["foci_ch2"]) == [3, 6]
+    f = r.foci[r.foci.channel == 2]
+    for _, sy, sx in spots:
+        assert np.min(np.hypot(f.x / PX - sx, f.y / PX - sy)) < 1.0
+    # the intensities are those of the raw image
+    plain = settings(method=method)
+    plain.foci_general.dimension = dimension
+    r0 = pipeline.analyze_frame(StageCache(), "k", data, info, plain)
+    f0 = r0.foci[r0.foci.channel == 2]
+    assert f["peak"].max() == f0["peak"].max()
+
+
+def test_pipeline_no_deconvolution_without_stack_or_microscope():
+    from test_analysis import settings, synthetic
+
+    from foci_analyzer import pipeline
+    from foci_analyzer.stages import StageCache
+    data, info, _ = synthetic(slices=1)
+    s = settings()
+    s.foci_general.deconvolve = True
+    s.foci_general.microscope = "confocal"
+    r = pipeline.analyze_frame(StageCache(), "k", data, info, s)
+    assert any("it needs a stack" in m for m in r.remarks)
+    data, info, _ = _synthetic()
+    s.foci_general.microscope = "from file"
+    r = pipeline.analyze_frame(StageCache(), "k", data, info, s)
+    assert any("choose it under Foci" in m for m in r.remarks)
+    assert sorted(r.cells["foci_ch2"]) == [3, 6]
+
+
+def test_resolve_from_file_and_estimates():
+    from foci_analyzer import analysis as an
+    from foci_analyzer import config
+    from foci_analyzer.io import ImageInfo
+    info = ImageInfo("x.czi", "x", 1, 2, 10, 64, 64, "uint16", 0.1, 0.3, "µm")
+    info.optics = {"modality": "confocal", "NA": 1.4, "immersion_index": 1.518, "objective": None,
+                   "excitation": [405, 640], "emission": [450, 670], "pinhole": [1.0, 0.8]}
+    g = config.FociGeneralSettings()
+    fc = config.FociChannelSettings(channel=2)
+    cal = an.Calibration(0.1, 0.3, "µm")
+    o, notes = dv.resolve(info, cal, g, fc)
+    assert o == dv.Optics("confocal", 1.4, 1.518, 0.67, 0.64, 0.8) and notes == []
+    fc.emission = 600
+    g.immersion, g.numerical_aperture = "water", 1.4  # an NA above the index of water is lowered
+    o, notes = dv.resolve(info, cal, g, fc)
+    assert o.emission == 0.6 and o.immersion_index == 1.333 and o.NA < 1.333 and notes
+    info.optics, info.colors = None, [None, "#ff00ff"]
+    g = config.FociGeneralSettings(microscope="widefield")
+    o, notes = dv.resolve(info, cal, g, config.FociChannelSettings(channel=2))
+    assert o.NA == 1.4 and o.immersion_index == 1.518 and o.emission == pytest.approx(0.67)  # 100 nm pixels: 60x
+    assert dv.estimated_na(0.1625, "widefield") == 1.3 and dv.estimated_na(0.65, "widefield") == 0.45
+    assert dv.wavelength_of_color("#00ff00") == 520 and dv.wavelength_of_color("#808080") is None
+
+
+def test_viewer_gets_the_deconvolved_image():
+    from test_analysis import settings
+
+    from foci_analyzer import pipeline, server
+    from foci_analyzer.stages import StageCache
+    data, info, _ = _synthetic()
+    s = settings()
+    s.foci_general.dimension = "max projection"
+    s.foci_general.deconvolve, s.foci_general.microscope = True, "widefield"
+    r = pipeline.analyze_frame(StageCache(), "k", data, info, s)
+    summary = r.channels[0].summary()
+    lo, hi = summary["deconvolved"]
+    assert 0 <= lo < hi
+    img = server.App._overlay_labels(r, "deconvolved", {"ch": "2"})
+    assert img.dtype == np.uint16 and img.shape == (1, *data.shape[-2:])
+    plain = settings()
+    r0 = pipeline.analyze_frame(StageCache(), "k", data, info, plain)
+    assert r0.channels[0].summary()["deconvolved"] is None
+    with pytest.raises(server.ApiError):
+        server.App._overlay_labels(r0, "deconvolved", {"ch": "2"})

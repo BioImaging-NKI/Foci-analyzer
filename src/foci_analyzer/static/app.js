@@ -342,7 +342,7 @@ async function openImage(id, analyze = false) {
     status("Reading the image…", false, -1);
     const info = await (await api(`/api/image/info?path=${encodeURIComponent(id)}`)).json();
     if (load !== V.load) return;
-    play(false); V.filtered = false;
+    play(false); V.filtered = "";
     for (const b of $("filter-mode").children) b.classList.toggle("on", b.dataset.f === "raw");
     Object.assign(V, { id, info, z: Math.floor(info.slices / 2), t: 0, preview: null, cand: [], slots: {}, lastDim: "", polys: {}, polysPrev: {}, sel: 0, selPt: null });
     V.multi.clear();
@@ -403,8 +403,8 @@ function syncLayers() {
   const layers = V.ch.map((ch, c) => {
     const d = shownDisplay(ch, c);
     if (d !== ch) {
-      const key = `f|${V.preview.key}|${c}|${z}`;
-      return { type: "image", key, prevKey: slot(`i${c}`, key), url: region(`/api/overlay?kind=filtered&ch=${c + 1}`), lo: d.lo, hi: d.hi, color: ch.color, on: ch.on };
+      const key = `${V.filtered}|${V.preview.key}|${c}|${z}`;
+      return { type: "image", key, prevKey: slot(`i${c}`, key), url: region(`/api/overlay?kind=${V.filtered}&ch=${c + 1}`), lo: d.lo, hi: d.hi, color: ch.color, on: ch.on };
     }
     const key = `i|${V.id}|${V.t}|${c}|${z}`;
     return { type: "image", key, prevKey: slot(`i${c}`, key), url: region(`/api/image/region?c=${c}`), lo: ch.lo, hi: ch.hi, color: ch.color, on: ch.on };
@@ -800,28 +800,48 @@ for (const id of ["show-numbers", "smooth"]) {
 $("live").checked = store("fa.live") !== false;
 $("live").onchange = (e) => store("fa.live", e.target.checked);
 
-// Filtered: the foci channels show their filtered image (percent of the threshold) with a contrast of its own
+// Filtered: the foci channels show their filtered image (percent of the threshold) with a contrast of its own.
+// Deconvolved: the deconvolved foci channels (the option Deconvolve), also with a contrast of their own.
+// V.filtered: "" (raw), "filtered" or "deconvolved".
 function filteredOf(c) {
   const p = V.preview;
-  return V.filtered && p ? (p.channels || []).find((x) => x.channel === c + 1 && x.filtered) : null;
+  return V.filtered && p ? (p.channels || []).find((x) => x.channel === c + 1 && x[V.filtered]) : null;
 }
 function shownDisplay(ch, c) {
-  if (!filteredOf(c)) return ch;
+  const x = filteredOf(c);
+  if (!x) return ch;
+  if (V.filtered === "deconvolved") {
+    if (!ch.d || ch.d.key !== V.preview.key) {  // the contrast of this analysis
+      const [a, b] = x.deconvolved.map((v) => Math.max(0, Math.round(v)));
+      ch.d = { lo: a, hi: Math.max(b, a + 1), top: Math.min(65535, Math.max(2 * b, 10)), auto: [a, Math.max(b, a + 1)], key: V.preview.key };
+    }
+    return ch.d;
+  }
   if (!ch.f) ch.f = { lo: 0, hi: 300, top: 2000, auto: [0, 300] };
   return ch.f;
 }
-function setFiltered(on) {
-  const can = !!(V.preview && (V.preview.channels || []).some((x) => x.filtered));
-  if (on && !can) { status("Press Analyze this image first: the filtered image comes from the analysis", true); on = false; }
-  V.filtered = on;
-  for (const b of $("filter-mode").children) b.classList.toggle("on", (b.dataset.f === "filtered") === on);
+function canShow(mode) { return !!(V.preview && (V.preview.channels || []).some((x) => x[mode])); }
+function setFiltered(mode) {
+  if (mode && !canShow(mode)) {
+    status(mode === "deconvolved" ? "No deconvolved image: switch on Deconvolve (Foci) and press Analyze this image"
+      : "Press Analyze this image first: the filtered image comes from the analysis", true);
+    mode = "";
+  }
+  V.filtered = mode;
+  for (const b of $("filter-mode").children) b.classList.toggle("on", b.dataset.f === (mode || "raw"));
   renderChannels(); syncLayers();
 }
-$("filter-mode").addEventListener("click", (e) => { if (e.target.dataset.f) setFiltered(e.target.dataset.f === "filtered"); });
+$("filter-mode").addEventListener("click", (e) => { if (e.target.dataset.f) setFiltered(e.target.dataset.f === "raw" ? "" : e.target.dataset.f); });
+function nextFiltered() {  // key R: raw, filtered, deconvolved (when there is one), raw, ...
+  const modes = ["", "filtered", ...(canShow("deconvolved") ? ["deconvolved"] : [])];
+  setFiltered(modes[(modes.indexOf(V.filtered || "") + 1) % modes.length]);
+}
 function renderChannels() {
+  const dbtn = $("filter-mode").querySelector('[data-f="deconvolved"]');
+  if (dbtn) dbtn.hidden = !S.settings?.foci_general?.deconvolve && V.filtered !== "deconvolved";
   $("channels").replaceChildren(...V.ch.map((raw, c) => {
-    const ch = shownDisplay(raw, c), pct = ch !== raw;
-    const values = el("span", { class: "values", title: pct ? "Filtered image: percent of the threshold" : "" }), fill = el("div", { class: "fill" });
+    const ch = shownDisplay(raw, c), alt = ch !== raw, pct = alt && V.filtered === "filtered";
+    const values = el("span", { class: "values", title: pct ? "Filtered image: percent of the threshold" : alt ? "Deconvolved image" : "" }), fill = el("div", { class: "fill" });
     const show = () => {
       values.textContent = pct ? `${ch.lo} – ${ch.hi} %` : `${ch.lo} – ${ch.hi}`;
       fill.style.left = `${100 * ch.lo / ch.top}%`; fill.style.right = `${100 - 100 * Math.min(ch.hi, ch.top) / ch.top}%`;
@@ -836,7 +856,7 @@ function renderChannels() {
         el("input", { type: "checkbox", id: `ch${c}`, checked: raw.on, title: `Show channel ${c + 1} (key ${c + 1})`, onchange: (e) => { raw.on = e.target.checked; syncLayers(); } }),
         el("input", { type: "color", value: hex(raw.color), title: "Color of this channel", "aria-label": `Color of channel ${c + 1}`,
           oninput: (e) => { raw.color = unhex(e.target.value); store("fa.colors", { ...(store("fa.colors") || {}), [c]: e.target.value }); syncLayers(); renderOverlays(); previewInfo(); paintFociBars(); } }),
-        el("label", { htmlFor: `ch${c}`, textContent: pct ? `Ch ${c + 1} filtered` : `Ch ${c + 1}` }), c < 9 ? el("kbd", { textContent: c + 1 }) : null, values,
+        el("label", { htmlFor: `ch${c}`, textContent: alt ? `Ch ${c + 1} ${V.filtered}` : `Ch ${c + 1}` }), c < 9 ? el("kbd", { textContent: c + 1 }) : null, values,
         el("button", { textContent: "Auto", title: "Contrast from the image (0.1 to 99.9 percentile)",
           onclick: () => { [ch.lo, ch.hi] = ch.auto; lo.value = ch.lo; hi.value = ch.hi; show(); syncLayers(); } })),
       el("div", { class: "dual" }, el("div", { class: "track" }), fill, lo, hi));
@@ -860,7 +880,7 @@ document.addEventListener("keydown", (e) => {
   if (k >= "1" && k <= "9" && V.ch[+k - 1]) { V.ch[+k - 1].on = !V.ch[+k - 1].on; renderChannels(); syncLayers(); }
   else if (k === "c") toggle("show-cells"); else if (k === "f") toggle("show-foci"); else if (k === "m") toggle("show-markers");
   else if (k === "o") toggle("show-coloc"); else if (k === "l") toggle("live"); else if (k === "p") nextMode(); else if (k === "a") runPreview();
-  else if (k === "r") setFiltered(!V.filtered);
+  else if (k === "r") nextFiltered();
   else if (k === "n") toggle("show-numbers"); else if (k === "e") toggle("smooth"); else if (k === "s") runPreview(true);
   else if (k === "x") toggleCell();
   else if (k === "," || (k === "[" && !frames)) stepZ(-1); else if (k === "." || (k === "]" && !frames)) stepZ(1);

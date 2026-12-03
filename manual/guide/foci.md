@@ -219,6 +219,46 @@ use the outline as found.
 then not used. This also gives cells the foci of a cell that was left out (for example one on the image edge)
 when they are nearer to them.
 
+## Deconvolution
+
+**Deconvolve** (section Foci, off by default) deconvolves the foci channels of a stack before the foci are
+detected. Deconvolution puts out-of-focus light back where it came from. In a widefield image the foci then
+stand out more against the haze of the nucleus, and a projection of the stack becomes sharper.
+
+When it helps:
+
+- **Widefield stacks with a projection** (*Detect foci in* `max projection`): the most. On test images the
+  default threshold worked much better after deconvolution, also with pixels well above the Nyquist size.
+- **Widefield stacks in 3D**: a little.
+- **Confocal stacks**: hardly; only a few iterations are used, because more turn the image grainy.
+- **Single 2D images**: not at all, so they are not deconvolved (a remark says so).
+
+Foci Analyzer chooses everything else:
+
+- **The PSF** is computed from the optics: the kind of microscope, the numerical aperture, the immersion, the
+  emission wavelength and, for a confocal, the excitation wavelength and the pinhole. CZI, LIF and OME-TIFF
+  files store these. What the file does not say is estimated (the numerical aperture from the pixel size, the
+  wavelength from the channel color), and the remarks of the image name every estimate. When even the kind
+  of microscope is unknown (plain TIFF), choose it under **Microscope**. The advanced settings
+  *Numerical aperture*, *Immersion* and, per foci channel, *Emission wavelength* overrule the file.
+- **The number of iterations**: widefield 40 for a projection and 20 for 3D, confocal 5. More iterations make
+  the image sharper, but also turn noise and the texture of the nucleus into small spikes that pass the
+  threshold. *Iterations* (Advanced) overrules it.
+- **In 3D** the deconvolved stack only gives the positions of the foci; their height, which is compared with
+  the threshold, comes from the raw stack. Without this, the spikes made from noise would multiply the foci
+  count.
+- **The intensities** of the foci are always measured in the raw image, so they stay comparable with
+  images that were not deconvolved.
+
+It runs on the graphics card when the neural networks are installed (Settings page), else on the processor:
+from about 15 seconds to a few minutes per channel, depending on the size of the stack. The result is kept, so
+changing the threshold or the foci size afterwards does not deconvolve again. **Deconvolved** next to **Raw**
+and **Filtered** in the viewer (++r++) shows the deconvolved image.
+
+Deconvolution is not used with *multi-scale* or *spotiflow* in 3D. Check the foci counts with and without it
+on a few images: in a projection it often finds more faint foci, and whether those are real depends on
+the sample.
+
 ## Tuning the detection
 
 1. Open a typical image and press **Analyze this image** (++a++). Turn on **Foci markers** (++m++) and zoom

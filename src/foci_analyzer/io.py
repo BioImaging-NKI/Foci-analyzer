@@ -41,6 +41,7 @@ class ImageInfo:
     series: int = 0
     frame_interval: float | None = None  # seconds
     colors: list | None = None  # per channel the color the file gives it ("#rrggbb"), None for gray or unknown
+    optics: dict | None = None  # the microscope as far as the file says; see `_optics` (for deconvolution)
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -99,6 +100,139 @@ def _tiff_colors(tf, channels: int) -> list | None:
     return None
 
 
+# ---- the optics (for deconvolution): what the microscope metadata says; missing values are None
+_IMMERSION = {"oil": 1.518, "water": 1.333, "glycerol": 1.47, "glyc": 1.47, "silicone": 1.406, "sil": 1.406,
+              "air": 1.0, "dry": 1.0}
+
+
+def _optics(modality=None, NA=None, index=None, immersion=None, objective=None, excitation=None, emission=None,
+            pinhole=None, channels=1) -> dict | None:
+    """The optics of an image. modality: "widefield", "confocal" or None; NA; immersion_index; objective (its
+    name); per channel excitation and emission (nm) and pinhole (Airy units, confocal), None where unknown."""
+    def num(v):
+        try:
+            f = float(v)
+            return f if np.isfinite(f) and f > 0 else None
+        except (TypeError, ValueError):
+            return None
+
+    def per_channel(v):
+        v = list(v or [])
+        return [num(v[c]) if c < len(v) else None for c in range(channels)]
+
+    if num(index) is None and immersion:
+        index = next((n for k, n in _IMMERSION.items() if k in str(immersion).lower()), None)
+    out = {"modality": modality, "NA": num(NA), "immersion_index": num(index), "objective": objective or None,
+           "excitation": per_channel(excitation), "emission": per_channel(emission), "pinhole": per_channel(pinhole)}
+    known = [out["modality"], out["NA"], out["immersion_index"], *out["emission"]]
+    return out if any(v is not None for v in known) else None
+
+
+def _modality(mode) -> str | None:
+    m = str(mode or "").lower().replace(" ", "").replace("-", "")
+    if "widefield" in m or m == "wf":
+        return "widefield"
+    if "confocal" in m or "laserscanning" in m or "spinningdisk" in m:
+        return "confocal"
+    return None  # Airyscan, SIM, STED, ...: not modelled
+
+
+def _objective_na(name: str) -> tuple[float | None, str | None]:
+    """NA and immersion from an objective name such as "HC PL APO CS2 63.0x1.40 OIL" or "Plan-Apochromat 63x/1.40 Oil"."""
+    import re
+    m = re.search(r"\d+(?:\.\d+)?\s*[xX]\s*/?\s*(\d\.\d+)", name or "")
+    imm = next((k for k in _IMMERSION if re.search(rf"\b{k}", (name or "").lower())), None)
+    return (float(m.group(1)) if m else None), imm
+
+
+def _ome_optics(xml: str, channels: int) -> dict | None:
+    """Optics from OME-XML: the objective of the (first) image, and per channel its wavelengths and pinhole."""
+    import xml.etree.ElementTree as ET
+    try:
+        root = ET.fromstring(xml)
+    except ET.ParseError:
+        return None
+
+    def local(e):
+        return e.tag.rsplit("}", 1)[-1]
+
+    objectives = {e.get("ID"): e for e in root.iter() if local(e) == "Objective"}
+    image = next((e for e in root.iter() if local(e) == "Image"), None)
+    if image is None:
+        return None
+    setting = next((e for e in image.iter() if local(e) == "ObjectiveSettings"), None)
+    obj = objectives.get(setting.get("ID")) if setting is not None else next(iter(objectives.values()), None)
+    chans = [e for e in image.iter() if local(e) == "Channel"]
+    modes = {_modality(c.get("AcquisitionMode")) for c in chans} - {None}
+    na = obj.get("LensNA") if obj is not None else None
+    mag = obj.get("NominalMagnification") if obj is not None else None
+    emission = [c.get("EmissionWavelength") for c in chans]
+    pinhole = []
+    for c, em in zip(chans, emission):  # OME gives the pinhole in µm (at the pinhole): in Airy units
+        try:
+            pinhole.append(float(c.get("PinholeSize")) / (1.22 * float(em) / 1000 / float(na) * float(mag)))
+        except (TypeError, ValueError, ZeroDivisionError):
+            pinhole.append(None)
+    return _optics(modes.pop() if len(modes) == 1 else None, na,
+                   setting.get("RefractiveIndex") if setting is not None else None,
+                   obj.get("Immersion") if obj is not None else None, obj.get("Model") if obj is not None else None,
+                   [c.get("ExcitationWavelength") for c in chans], emission, pinhole, channels)
+
+
+def _czi_optics(md: dict, channels: int) -> dict | None:
+    def as_list(v):
+        return v if isinstance(v, list) else ([v] if v else [])
+
+    info = md.get("Information") or {}
+    objs = as_list(((info.get("Instrument") or {}).get("Objectives") or {}).get("Objective"))
+    settings = (info.get("Image") or {}).get("ObjectiveSettings") or {}
+    ref = (settings.get("ObjectiveRef") or {}).get("@Id")
+    obj = next((o for o in objs if o.get("@Id") == ref), objs[0] if objs else {})
+    chans = as_list((((info.get("Image") or {}).get("Dimensions") or {}).get("Channels") or {}).get("Channel"))
+    modes = {_modality(c.get("AcquisitionMode")) for c in chans} - {None}
+    return _optics(modes.pop() if len(modes) == 1 else None, obj.get("LensNA"),
+                   obj.get("ImmersionRefractiveIndex") or settings.get("RefractiveIndex"),
+                   obj.get("Immersion") or settings.get("Medium"), obj.get("@Name"),
+                   [c.get("ExcitationWavelength") for c in chans], [c.get("EmissionWavelength") for c in chans],
+                   [c.get("PinholeSizeAiry") for c in chans], channels)
+
+
+def _lif_optics(xml, channels: int) -> dict | None:
+    """Optics from the Leica XML of one image: the objective from its name, per channel (sequential settings in
+    order, the active detectors of each) the detection band and the laser line below it."""
+    objective = None
+    for e in xml.iter("FilterSettingRecord"):
+        if e.get("Attribute") == "Objective":
+            objective = e.get("Variant")
+            break
+    na, imm = _objective_na(objective or "")
+    defs = list(xml.iter("ATLConfocalSettingDefinition"))
+    camera = next(iter(xml.iter("ATLCameraSettingDefinition")), None)
+    if not defs and camera is None:
+        return None
+    if not defs:  # a widefield (camera) system
+        return _optics("widefield", na or camera.get("NumericalAperture"), camera.get("RefractionIndex"), imm,
+                       objective or camera.get("ObjectiveName"), channels=channels)
+    seqs = defs[1:] if len(defs) > 1 else defs  # with sequential scanning the first holds the last-used setting
+    excitation, emission = [], []
+    for d in seqs:
+        lasers = sorted(float(x.get("LaserLine")) for x in d.iter("LaserLineSetting")
+                        if x.get("LaserLine") and float(x.get("IntensityDev") or 0) > 0)
+        bands = {b.get("Channel"): (float(b.get("LeftWorld")), float(b.get("RightWorld")))
+                 for b in d.iter("MultiBand") if b.get("LeftWorld") and b.get("RightWorld")}
+        dl = d.find("DetectorList")
+        for det in (dl.iter("Detector") if dl is not None else []):
+            if det.get("IsActive") == "1" and det.get("Channel") in bands:
+                lo, hi = bands[det.get("Channel")]
+                emission.append((lo + hi) / 2)
+                excitation.append(max((x for x in lasers if x < lo), default=None))
+    if len(emission) != channels:  # the channels cannot be matched to the detectors
+        excitation, emission = [], []
+    pinhole = defs[0].get("PinholeAiry")
+    return _optics("confocal", na or defs[0].get("NumericalAperture"), defs[0].get("RefractionIndex"), imm, objective,
+                   excitation, emission, [pinhole] * channels, channels)
+
+
 _LENGTH = {"µm": 1.0, "um": 1.0, "nm": 1e-3, "mm": 1e3, "cm": 1e4, "m": 1e6, "Å": 1e-4}
 _TIME = {"s": 1.0, "ms": 1e-3, "µs": 1e-6, "us": 1e-6, "min": 60.0, "h": 3600.0}
 
@@ -155,6 +289,8 @@ def _read_tiff(path: Path):
             px, z, interval = _ome_calibration(tf.ome_metadata or "")
         info = _info(path, path.stem, arr, px, z, 0, interval)
         info.colors = _tiff_colors(tf, info.channels)
+        if tf.is_ome:
+            info.optics = _ome_optics(tf.ome_metadata or "", info.channels)
         return arr, info
 
 
@@ -192,9 +328,14 @@ def _read_czi(path: Path, series: int):
             found = []
         if k == 3:  # a color image: its own red, green and blue
             found = ["#ff0000", "#00ff00", "#0000ff"] * nc
+        try:
+            optics = _czi_optics(doc.metadata["ImageDocument"]["Metadata"], nc) if k == 1 else None
+        except (KeyError, TypeError, AttributeError, ValueError):
+            optics = None
     name = path.stem + (f" scene {series + 1}" if len(scenes) > 1 else "")
     info = _info(path, name, arr, scale.get("X"), scale.get("Z"), series)
     info.colors = _colors(found, info.channels)
+    info.optics = optics
     return arr, info
 
 
@@ -258,6 +399,10 @@ def _read_lif(path: Path, series: int):
         info.colors = _colors(found, info.channels)
     except AttributeError:
         pass
+    try:
+        info.optics = _lif_optics(xml, info.channels)
+    except (AttributeError, TypeError, ValueError):
+        info.optics = None
     return arr, info
 
 

@@ -40,6 +40,14 @@ What the settings do and how to tune them: [Foci detection](../guide/foci.md).
 Per foci channel, in the stack (*Detect foci in* `3D`) or in a projection (maximum, sum, or extended depth
 of focus, which takes every pixel from the slice where it is sharpest):
 
+0. **Deconvolution** (only with *Deconvolve*, and only for stacks). Richardson-Lucy with scaled heavy-ball
+   acceleration (as in DeconWolf; Wernersson et al., 2024), with free boundaries (light from outside the
+   field of view and the stack is allowed for) and a constant background (the 1st percentile). The PSF is a
+   vectorial (Richards-Wolf) widefield PSF, integrated over the pixel; for a confocal, the excitation PSF
+   times the emission PSF blurred by the pinhole. Widefield 40 iterations for a projection, 20 for 3D;
+   confocal 5. In a projection, the projected deconvolved stack is the image of steps 1 to 4. In 3D, the
+   candidates are the local maxima of the filtered deconvolved stack, and each gets as height the highest
+   value of the filtered raw stack within one voxel. Steps 5 and the measurements use the raw image.
 1. **Filter.** The image is filtered at the *Foci size* (taken as the full width at half maximum of a
    focus; in Z times the *Axial elongation*): *DoG*, the difference of two Gaussians around that size;
    *LoG*, the Laplacian of Gaussian; or *wavelet*, the product of two neighboring à trous wavelet planes

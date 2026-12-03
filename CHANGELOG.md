@@ -4,6 +4,13 @@ Every entry says whether results change.
 
 ## Not released yet
 
+- **Deconvolve** (section Foci, off by default): the foci channels of a stack are deconvolved
+  (Richardson-Lucy) before the foci are found, with the PSF computed from the optics in the file (CZI, LIF,
+  OME-TIFF) or estimated. It helps most for widefield stacks with a projection. Foci Analyzer chooses the
+  iterations (widefield 40 for a projection and 20 for 3D, confocal 5); the intensities are still measured in
+  the raw image. Runs on the graphics card when the neural networks are installed. The viewer shows the
+  deconvolved image under **Deconvolved** (key R). Results do not change unless it is switched on; with it,
+  a projection often has more foci (on test images 0 to 40 % more).
 - The release notes in the update dialog wrap to the window, as a list (they broke at the line ends of the
   changelog). Results do not change.
 - Updating no longer opens an empty command window on Windows. Results do not change.

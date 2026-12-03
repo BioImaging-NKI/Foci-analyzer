@@ -20,3 +20,5 @@ src/foci_analyzer/BUILD.txt
 plan.md
 CLAUDE.md
 .claude/
+Foci-analyzer.code-workspace
+tools/decon_benchmark/real_results/

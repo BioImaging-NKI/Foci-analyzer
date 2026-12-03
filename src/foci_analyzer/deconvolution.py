@@ -1,0 +1,244 @@
+"""Deconvolution of the foci channels before the detection (an option, off by default).
+
+The point spread function (PSF) follows from the optics: the vectorial (Richards-Wolf) model of an aberration-free
+objective, for widefield, or for a confocal microscope (excitation PSF × emission PSF seen through the pinhole).
+It is integrated over the camera pixel. Richardson-Lucy (deconvolution_core.py) runs on the graphics card in the
+models environment when there is one, else on the processor.
+
+The choices below come from the benchmark in tools/decon_benchmark (simulated nuclei with texture, and real
+widefield and confocal stacks):
+- widefield, foci in a projection: 40 iterations, the height of a focus from the deconvolved image
+- widefield, foci in 3D: 20 iterations, the position from the deconvolved image but the height from the raw
+  image (the deconvolved stack has many small spikes that would pass the threshold)
+- confocal: 5 iterations (more give ringing); heights as for widefield
+- single 2D images: no deconvolution (it cannot remove light from out of focus, and adds grain)
+"""
+
+from __future__ import annotations
+
+import sys
+from dataclasses import dataclass
+from functools import lru_cache
+
+import numpy as np
+from scipy import special
+
+from . import deconvolution_core as core
+from . import models
+
+MODALITIES = ("widefield", "confocal")
+ITERATIONS = {("widefield", "projection"): 40, ("widefield", "3D"): 20,
+              ("confocal", "projection"): 5, ("confocal", "3D"): 5}
+NUMPY_MAX_VOXELS = 2**25  # per tile on the processor (about 2 GB of memory in all)
+
+
+@dataclass(frozen=True)
+class Optics:
+    modality: str  # "widefield" or "confocal"
+    NA: float
+    immersion_index: float
+    emission: float  # µm
+    excitation: float = 0.0  # µm; confocal only (0: the emission wavelength - 0.03 µm)
+    pinhole: float = 1.0  # Airy units; confocal only
+
+    def describe(self) -> str:
+        s = f"{self.modality}, NA {self.NA:.2f}, n {self.immersion_index:.3f}, emission {self.emission * 1000:.0f} nm"
+        return s + (f", pinhole {self.pinhole:.2f} AU" if self.modality == "confocal" else "")
+
+
+def iterations_for(modality: str, dimension: str, setting: int = 0) -> int:
+    """The number of iterations: the setting, or 0 for the automatic choice."""
+    if setting > 0:
+        return int(setting)
+    return ITERATIONS[(modality, "3D" if dimension == "3D" else "projection")]
+
+
+# ---------------------------------------------------------------- the optics of a channel
+IMMERSION_INDEX = {"oil": 1.518, "silicone": 1.406, "glycerol": 1.47, "water": 1.333, "air": 1.0}
+CAMERA_PIXEL = 6.5  # µm: most scientific cameras (sCMOS); for estimating the magnification from the pixel size
+
+
+def wavelength_of_color(color: str | None) -> float | None:
+    """A likely emission wavelength (nm) for a channel shown in this color ("#rrggbb"), or None."""
+    if not color or len(color) != 7:
+        return None
+    import colorsys
+    r, g, b = (int(color[i:i + 2], 16) / 255 for i in (1, 3, 5))
+    h, s, _ = colorsys.rgb_to_hsv(r, g, b)
+    if s < 0.3:
+        return None
+    hue = h * 360  # red 0, yellow 60, green 120, cyan 180, blue 240, magenta 300
+    points = [(0, 610), (60, 570), (120, 520), (180, 490), (240, 460), (300, 670), (360, 610)]
+    hs, ws = zip(*points)
+    return float(np.interp(hue, hs, ws))
+
+
+def estimated_na(pixel_size: float, modality: str) -> float:
+    """The NA of the objective that most likely took an image with this pixel size (widefield: camera pixel /
+    magnification). For a confocal image the pixel size says nothing about the objective: NA 1.4."""
+    if modality == "confocal":
+        return 1.4
+    mag = CAMERA_PIXEL / pixel_size
+    for m, na in ((80, 1.45), (50, 1.4), (30, 1.3), (15, 0.8), (8, 0.45)):
+        if mag >= m:
+            return na
+    return 0.3
+
+
+def estimated_immersion(NA: float) -> str:
+    return "oil" if NA > 1.35 else "silicone" if NA > 1.25 else "water" if NA > 0.95 else "air"
+
+
+def resolve(info, cal, general, fc) -> tuple[Optics | None, list[str]]:
+    """The optics for deconvolving foci channel `fc`: the settings first, then the file, then estimates.
+    Returns (None, [why]) when it cannot be done, else (optics, [what was estimated])."""
+    ch = fc.channel - 1
+    if info.slices <= 1:
+        return None, ["no deconvolution: it needs a stack (a single image has no out-of-focus light to put back)"]
+    if cal.unit != "µm":
+        return None, ["no deconvolution: the file has no pixel size"]
+    if info.z_spacing is None:
+        return None, ["no deconvolution: the file has no Z spacing"]
+    f = info.optics or {}
+
+    def per_channel(key):
+        v = f.get(key) or []
+        return v[ch] if ch < len(v) else None
+
+    notes = []
+    modality = general.microscope if general.microscope != "from file" else f.get("modality")
+    if modality not in MODALITIES:
+        return None, ["no deconvolution: the file does not say whether the microscope is widefield or confocal; "
+                      "choose it under Foci (Microscope)"]
+    NA = general.numerical_aperture or f.get("NA")
+    if not NA:
+        NA = estimated_na(cal.pixel_size, modality)
+        notes.append(f"NA {NA:.2f} estimated" + (" from the pixel size" if modality == "widefield" else ""))
+    if general.immersion != "from file":
+        n = IMMERSION_INDEX[general.immersion]
+    elif f.get("immersion_index"):
+        n = f["immersion_index"]
+    else:
+        imm = estimated_immersion(NA)
+        n = IMMERSION_INDEX[imm]
+        notes.append(f"immersion ({imm}) estimated from the NA")
+    if NA >= n:
+        NA = round(0.97 * n, 2)
+        notes.append(f"NA lowered to {NA:.2f} (it cannot exceed the refractive index of the immersion, {n:.3f})")
+    em = fc.emission or per_channel("emission")
+    if not em:
+        em = wavelength_of_color((info.colors or [None] * (ch + 1))[ch] if info.colors and ch < len(info.colors) else None)
+        notes.append(f"emission {em:.0f} nm estimated from the channel color" if em else
+                     "emission 520 nm assumed (not in the file)")
+        em = em or 520.0
+    ex = per_channel("excitation") or 0.0
+    pinhole = per_channel("pinhole") or 1.0
+    if modality == "confocal" and not per_channel("pinhole"):
+        notes.append("pinhole 1 Airy unit assumed")
+    return Optics(modality, float(NA), float(n), float(em) / 1000, float(ex) / 1000, float(pinhole)), notes
+
+
+# ---------------------------------------------------------------- PSF
+def _radial_psf(r: np.ndarray, z: np.ndarray, NA: float, n: float, wavelength: float) -> np.ndarray:
+    """Intensity of the vectorial PSF (unpolarized light; Richards and Wolf 1959) at distances r from the axis and
+    z from focus (µm); shape (len(z), len(r))."""
+    alpha = np.arcsin(min(NA / n, 0.999))
+    k = 2 * np.pi * n / wavelength
+    # Gauss-Legendre nodes over the aperture angle: about 10 per oscillation of the integrand
+    waves = (k * np.abs(z).max(initial=0) * (1 - np.cos(alpha)) + k * r.max(initial=0) * np.sin(alpha)) / (2 * np.pi)
+    t, w = np.polynomial.legendre.leggauss(int(min(2000, max(100, 10 * waves))))
+    th = 0.5 * alpha * (t + 1)
+    w = 0.5 * alpha * w
+    c, s = np.cos(th), np.sin(th)
+    a = np.sqrt(c) * s * w  # apodization (aplanatic) × the area element
+    kr = k * r[:, None] * s[None]  # (r, θ)
+    j0, j1, j2 = special.j0(kr), special.j1(kr), special.jv(2, kr)
+    out = np.empty((len(z), len(r)))
+    for i, zz in enumerate(z):
+        ph = np.exp(1j * k * zz * c)  # (θ)
+        i0 = (j0 * (a * (1 + c) * ph)).sum(1)
+        i1 = (j1 * (a * s * ph)).sum(1)
+        i2 = (j2 * (a * (1 - c) * ph)).sum(1)
+        out[i] = np.abs(i0) ** 2 + 2 * np.abs(i1) ** 2 + np.abs(i2) ** 2
+    return out
+
+
+def _planes(h: int, step: float, z: np.ndarray, NA, n, wavelength) -> np.ndarray:
+    """The PSF on a square grid (len(z), 2h+1, 2h+1) with spacing `step`, by interpolating the radial profile."""
+    yy, xx = np.mgrid[-h:h + 1, -h:h + 1] * step
+    rr = np.hypot(yy, xx)
+    rgrid = np.linspace(0, rr.max() + step, int(rr.max() / step * 4) + 8)
+    prof = _radial_psf(rgrid, z, NA, n, wavelength)
+    return np.stack([np.interp(rr, rgrid, p) for p in prof])
+
+
+@lru_cache(maxsize=16)
+def psf(optics: Optics, pixel_size: float, z_spacing: float, slices: int) -> np.ndarray:
+    """The PSF on the pixel grid of the image: lateral 2h+1 pixels (h for 2.5 µm in widefield, 1.2 µm confocal),
+    axial 2 × slices - 1 planes (so light from any plane of the stack reaches any other); sum 1, float32."""
+    sub = 3  # computed on a grid 3 × finer and summed over each pixel (the pixel integrates the light)
+    half = 2.5 if optics.modality == "widefield" else 1.2
+    h = max(3, int(np.ceil(half / pixel_size)))
+    nz = 2 * slices - 1 if slices > 1 else 1
+    z = (np.arange(nz) - (nz - 1) / 2) * (z_spacing if slices > 1 else 0.0)
+    fine = pixel_size / sub
+    hf = sub * h + (sub - 1) // 2  # the fine grid covers the 2h+1 pixels exactly
+    NA, n = optics.NA, optics.immersion_index
+    if optics.modality == "confocal":
+        ex = optics.excitation or optics.emission - 0.03
+        em = _planes(hf, fine, z, NA, n, optics.emission)
+        # the pinhole, back-projected to the sample: a disk with a radius of `pinhole` Airy units
+        radius = optics.pinhole * 0.61 * optics.emission / NA
+        q = int(np.ceil(radius / fine))
+        dy, dx = np.mgrid[-q:q + 1, -q:q + 1] * fine
+        disk = (np.hypot(dy, dx) <= radius).astype(np.float64)
+        from scipy.signal import fftconvolve
+        seen = np.stack([fftconvolve(p, disk, mode="same") for p in em]) if q > 0 else em
+        p_fine = _planes(hf, fine, z, NA, n, ex) * seen
+    else:
+        p_fine = _planes(hf, fine, z, NA, n, optics.emission)
+    m = 2 * h + 1
+    p = p_fine.reshape(nz, m, sub, m, sub).sum(axis=(2, 4))
+    return (p / p.sum()).astype(np.float32)
+
+
+# ---------------------------------------------------------------- running it
+def background(img: np.ndarray) -> float:
+    """The constant background of the image model: the 1st percentile (the camera offset plus dark areas)."""
+    v = img.ravel()
+    if v.size > 2_000_000:
+        v = v[:: v.size // 1_000_000]
+    return float(np.percentile(v, 1))
+
+
+def _torch_python() -> str:
+    """The Python of the models environment when it has PyTorch and the graphics card may be used, else ''."""
+    if not models.USE_GPU:
+        return ""
+    try:
+        py = models.python_for("deconvolve")
+    except Exception:  # noqa: BLE001
+        return ""
+    return py if py and models._versions_in(py).get("torch") else ""
+
+
+def deconvolve(img: np.ndarray, kernel: np.ndarray, iterations: int, engine: str = "auto") -> tuple[np.ndarray, str]:
+    """The deconvolved image (Z, Y, X; float32) and where it ran ("graphics card (cuda)", "processor", ...).
+
+    engine: "auto" (the models environment when it has PyTorch, else numpy), "torch" or "numpy"."""
+    img = np.asarray(img, np.float32)
+    bg = background(img)
+    py = _torch_python() if engine in ("auto", "torch") else ""
+    if py:
+        try:
+            out, info = models.worker(python=py).call("deconvolve", {"img": img, "psf": kernel},
+                                                      {"iterations": int(iterations), "background": bg})
+            dev = info.get("device", "")
+            where = {"cuda": "graphics card", "mps": "graphics chip"}.get(dev, "processor")
+            return out["img"], f"{where} (PyTorch)"
+        except ValueError as e:
+            if engine == "torch":
+                raise
+            print(f"deconvolution in the models environment failed, now on the processor: {e}", file=sys.stderr)
+    out = core.deconvolve(img, kernel, iterations, bg, core.NumpyBackend(), NUMPY_MAX_VOXELS)
+    return out, "processor"

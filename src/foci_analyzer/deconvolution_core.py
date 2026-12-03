@@ -1,0 +1,191 @@
+"""Richardson-Lucy deconvolution: one implementation for numpy (scipy.fft) and for PyTorch (graphics card).
+
+This file stands alone (numpy, and scipy or torch): foci_analyzer.deconvolution imports it, and so does
+model_worker.py, which runs in the models environment and cannot import foci_analyzer.
+
+- Scaled heavy ball acceleration as in DeconWolf (Wernersson et al., Nat Methods 2024): α = (k - 1) / (k + 2).
+- Free boundaries: the object is estimated on a domain larger than the image (image + PSF - 1), so light from
+  outside the field of view and from above and below the stack is accounted for, without wrap-around.
+- A constant background in the image model.
+- Large images in tiles (in X and Y, with a margin of half the PSF), so the memory stays within a budget.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+
+
+def fast_len(n: int) -> int:
+    """The smallest size >= n with no prime factor above 7 (fast FFTs)."""
+    m = max(1, int(n))
+    while True:
+        k = m
+        for p in (2, 3, 5, 7):
+            while k % p == 0:
+                k //= p
+        if k == 1:
+            return m
+        m += 1
+
+
+class NumpyBackend:
+    name = "numpy"
+
+    def __init__(self, threads: int = -1):
+        from scipy import fft
+        self.fft, self.threads = fft, threads
+
+    def array(self, a):
+        return np.ascontiguousarray(a, np.float32)
+
+    def to_numpy(self, a):
+        return np.asarray(a, np.float32)
+
+    def zeros(self, shape):
+        return np.zeros(shape, np.float32)
+
+    def full(self, shape, value):
+        return np.full(shape, value, np.float32)
+
+    def rfftn(self, x, s):
+        return self.fft.rfftn(x, s=s, workers=self.threads)
+
+    def irfftn(self, x, s):
+        return self.fft.irfftn(x, s=s, workers=self.threads).astype(np.float32, copy=False)
+
+    def conj(self, x):
+        return np.conj(x)
+
+    def floor(self, x, value):
+        return np.maximum(x, value)
+
+    def max(self, x):
+        return float(x.max())
+
+    def mean(self, x):
+        return float(x.mean(dtype=np.float64))
+
+
+class TorchBackend:
+    name = "torch"
+
+    def __init__(self, device: str = "cpu"):
+        import torch
+        import torch.fft  # noqa: F401  (a module of its own in older versions)
+        self.torch, self.device = torch, device
+
+    def array(self, a):
+        return self.torch.from_numpy(np.ascontiguousarray(a, np.float32)).to(self.device)
+
+    def to_numpy(self, a):
+        return a.detach().cpu().numpy().astype(np.float32, copy=False)
+
+    def zeros(self, shape):
+        return self.torch.zeros(shape, dtype=self.torch.float32, device=self.device)
+
+    def full(self, shape, value):
+        return self.torch.full(shape, float(value), dtype=self.torch.float32, device=self.device)
+
+    def rfftn(self, x, s):
+        return self.torch.fft.rfftn(x, s=s)
+
+    def irfftn(self, x, s):
+        return self.torch.fft.irfftn(x, s=s)
+
+    def conj(self, x):
+        return self.torch.conj(x)
+
+    def floor(self, x, value):
+        return self.torch.clamp_min(x, value)
+
+    def max(self, x):
+        return float(x.max())
+
+    def mean(self, x):
+        return float(x.double().mean())
+
+
+def _rl(y: np.ndarray, psf: np.ndarray, iterations: int, background: float, xp) -> np.ndarray:
+    """Richardson-Lucy with SHB acceleration on one block; the estimate at the voxels of `y`."""
+    N, P = y.shape, psf.shape
+    hw = tuple((p - 1) // 2 for p in P)
+    M = tuple(n + p - 1 for n, p in zip(N, P))  # the object domain
+    # the FFT size: the circular convolution may wrap, but not into the parts that are read (the image for the
+    # forward model, the domain for the update): that needs L >= M + hw - (the margin around the image) = M
+    L = tuple(fast_len(m) for m in M)
+    k = np.zeros(L, np.float32)
+    k[tuple(slice(0, p) for p in P)] = psf / psf.sum()
+    k = np.roll(k, [-h for h in hw], axis=tuple(range(k.ndim)))  # the PSF center at index 0
+    K = xp.rfftn(xp.array(k), L)
+    del k
+    Kc = xp.conj(K)
+    dom = tuple(slice(0, m) for m in M)
+    obs = tuple(slice(h, h + n) for h, n in zip(hw, N))
+
+    def conv(x):
+        return xp.irfftn(xp.rfftn(x, L) * K, L)[dom]
+
+    def corr(x):
+        return xp.irfftn(xp.rfftn(x, L) * Kc, L)[dom]
+
+    yy = xp.array(y)
+    ones = xp.zeros(M)
+    ones[obs] = 1
+    W = corr(ones)
+    del ones
+    W = xp.floor(W, 1e-2 * xp.max(W))  # the outer margin is barely seen: keep its updates bounded
+    x = xp.full(M, max(xp.mean(yy) - background, 1e-3))
+    prev = x
+    r = xp.zeros(M)
+    for it in range(1, int(iterations) + 1):
+        if it > 1:
+            a = (it - 1) / (it + 2)
+            p = xp.floor(x + a * (x - prev), 1e-6)
+        else:
+            p = x
+        est = conv(p)[obs] + background
+        r[obs] = yy / xp.floor(est, 1e-6)
+        del est
+        prev = x
+        x = p * corr(r) / W
+        del p
+    return xp.to_numpy(x[obs])
+
+
+def domain_voxels(shape: tuple[int, ...], psf_shape: tuple[int, ...]) -> int:
+    return int(np.prod([fast_len(n + p - 1) for n, p in zip(shape, psf_shape)]))
+
+
+def deconvolve(img: np.ndarray, psf: np.ndarray, iterations: int, background: float, xp,
+               max_voxels: int = 2**25, progress=None) -> np.ndarray:
+    """Deconvolve `img` (Z, Y, X; or Y, X) with `psf` (odd sizes, same number of dimensions).
+
+    The image is cut into tiles in Y and X when its domain would exceed `max_voxels`; every tile gets a margin of
+    half the PSF of real image around it, and only its core is kept.
+    """
+    img = np.asarray(img, np.float32)
+    if psf.ndim != img.ndim:
+        raise ValueError("the PSF and the image differ in dimensions")
+    if iterations <= 0:
+        return img.copy()
+    my, mx = ((psf.shape[-2] - 1) // 2, (psf.shape[-1] - 1) // 2)
+    H, Wd = img.shape[-2:]
+    t = max(H, Wd)
+    while t > 32 and domain_voxels((*img.shape[:-2], min(H, t + 2 * my), min(Wd, t + 2 * mx)), psf.shape) > max_voxels:
+        t = int(t * 0.8)
+    if t >= H and t >= Wd:
+        return _rl(img, psf, iterations, background, xp)
+    out = np.empty_like(img)
+    ys, xs = list(range(0, H, t)), list(range(0, Wd, t))
+    done = 0
+    for y0 in ys:
+        for x0 in xs:
+            y1, x1 = min(H, y0 + t), min(Wd, x0 + t)
+            a0, a1 = max(0, y0 - my), min(H, y1 + my)
+            b0, b1 = max(0, x0 - mx), min(Wd, x1 + mx)
+            est = _rl(img[..., a0:a1, b0:b1], psf, iterations, background, xp)
+            out[..., y0:y1, x0:x1] = est[..., y0 - a0:y1 - a0, x0 - b0:x1 - b0]
+            done += 1
+            if progress:
+                progress(done, len(ys) * len(xs))
+    return out
