@@ -48,7 +48,7 @@ import sys, tkinter as tk
 from tkinter import filedialog
 root = tk.Tk(); root.withdraw(); root.attributes("-topmost", True)
 if sys.argv[1] == "files":
-    out = filedialog.askopenfilenames(title="Choose images", filetypes=[("Images", "*.tif *.tiff *.czi *.lif"), ("All files", "*.*")])
+    out = filedialog.askopenfilenames(title="Choose images", filetypes=[("Images", sys.argv[3]), ("All files", "*.*")])
     sys.stdout.write("\\n".join(out))
 elif sys.argv[1] == "open-settings":
     sys.stdout.write(filedialog.askopenfilename(title="Load analysis settings", initialdir=sys.argv[2] or None,
@@ -1031,8 +1031,10 @@ class App:
 def pick(kind: str, start: str = "") -> list[str]:
     """Folders or files chosen in a normal dialog (a browser cannot give the path of a folder)."""
     try:
-        out = subprocess.run([sys.executable, "-c", _PICK, kind, start], capture_output=True, text=True, timeout=600,
-                             check=False)
+        from .io import EXTENSIONS  # every file type that can be read (Bio-Formats ones too)
+        patterns = " ".join(f"*{e}" for e in EXTENSIONS)
+        out = subprocess.run([sys.executable, "-c", _PICK, kind, start, patterns], capture_output=True, text=True,
+                             timeout=600, check=False)
     except (OSError, subprocess.TimeoutExpired) as e:
         raise ApiError(f"the dialog could not be opened: {e}", 500) from e
     if out.returncode != 0:

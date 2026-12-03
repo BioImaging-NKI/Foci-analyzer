@@ -2,6 +2,11 @@
 
 Every entry says whether results change.
 
+## Not released yet
+
+- **Open images…** shows all file types that can be read (also IMS, ND2, DV and the Bio-Formats types), not
+  only TIFF, CZI and LIF. Results do not change.
+
 ## 2.0.0b7 (2026-12-03)
 
 - New file types: Imaris `.ims` (also Huygens results saved as Imaris), Nikon `.nd2` (every position is an
