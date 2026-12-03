@@ -413,8 +413,9 @@ function syncLayers() {
   const layers = V.ch.map((ch, c) => {
     const d = shownDisplay(ch, c);
     if (d !== ch) {
-      const key = `${V.filtered}|${V.preview.key}|${c}|${z}`;
-      return { type: "image", key, prevKey: slot(`i${c}`, key), url: region(`/api/overlay?kind=${V.filtered}&ch=${c + 1}`), lo: d.lo, hi: d.hi, color: ch.color, on: ch.on };
+      const fit = V.filtered === "deconvolved" && decClip() ? "&fit=clip" : "";
+      const key = `${V.filtered}|${V.preview.key}|${c}|${z}${fit}`;
+      return { type: "image", key, prevKey: slot(`i${c}`, key), url: region(`/api/overlay?kind=${V.filtered}&ch=${c + 1}${fit}`), lo: d.lo, hi: d.hi, color: ch.color, on: ch.on };
     }
     const key = `i|${V.id}|${V.t}|${c}|${z}`;
     return { type: "image", key, prevKey: slot(`i${c}`, key), url: region(`/api/image/region?c=${c}`), lo: ch.lo, hi: ch.hi, color: ch.color, on: ch.on };
@@ -821,15 +822,31 @@ function shownDisplay(ch, c) {
   const x = filteredOf(c);
   if (!x) return ch;
   if (V.filtered === "deconvolved") {
-    if (!ch.d || ch.d.key !== V.preview.key) {  // the contrast of this analysis
-      const [a, b, m] = x.deconvolved.map((v) => Math.max(0, Math.round(v)));
+    const key = `${V.preview.key}|${decClip() ? "clip" : "scale"}`;
+    if (!ch.d || ch.d.key !== key) {  // the contrast of this analysis (and of scaled or clipped peaks)
+      // peaks above 65535 (the 16 bits of the viewer): the image is shown scaled down to fit, or cut off
+      const m0 = x.deconvolved[2] || 0, f = m0 > 65535 && !decClip() ? 65535 / m0 : 1;
+      const [a, b, m] = x.deconvolved.map((v) => Math.min(65535, Math.max(0, Math.round(v * f))));
       // the slider reaches the brightest pixel (the peaks of deconvolved foci are far above the 99.9 percentile)
-      ch.d = { lo: a, hi: Math.max(b, a + 1), top: Math.min(65535, Math.max(m || 0, 3 * b, a + 10)), auto: [a, Math.max(b, a + 1)], key: V.preview.key };
+      ch.d = { lo: a, hi: Math.max(b, a + 1), top: Math.min(65535, Math.max(m || 0, 3 * b, a + 10)), auto: [a, Math.max(b, a + 1)], key };
     }
     return ch.d;
   }
   if (!ch.f) ch.f = { lo: 0, hi: 300, top: 2000, auto: [0, 300] };
   return ch.f;
+}
+// Deconvolved peaks above 65535: scaled to fit (the default) or cut off; the switch shows only when there are any
+function decClip() { return store("fa.decClip") === true; }
+function decAbove16() { return V.filtered === "deconvolved" && (V.preview?.channels || []).some((x) => x.deconvolved && x.deconvolved[2] > 65535); }
+function decSwitch() {
+  const set = (clip) => { store("fa.decClip", clip); renderChannels(); syncLayers(); };
+  return el("div", { class: "row dec-fit", title: "The deconvolved image has values above 65535, more than the viewer shows (16 bits). "
+      + "Scale: the whole image is scaled down so the brightest pixel is 65535. Clip: the values are shown as they are, everything above "
+      + "65535 as 65535. Only for viewing: the foci are measured in the raw image." },
+    el("span", { class: "muted", textContent: "Above 65535" }),
+    el("span", { class: "seg" },
+      el("button", { textContent: "Scale", class: decClip() ? "" : "on", onclick: () => set(false) }),
+      el("button", { textContent: "Clip", class: decClip() ? "on" : "", onclick: () => set(true) })));
 }
 function canShow(mode) { return !!(V.preview && (V.preview.channels || []).some((x) => x[mode])); }
 function setFiltered(mode) {
@@ -850,7 +867,7 @@ function nextFiltered() {  // key R: raw, filtered, deconvolved (when there is o
 function renderChannels() {
   const dbtn = $("filter-mode").querySelector('[data-f="deconvolved"]');
   if (dbtn) dbtn.hidden = !S.settings?.foci_general?.deconvolve && V.filtered !== "deconvolved";
-  $("channels").replaceChildren(...V.ch.map((raw, c) => {
+  $("channels").replaceChildren(...(decAbove16() ? [decSwitch()] : []), ...V.ch.map((raw, c) => {
     const ch = shownDisplay(raw, c), alt = ch !== raw, pct = alt && V.filtered === "filtered";
     const values = el("span", { class: "values", title: pct ? "Filtered image: percent of the threshold" : alt ? "Deconvolved image" : "" }), fill = el("div", { class: "fill" });
     const show = () => {

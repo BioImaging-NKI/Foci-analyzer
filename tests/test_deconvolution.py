@@ -200,11 +200,13 @@ def test_deconvolved_above_16_bit_is_scaled_for_display():
     ch = ChannelResult(2, "watershed", 1.0, 8.0, 1.0, "× noise", np.zeros((0, 3)), np.zeros(0), np.zeros(0),
                        deconvolved=d)
     _, hi, top = ch.summary()["deconvolved"]
-    assert top == 65535 and hi < top
+    assert top == 200000 and hi < top  # the true maximum: the viewer scales or clips
     r = type("R", (), {"channels": [ch]})()
     img = server.App._overlay_labels(r, "deconvolved", {"ch": "2"}, 1)
     assert img.shape == (1, 20, 20) and img.max() == 65535
     assert img[0, 0, 0] == round(1000 * 65535 / 200000)  # everything scaled by the same factor
+    clipped = server.App._overlay_labels(r, "deconvolved", {"ch": "2", "fit": "clip"}, 1)
+    assert clipped[0, 0, 0] == 1000 and clipped.max() == 65535  # as it is, the peak cut off
     ch.deconvolved = d / 10  # fits: shown as it is
     ch._decon_max = None
     assert server.App._overlay_labels(r, "deconvolved", {"ch": "2"}, 1)[0, 0, 0] == 100

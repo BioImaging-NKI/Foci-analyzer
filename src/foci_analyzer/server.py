@@ -772,7 +772,8 @@ class App:
             ch = next((c for c in r.channels if str(c.channel) == q.get("ch")), None)
             if ch is None or ch.deconvolved is None:
                 raise ApiError("no deconvolved image for this channel: switch on Deconvolve and press Analyze this image")
-            f = ch.deconvolved_display()[1]  # peaks above 65535: the whole image scaled down to fit
+            # peaks above 65535: the whole image scaled down to fit, or (fit=clip) cut off at 65535
+            f = ch.deconvolved_display(q.get("fit") == "clip")[1]
             return np.clip(np.rint(App._one_plane(ch.deconvolved, z) * f), 0, 65535).astype(np.uint16)
         if kind == "overlap":
             if q.get("pair"):  # the foci channels "a,b" only
@@ -854,7 +855,7 @@ class App:
         t, z, level = self._plane_args(q, im.info)
         r = self.shown(q.get("path", ""), t)
         kind = q.get("kind", "cells")
-        key = (r.key, kind, q.get("ch"), q.get("col"), q.get("pair"), z)
+        key = (r.key, kind, q.get("ch"), q.get("col"), q.get("pair"), q.get("fit"), z)
         with self.lock:
             plane = self._planes.get(key)
         if plane is None:
