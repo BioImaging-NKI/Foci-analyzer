@@ -10,6 +10,9 @@ Every entry says whether results change.
   aperture*, *Emission wavelength*, *Expected diameter* and *Images at a time*: auto; *Cell channel*: none;
   *Largest diameter*: no limit when set to 0); an empty field is 0. Results do not change.
 
+- The display slider of a deconvolved channel reaches its brightest pixel (it stopped at twice the 99.9
+  percentile, while deconvolution puts the light of a focus into its peak). Results do not change.
+
 ## 2.0.0b7 (2026-12-03)
 
 - New file types: Imaris `.ims` (also Huygens results saved as Imaris), Nikon `.nd2` (every position is an

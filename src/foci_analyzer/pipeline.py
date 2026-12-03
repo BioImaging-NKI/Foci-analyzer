@@ -47,8 +47,11 @@ class ChannelResult:
         return {"channel": self.channel, "method": self.method, "noise": self.noise, "threshold": self.threshold,
                 "floor": self.floor, "height_unit": self.height_unit, "candidates": len(self.height),
                 "foci": len(self.kept), "filtered": self.filtered is not None,
-                "deconvolved": None if self.deconvolved is None else  # its contrast range (0.1 to 99.9 percentile)
-                [float(v) for v in np.percentile(self.deconvolved[..., ::4, ::4], [0.1, 99.9])]}
+                # the deconvolved image: its contrast range (0.1 and 99.9 percentile) and its maximum (deconvolution
+                # puts the light of a focus into its peak, far above the percentile)
+                "deconvolved": None if self.deconvolved is None else
+                [*(float(v) for v in np.percentile(self.deconvolved[..., ::4, ::4], [0.1, 99.9])),
+                 float(self.deconvolved.max())]}
 
 
 @dataclass

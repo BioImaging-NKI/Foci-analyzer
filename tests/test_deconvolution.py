@@ -180,7 +180,8 @@ def test_viewer_gets_the_deconvolved_image():
     s.foci_general.deconvolve, s.foci_general.microscope = True, "widefield"
     r = pipeline.analyze_frame(StageCache(), "k", data, info, s)
     summary = r.channels[0].summary()
-    lo, hi = summary["deconvolved"]
+    lo, hi, top = summary["deconvolved"]
+    assert top >= hi
     assert 0 <= lo < hi
     img = server.App._overlay_labels(r, "deconvolved", {"ch": "2"})
     assert img.dtype == np.uint16 and img.shape == (1, *data.shape[-2:])

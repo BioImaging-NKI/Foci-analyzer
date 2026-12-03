@@ -822,8 +822,9 @@ function shownDisplay(ch, c) {
   if (!x) return ch;
   if (V.filtered === "deconvolved") {
     if (!ch.d || ch.d.key !== V.preview.key) {  // the contrast of this analysis
-      const [a, b] = x.deconvolved.map((v) => Math.max(0, Math.round(v)));
-      ch.d = { lo: a, hi: Math.max(b, a + 1), top: Math.min(65535, Math.max(2 * b, 10)), auto: [a, Math.max(b, a + 1)], key: V.preview.key };
+      const [a, b, m] = x.deconvolved.map((v) => Math.max(0, Math.round(v)));
+      // the slider reaches the brightest pixel (the peaks of deconvolved foci are far above the 99.9 percentile)
+      ch.d = { lo: a, hi: Math.max(b, a + 1), top: Math.min(65535, Math.max(m || 0, 3 * b, a + 10)), auto: [a, Math.max(b, a + 1)], key: V.preview.key };
     }
     return ch.d;
   }
