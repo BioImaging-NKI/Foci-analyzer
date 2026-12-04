@@ -25,7 +25,31 @@ def test_latest_skips_fiji_drafts_and_prereleases(tmp_path, monkeypatch):
     f.write_text(json.dumps(releases), encoding="utf-8")
     monkeypatch.setenv("FOCI_ANALYZER_UPDATE_URL", f.as_uri())
     new = updates.latest()
-    assert new["version"] == "0.3.0" and new["notes"] == "three" and new["source"] == "z3" and new["date"] == "2026-12-01"
+    assert new["version"] == "0.3.0" and new["notes"] == "three" and new["source"].endswith("/archive/refs/tags/v0.3.0.zip") and new["date"] == "2026-12-01"
+
+
+def test_latest_from_feed_when_rate_limited(tmp_path, monkeypatch):
+    """The API's 60 requests an hour per address are used up (403): the releases feed of github.com instead."""
+    import urllib.error
+    feed = tmp_path / "releases.atom"
+    entry = ('<entry><updated>{d}T00:00:00Z</updated><link rel="alternate" type="text/html" '
+             'href="https://github.com/o/r/releases/tag/{t}"/><title>{t}</title><content type="html">{c}</content></entry>')
+    notes = ("&lt;ul&gt;\n&lt;li&gt;\n&lt;p&gt;&lt;strong&gt;Clear all&lt;/strong&gt; empties\n"
+             "the list.&lt;/p&gt;\n&lt;/li&gt;&lt;/ul&gt;")
+    feed.write_text('<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom">'
+                    + entry.format(d="2026-12-05", t="v1.97", c="Fiji")
+                    + entry.format(d="2026-12-04", t="v0.3.0", c=notes)
+                    + entry.format(d="2026-12-01", t="v0.2.0", c="") + "</feed>", encoding="utf-8")
+
+    def limited(*a, **k):
+        raise urllib.error.HTTPError("u", 403, "rate limit exceeded", {}, None)
+    monkeypatch.setattr(updates, "_latest_api", limited)
+    monkeypatch.setenv("FOCI_ANALYZER_FEED_URL", feed.as_uri())
+    monkeypatch.setattr(updates, "_exists", lambda url, timeout: "Setup-1.97" not in url)  # v1.97: the Fiji macro
+    new = updates.latest()
+    assert new["version"] == "0.3.0" and new["date"] == "2026-12-04" and new["notes"] == "- **Clear all** empties the list."
+    assert new["setup"].endswith("/releases/download/v0.3.0/FociAnalyzer-Setup-0.3.0.exe")
+    assert new["source"].endswith("/archive/refs/tags/v0.3.0.zip")
 
 
 def test_preferences_snooze_and_skip(tmp_path, monkeypatch):

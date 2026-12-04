@@ -15,7 +15,7 @@ Mac; StarDist runs on the processor.
 Everything is on the [latest release](https://github.com/BioImaging-NKI/Foci-analyzer/releases/latest) page
 on GitHub. Under **Assets** at the bottom:
 
-- **Windows**: `FociAnalyzer-Setup-<version>.exe` (for example `FociAnalyzer-Setup-2.0.0b8.exe`).
+- **Windows**: `FociAnalyzer-Setup-<version>.exe` (for example `FociAnalyzer-Setup-2.0.0b9.exe`).
 - **macOS and Linux**: **Source code (zip)** or **Source code (tar.gz)**; unpack it.
 
 Older versions are under **Releases** on the [GitHub page](https://github.com/BioImaging-NKI/Foci-analyzer).
@@ -28,10 +28,12 @@ Once installed, Foci Analyzer looks for new versions itself: see [Updates](../gu
    **Run anyway**.
 3. Choose the networks. StarDist is recommended for nuclei; Cellpose 4 is not selected by default
    (large, and slow without a modern graphics card). The size of each and the total are shown.
-4. If you already have a Python environment with one of the networks you left unticked (for example your
-   own Cellpose), give its `python.exe` on the next page: Foci Analyzer then uses it. A venv and a conda
-   environment (`...\envs\name\python.exe`) both work. This page only appears when a network is left
-   unticked.
+4. Networks that are found on this computer already (in another Foci Analyzer, for example one installed
+   once for everybody on a server, or in a conda environment) are marked *found on this computer* and left
+   unticked; the next page fills in where they were found (the arrow of a box lists all that were found).
+   You can also give the folder of a Python environment of your own there (for example your own Cellpose;
+   **Browse…**). A venv and a conda environment both work. This page only appears when a network is left
+   unticked. See also *On a server* under [Neural networks](../guide/settings-page.md#neural-networks).
 5. The setup downloads Python and the networks, and shows what it is doing; this takes 5 to 20 minutes.
    Everything is also written to `install-output.log` in the installation folder. A Foci Analyzer that is
    still running from that folder is closed first (your experiment and settings are kept). Its browser tab

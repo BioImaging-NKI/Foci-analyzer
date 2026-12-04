@@ -7,7 +7,12 @@
 ; removes that folder. The user's settings (%USERPROFILE%\.foci_analyzer) stay.
 ;
 ; Unattended (for example by IT):  FociAnalyzer-Setup.exe /VERYSILENT /NETWORKS=stardist,spotiflow
-;   /NETWORKS=all|none|a comma-separated list; /OWN="cellpose=C:\envs\cp\Scripts\python.exe" (one network).
+;   /NETWORKS=all|none|a comma-separated list; /OWN="cellpose=C:\envs\cp" (one network: the folder of an
+;   environment, or its python.exe).
+;
+; Networks that are not installed can come from another environment: the setup looks for them in other Foci
+; Analyzer folders (other users, Program Files, ProgramData, X:\FociAnalyzer on the disks; for example one
+; installed with its networks for everybody on a server) and in conda environments, and offers what it finds.
 
 #ifndef AppVersion
   #define AppVersion "0.0.0"
@@ -72,7 +77,9 @@ var
   OwnPage: TWizardPage;
   OwnIntro: TNewStaticText;
   OwnLabel: array[0..5] of TNewStaticText;
-  OwnEdit: array[0..5] of TNewEdit;
+  OwnEdit: array[0..5] of TNewComboBox;
+  { per network the pythons of the environments found on this computer that have it }
+  Found: array[0..5] of TStringList;
   OwnButton: array[0..5] of TNewButton;
   Names, Shown: array[0..5] of String;
   Sizes: array[0..5] of Integer;
@@ -107,6 +114,8 @@ function TranslateMessage(var Msg: TWinMsg): Bool;
 external 'TranslateMessage@user32.dll stdcall';
 function DispatchMessage(var Msg: TWinMsg): Longint;
 external 'DispatchMessageW@user32.dll stdcall';
+function WinDriveType(Root: String): Longword;
+external 'GetDriveTypeW@kernel32.dll stdcall';
 
 procedure HandleMessages;
 var
@@ -156,16 +165,145 @@ begin
       'is first used.';
 end;
 
+{ the python of an environment folder (conda: python.exe; venv: Scripts\python.exe), or '' }
+function PythonIn(Dir: String): String;
+begin
+  Result := '';
+  Dir := RemoveBackslashUnlessRoot(Trim(Dir));
+  if Dir = '' then Exit;
+  if FileExists(Dir + '\python.exe') then Result := Dir + '\python.exe'
+  else if FileExists(Dir + '\Scripts\python.exe') then Result := Dir + '\Scripts\python.exe'
+  else if FileExists(Dir + '\.venv\Scripts\python.exe') then Result := Dir + '\.venv\Scripts\python.exe';
+end;
+
 procedure BrowseClick(Sender: TObject);
 var
   i: Integer;
-  FileName: String;
+  Dir: String;
 begin
   i := TNewButton(Sender).Tag;
-  FileName := OwnEdit[i].Text;
-  if GetOpenFileName('The python.exe of your ' + Shown[i] + ' environment', FileName, '',
-                     'python.exe|python.exe|All files|*.*', 'exe') then
-    OwnEdit[i].Text := FileName;
+  Dir := Trim(OwnEdit[i].Text);
+  if FileExists(Dir) then Dir := ExtractFileDir(Dir);
+  if CompareText(ExtractFileName(Dir), 'Scripts') = 0 then Dir := ExtractFileDir(Dir);
+  if BrowseForFolder('The folder of your ' + Shown[i] + ' environment (the one with python.exe or the Scripts folder):',
+                     Dir, False) then
+    OwnEdit[i].Text := Dir;
+end;
+
+{ the version of a package in an environment (Base: the folder with Lib), or '' }
+function DistVersion(Base, Dist: String): String;
+var
+  R: TFindRec;
+begin
+  Result := '';
+  if FindFirst(Base + '\Lib\site-packages\' + Dist + '-*.dist-info', R) then
+  begin
+    Result := Copy(R.Name, Length(Dist) + 2, Length(R.Name) - Length(Dist) - 1 - Length('.dist-info'));
+    FindClose(R);
+  end;
+end;
+
+procedure AddFound(i: Integer; Py: String);
+begin
+  if Found[i].IndexOf(Py) < 0 then Found[i].Add(Py);
+end;
+
+{ an environment: which networks it has }
+procedure Consider(Env: String);
+var
+  Py, Base, V, Low: String;
+begin
+  Py := PythonIn(Env);
+  if Py = '' then Exit;
+  Low := LowerCase(Py);
+  { not the environments of this installation itself }
+  if Pos(LowerCase(ExpandConstant('{localappdata}\FociAnalyzer\')), Low) = 1 then Exit;
+  if (PrevDir <> '') and (Pos(LowerCase(PrevDir + '\'), Low) = 1) then Exit;
+  Base := ExtractFileDir(Py);
+  if CompareText(ExtractFileName(Base), 'Scripts') = 0 then Base := ExtractFileDir(Base);
+  if DistVersion(Base, 'stardist') <> '' then AddFound(0, Py);
+  V := DistVersion(Base, 'cellpose');
+  if V <> '' then
+  begin
+    if StrToIntDef(Copy(V, 1, Pos('.', V) - 1), 0) >= 4 then AddFound(5, Py) else AddFound(1, Py);
+  end;
+  if DistVersion(Base, 'instanseg_torch') <> '' then AddFound(2, Py);
+  if DistVersion(Base, 'spotiflow') <> '' then AddFound(3, Py);
+  if DistVersion(Base, 'trackastra') <> '' then AddFound(4, Py);
+end;
+
+{ another Foci Analyzer installation }
+procedure ConsiderApp(Dir: String);
+begin
+  if not DirExists(Dir) then Exit;
+  Consider(Dir + '\models-env');
+  Consider(Dir + '\stardist-env');
+  Consider(Dir + '\cellpose4-env');
+end;
+
+{ a folder of conda environments }
+procedure ConsiderEnvs(Dir: String);
+var
+  R: TFindRec;
+begin
+  if not DirExists(Dir) then Exit;
+  if FindFirst(Dir + '\*', R) then
+  begin
+    repeat
+      if ((R.Attributes and FILE_ATTRIBUTE_DIRECTORY) <> 0) and (R.Name <> '.') and (R.Name <> '..') then
+        Consider(Dir + '\' + R.Name);
+    until not FindNext(R);
+    FindClose(R);
+  end;
+end;
+
+procedure ConsiderConda(Base: String);
+begin
+  ConsiderEnvs(Base + '\.conda\envs');
+  ConsiderEnvs(Base + '\miniconda3\envs');
+  ConsiderEnvs(Base + '\anaconda3\envs');
+  ConsiderEnvs(Base + '\miniforge3\envs');
+  ConsiderEnvs(Base + '\mambaforge\envs');
+end;
+
+{ environments with networks on this computer: other Foci Analyzer installations, then conda environments }
+procedure SearchEnvironments;
+var
+  R: TFindRec;
+  i: Integer;
+  D, Users, Home: String;
+  Lines: TArrayOfString;
+begin
+  for i := 0 to NetCount - 1 do
+    Found[i] := TStringList.Create;
+  Users := ExpandConstant('{sd}\Users');
+  if FindFirst(Users + '\*', R) then
+  begin
+    repeat
+      if ((R.Attributes and FILE_ATTRIBUTE_DIRECTORY) <> 0) and (R.Name <> '.') and (R.Name <> '..') then
+        ConsiderApp(Users + '\' + R.Name + '\AppData\Local\FociAnalyzer');
+    until not FindNext(R);
+    FindClose(R);
+  end;
+  ConsiderApp(ExpandConstant('{commonpf}\FociAnalyzer'));
+  ConsiderApp(ExpandConstant('{commonappdata}\FociAnalyzer'));
+  for i := Ord('C') to Ord('Z') do
+  begin
+    D := Chr(i) + ':\';
+    if WinDriveType(D) = 3 then  { fixed disks only: a network drive can take long to answer }
+    begin
+      ConsiderApp(D + 'FociAnalyzer');
+      ConsiderApp(D + 'Foci Analyzer');
+      ConsiderApp(D + 'Software\FociAnalyzer');
+      ConsiderConda(RemoveBackslashUnlessRoot(D));
+    end;
+  end;
+  Home := ExpandConstant('{%USERPROFILE}');
+  if LoadStringsFromFile(Home + '\.conda\environments.txt', Lines) then
+    for i := 0 to GetArrayLength(Lines) - 1 do
+      if Trim(Lines[i]) <> '' then Consider(Trim(Lines[i]));
+  ConsiderConda(Home);
+  ConsiderConda(ExpandConstant('{commonappdata}'));
 end;
 
 function HasPackage(Env, Dist: String): Boolean;
@@ -240,7 +378,7 @@ end;
 
 procedure InitializeWizard;
 var
-  i: Integer;
+  i, j: Integer;
   Torch, Which: String;
 begin
   FindPrevious;
@@ -262,6 +400,7 @@ begin
   Names[0] := 'stardist'; Names[1] := 'cellpose'; Names[2] := 'instanseg'; Names[3] := 'spotiflow'; Names[4] := 'trackastra'; Names[5] := 'cellpose4';
   Shown[0] := 'StarDist'; Shown[1] := 'Cellpose 3'; Shown[2] := 'InstanSeg'; Shown[3] := 'Spotiflow'; Shown[4] := 'Trackastra'; Shown[5] := 'Cellpose 4';
   FindOwn;
+  SearchEnvironments;
   Sizes[0] := 16; Sizes[1] := 1; Sizes[2] := 3; Sizes[3] := 2; Sizes[4] := 2; Sizes[5] := 1;
   HasGpu := FileExists(ExpandConstant('{sys}\nvcuda.dll')) or FileExists(ExpandConstant('{sys}\nvidia-smi.exe'));
   if HasGpu then
@@ -297,6 +436,13 @@ begin
       if not Installed[i] then NetPage.Values[i] := False;
       NetPage.CheckListBox.ItemCaption[i] := NetPage.CheckListBox.ItemCaption[i] + ' - now from your own environment';
     end;
+  { found in another environment on this computer: offered on the next page instead of installing it again }
+  for i := 0 to NetCount - 1 do
+    if (Found[i].Count > 0) and not Installed[i] and (OwnBefore[i] = '') then
+    begin
+      NetPage.Values[i] := False;
+      NetPage.CheckListBox.ItemCaption[i] := NetPage.CheckListBox.ItemCaption[i] + ' - found on this computer (next page)';
+    end;
   TotalLabel := TNewStaticText.Create(NetPage);
   TotalLabel.Parent := NetPage.Surface;
   TotalLabel.AutoSize := False;
@@ -320,18 +466,19 @@ begin
   OwnIntro.Width := OwnPage.SurfaceWidth;
   OwnIntro.Height := ScaleY(100);
   OwnIntro.Anchors := [akLeft, akTop, akRight];
-  OwnIntro.Caption := 'These networks are not installed. If one of them is installed in a Python environment of ' +
-    'your own, give the python.exe of that environment: Foci Analyzer then uses it. A venv (for example ' +
-    'C:\PythonProjects\Cellpose4\.venv\Scripts\python.exe) and a conda environment (for example ' +
-    'C:\Users\you\miniconda3\envs\cellpose\python.exe) both work. Leave a box empty otherwise; this can be ' +
-    'changed later on the Settings page.';
+  OwnIntro.Caption := 'These networks are not installed. Foci Analyzer can use them from another Python ' +
+    'environment: from another Foci Analyzer (for example one installed once for everybody on a server), or ' +
+    'from a venv or conda environment of your own. What was found on this computer is filled in; the arrow ' +
+    'lists all that were found. Give the folder of an environment, or leave a box empty; this can be changed ' +
+    'later on the Settings page.';
   for i := 0 to NetCount - 1 do
   begin
     OwnLabel[i] := TNewStaticText.Create(OwnPage);
     OwnLabel[i].Parent := OwnPage.Surface;
     OwnLabel[i].Caption := Shown[i] + ':';
-    OwnEdit[i] := TNewEdit.Create(OwnPage);
+    OwnEdit[i] := TNewComboBox.Create(OwnPage);
     OwnEdit[i].Parent := OwnPage.Surface;
+    OwnEdit[i].Style := csDropDown;
     OwnEdit[i].Left := ScaleX(80);
     OwnEdit[i].Width := OwnPage.SurfaceWidth - ScaleX(80) - ScaleX(88);
     OwnEdit[i].Anchors := [akLeft, akTop, akRight];
@@ -344,7 +491,11 @@ begin
     OwnButton[i].Anchors := [akTop, akRight];
     OwnButton[i].Tag := i;
     OwnButton[i].OnClick := @BrowseClick;
+    for j := 0 to Found[i].Count - 1 do
+      OwnEdit[i].Items.Add(Found[i].Strings[j]);
     OwnEdit[i].Text := OwnBefore[i];
+    if (OwnBefore[i] = '') and (Found[i].Count > 0) then
+      OwnEdit[i].Text := Found[i].Strings[0];
   end;
 
   { the installation's messages, shown under the progress bar instead of in a console window }
@@ -402,10 +553,12 @@ begin
   end;
 end;
 
+{ the python given for a network (a folder is good enough: its python is found in it) }
 function OwnPython(i: Integer): String;
 begin
   Result := '';
   if not NetPage.Values[i] then Result := Trim(OwnEdit[i].Text);
+  if (Result <> '') and DirExists(Result) and (PythonIn(Result) <> '') then Result := PythonIn(Result);
 end;
 
 function Quote(S: String): String;
@@ -463,7 +616,8 @@ begin
     for i := 0 to NetCount - 1 do
       if (OwnPython(i) <> '') and not FileExists(OwnPython(i)) then
       begin
-        MsgBox('There is no file ' + OwnPython(i) + ' (for ' + Shown[i] + ').', mbError, MB_OK);
+        MsgBox('There is no Python in ' + OwnPython(i) + ' (for ' + Shown[i] + '): give the folder of the ' +
+          'environment, the one with python.exe or the Scripts folder.', mbError, MB_OK);
         Result := False;
         Exit;
       end;

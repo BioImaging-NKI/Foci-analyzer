@@ -108,8 +108,11 @@ def cellpose(arrays, p):
                 size_kw["channel_axis"] = 0
             kw["diameter"] = float(model.sz.eval(x.max(0), **size_kw)[0])
             model = model.cp
-    masks = model.eval(x, **kw)[0]
-    return {"labels": np.asarray(masks).reshape(img.shape).astype(np.int32)}, {"model": name}
+    out = model.eval(x, **kw)
+    masks, found = out[0], None
+    if auto:  # the diameter the size model found (px), for the user to see
+        found = kw["diameter"] if kw.get("diameter") else float(np.ravel(out[3])[0]) if len(out) > 3 else None
+    return {"labels": np.asarray(masks).reshape(img.shape).astype(np.int32)}, {"model": name, "diameter": found}
 
 
 def stardist(arrays, p):

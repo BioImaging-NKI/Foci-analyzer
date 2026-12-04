@@ -192,6 +192,18 @@ def nvidia() -> bool:
         return False
 
 
+def python_in(path: str) -> str:
+    """The python of an environment folder (conda: python.exe; venv: Scripts/python.exe or bin/python), or `path`
+    itself (a python, or empty)."""
+    p = Path(path)
+    if path and p.is_dir():
+        for rel in ("python.exe", "Scripts/python.exe", ".venv/Scripts/python.exe", "bin/python", ".venv/bin/python"):
+            if (p / rel).is_file():
+                return str(p / rel)
+        raise SystemExit(f"there is no Python in {path}")
+    return path
+
+
 def conda_env(python: str) -> dict:
     """Environment variables for a Python of a conda environment that is not activated (the same as
     models.env_for in the program, which this script cannot import)."""
@@ -544,7 +556,7 @@ def main(argv: list[str] | None = None) -> None:
         name, _, path = item.partition("=")
         if name not in NETWORKS or "=" not in item:  # NETWORK= (empty): no longer the user's own, the installed one
             raise SystemExit(f"--own needs NETWORK=PYTHON with NETWORK one of {', '.join(NETWORKS)}: {item}")
-        own[name] = path.strip().strip('"')
+        own[name] = python_in(path.strip().strip('"'))
     wanted = set(NETWORKS) if args.networks == "all" else set() if args.networks in ("none", "") else set(args.networks.split(","))
     if wanted - set(NETWORKS):
         raise SystemExit(f"unknown network(s): {', '.join(sorted(wanted - set(NETWORKS)))}")

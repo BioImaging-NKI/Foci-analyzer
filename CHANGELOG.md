@@ -2,6 +2,35 @@
 
 Every entry says whether results change.
 
+## 2.0.0b9 (2026-12-04)
+
+- The update check works when GitHub's limit for programs (60 questions an hour, shared by everyone on the same
+  network, such as an institute's) is used up: it then reads the releases page of GitHub itself, and the update
+  is downloaded from there too ("could not reach GitHub: HTTP Error 403: rate limit exceeded"). Results do not
+  change.
+- Foci found in a projection of a deconvolved stack: **Deconvolved** with **Slice** shows that slice of the
+  deconvolved stack (it showed the projection in every slice), and **Max projection** the projection the foci are
+  found in. Images that are the same in every slice (found in a projection) are made once, not again for every
+  slice. Results do not change.
+- **Filtered** and **Deconvolved** analyze the image first when it is not analyzed yet, or when it shows the
+  results of **Analyze all images** (those hold the foci, not these images), and then show it (they said "Press
+  Analyze this image first"). Results do not change.
+- Cellpose with *Expected diameter* auto: the diameter Cellpose estimated is shown under **This image**
+  (`nuclei: diameter estimated by Cellpose: 16.7 µm`); Cellpose 4, which does not estimate one first, shows the
+  median diameter of what it found. Set that value as *Expected diameter* to keep it fixed. Results do not change.
+- Networks from another environment, easier: **Find environments** (Settings page) finds environments with
+  networks on this computer (other Foci Analyzer installations, for example one installed once for everybody
+  on a server, and conda environments) and lists them with their networks, to use with one click; **Look in
+  a folder…** looks in a folder you choose. The folder of an environment is enough (its python is found in
+  it), and **Browse…** chooses it. The setup also looks for them, and offers what it finds instead of
+  installing those networks again. Results do not change.
+- Image files and folders dropped on a condition (Experiment page) are added to it: they are looked up by
+  name and size near the experiment's folders and in recently used folders (a browser does not tell where a
+  dropped file is); paths copied in the Explorer (Ctrl+Shift+C) can be pasted onto a condition (Ctrl+V).
+  Every condition has its own light color, also in the image list. Results do not change.
+- Right of the Z slider: the slice and its depth from the first slice (`14 / 23 · 3.90 µm`), or `all 23` in a
+  projection. Results do not change.
+
 ## 2.0.0b8 (2026-12-04)
 
 - Foci Analyzer opens in a window of its own (Edge or Chrome as an app window, without tabs or address bar), like a

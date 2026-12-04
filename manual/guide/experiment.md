@@ -19,6 +19,14 @@ Results page compares conditions.
 - **Add condition** adds a group; type its name in the first box.
 - **Add folder** and **Add images** add folders or single files to a condition. Without a file dialog
   (for example on a server) an empty box appears in which a path can be typed or pasted.
+- **Drop** image files or folders from the Explorer onto a condition to add them. A browser does not tell
+  where a dropped file is, so Foci Analyzer looks it up by its name and size: near the folders of the
+  experiment, in the folders chosen recently with **Add folder** or **Add images**, and in Desktop,
+  Downloads, Documents and Pictures. A file it does not find there (or finds in more than one folder) is
+  chosen in the file dialog, which then opens.
+- **Paste** paths: in the Explorer, select files or folders and press Ctrl+Shift+C (*Copy as path*); then
+  click a condition and press Ctrl+V.
+- Every condition has its own light color, also in the list of images.
 - **Files named** filters the files by name: `*` stands for anything, so `*DAPI*` takes only files
   with DAPI in the name. The extension may be given or left out (`*.tif` and `*` both work).
 - **with sub-folders** also looks in the folders inside the folder.

@@ -43,6 +43,9 @@ class ChannelResult:
     filtered: tuple | None = None  # (filtered image, divisor): filtered / divisor is in the units of `height`
     deconvolved: np.ndarray | None = None  # the deconvolved image (as `raw`), when deconvolved
     detected_on: str = "raw"  # the image the foci were detected in: "deconvolved", "deconvolved, raw heights", "raw"
+    # the deconvolved stack when the foci are detected in a projection: the viewer shows its slices (no copy: the
+    # stage cache holds it anyway)
+    deconvolved_stack: np.ndarray | None = None
     _decon_max: float | None = None
 
     def deconvolved_display(self, clip: bool = False) -> tuple[float, float]:
@@ -50,7 +53,7 @@ class ChannelResult:
         whose peaks go above 65535 is shown scaled down by `factor`, or cut off at 65535 (`clip`) (only for display;
         nothing is measured in it)."""
         if self._decon_max is None:
-            self._decon_max = float(self.deconvolved.max())
+            self._decon_max = max(float(a.max()) for a in (self.deconvolved, self.deconvolved_stack) if a is not None)
         m = self._decon_max
         return m, (65535.0 / m if m > 65535 and not clip else 1.0)
 
@@ -62,7 +65,8 @@ class ChannelResult:
                 # puts the light of a focus into its peak, far above the percentile)
                 # (as computed; the viewer scales them when it shows the image scaled: see deconvolved_display)
                 "deconvolved": None if self.deconvolved is None else
-                [*(float(v) for v in np.percentile(self.deconvolved[..., ::4, ::4], [0.1, 99.9])),
+                [*(float(v) for v in np.percentile((self.deconvolved if self.deconvolved_stack is None
+                                                     else self.deconvolved_stack)[..., ::4, ::4], [0.1, 99.9])),
                  self.deconvolved_display()[0]]}
 
 
@@ -115,11 +119,13 @@ def _png(path: Path) -> np.ndarray:
     return skio.imread(path)
 
 
-def _segment(data: np.ndarray, cal: an.Calibration, s: Settings, name: str) -> np.ndarray:
+def _segment(data: np.ndarray, cal: an.Calibration, s: Settings, name: str) -> tuple[np.ndarray, list[str]]:
+    """The labels, and notes for the user (the diameter Cellpose found itself)."""
     seg = s.segmentation
     ch = s.image.cell_channel or s.image.nuclei_channel
+    notes: list[str] = []
     if ch == 0:
-        return np.ones((1, *data.shape[-2:]), np.int32)  # no cells: the whole image is one
+        return np.ones((1, *data.shape[-2:]), np.int32), notes  # no cells: the whole image is one
     if ch > data.shape[0]:
         raise ValueError(f"the image has no channel {ch}")
     img = data[ch - 1]
@@ -135,10 +141,12 @@ def _segment(data: np.ndarray, cal: an.Calibration, s: Settings, name: str) -> n
         second = data[s.image.nuclei_channel - 1] if s.image.cell_channel and s.image.nuclei_channel else None
         if second is not None and second.shape[0] != img.shape[0]:
             second = second.max(0)[None]
-        labels = models.segment(img, second, cal, seg)
+        found: list[str] = []
+        labels = models.segment(img, second, cal, seg, found)
+        notes += [f"{'cells' if s.image.cell_channel else 'nuclei'}: {n}" for n in found]
         if seg.method in ("stardist", "instanseg") and labels.shape[0] > 1:
             labels = an.stitch_slices(labels)  # 2D networks: every slice, then linked into 3D objects
-    return an.filter_labels(labels, cal, seg.min_diameter, seg.max_diameter, seg.exclude_on_edges)
+    return an.filter_labels(labels, cal, seg.min_diameter, seg.max_diameter, seg.exclude_on_edges), notes
 
 
 def analyze_frame(cache: StageCache, image_key: str, data: np.ndarray, info: ImageInfo, s: Settings,
@@ -164,12 +172,13 @@ def analyze_frame(cache: StageCache, image_key: str, data: np.ndarray, info: Ima
     seg_params = asdict(s.segmentation) | {"n": s.image.nuclei_channel, "c": s.image.cell_channel}
     what = "cells" if s.image.cell_channel else "nuclei"
     known = labels
-    k_seg, labels = cache.run("segment", seg_params, (k_prep,),
-                              lambda: _segment(data, cal, s, info.name) if known is None
-                              or not (s.image.cell_channel or s.image.nuclei_channel) else an.filter_labels(
-                                  known, cal, s.segmentation.min_diameter, s.segmentation.max_diameter,
-                                  s.segmentation.exclude_on_edges),
-                              f"Finding the {what} ({s.segmentation.method})", (2, steps))
+    k_seg, (labels, seg_notes) = cache.run(
+        "segment", seg_params, (k_prep,),
+        lambda: _segment(data, cal, s, info.name) if known is None or not (s.image.cell_channel or s.image.nuclei_channel)
+        else (an.filter_labels(known, cal, s.segmentation.min_diameter, s.segmentation.max_diameter,
+                               s.segmentation.exclude_on_edges), []),
+        f"Finding the {what} ({s.segmentation.method})", (2, steps))
+    remarks += seg_notes
     n_cells = int(labels.max())
     general = s.foci_general
 
@@ -299,6 +308,8 @@ def analyze_frame(cache: StageCache, image_key: str, data: np.ndarray, info: Ima
         if dstack is not None:
             res.deconvolved = img if img is not raw else an.project(dstack, general.dimension)
             res.detected_on = on
+            if dstack.shape[0] > 1 and res.deconvolved.shape[0] == 1:
+                res.deconvolved_stack = dstack
         if fc.method != "spotiflow":  # for the viewer (Filtered): no copy, the cache holds the filtered image anyway
             res.filtered = (F, 1.0 if fc.threshold_scope == "fixed value" else unit)
         if only_candidates:

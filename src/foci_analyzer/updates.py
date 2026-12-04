@@ -23,6 +23,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -50,8 +51,26 @@ def version_key(text: str) -> tuple:
     return (int(m[1]), int(m[2]), int(m[3] or 0), stage, int(m[5] or 0))
 
 
+def source_url(tag: str) -> str:
+    """The source archive of a release, from github.com itself: the API's zipball counts against its rate limit."""
+    return f"https://github.com/{REPOSITORY}/archive/refs/tags/{tag}.zip"
+
+
 def latest(timeout: float = 15) -> dict | None:
-    """The newest Foci Analyzer release (not a draft, not a pre-release, with the setup attached), or None."""
+    """The newest Foci Analyzer release (not a draft, not a pre-release, with the setup attached), or None.
+
+    The GitHub API allows 60 requests an hour per address without logging in, shared by everyone behind the
+    same address (an institute's network); when that is used up (403/429), the releases feed of github.com
+    itself is read instead."""
+    try:
+        return _latest_api(timeout)
+    except urllib.error.HTTPError as e:
+        if e.code not in (403, 429) or os.environ.get("FOCI_ANALYZER_UPDATE_URL"):
+            raise
+    return _latest_feed(timeout)
+
+
+def _latest_api(timeout: float) -> dict | None:
     req = urllib.request.Request(releases_url(), headers={"Accept": "application/vnd.github+json",
                                                           "User-Agent": "Foci-Analyzer-update-check"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -63,12 +82,65 @@ def latest(timeout: float = 15) -> dict | None:
         setup = next((a.get("browser_download_url") for a in rel.get("assets", []) if ASSET.search(a.get("name", ""))), None)
         if not setup:
             continue  # a release of the Fiji macro
-        info = {"version": str(rel.get("tag_name", "")).lstrip("v"), "notes": rel.get("body") or "",
-                "page": rel.get("html_url", ""), "setup": setup, "source": rel.get("zipball_url", ""),
+        tag = str(rel.get("tag_name", ""))
+        info = {"version": tag.lstrip("v"), "notes": rel.get("body") or "",
+                "page": rel.get("html_url", ""), "setup": setup, "source": source_url(tag) if tag else "",
                 "date": (rel.get("published_at") or "")[:10]}
         if best is None or version_key(info["version"]) > version_key(best["version"]):
             best = info
     return best
+
+
+def feed_url() -> str:
+    return os.environ.get("FOCI_ANALYZER_FEED_URL") or f"https://github.com/{REPOSITORY}/releases.atom"
+
+
+def _exists(url: str, timeout: float) -> bool:
+    if not url.startswith("http"):
+        return Path(urllib.request.url2pathname(url.removeprefix("file:"))).is_file()
+    req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "Foci-Analyzer-update-check"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return r.status < 400
+    except urllib.error.HTTPError:
+        return False
+
+
+def _notes_text(html_text: str) -> str:
+    """The release notes in the feed (HTML) as the Markdown of the release: one '- ' line per item."""
+    import html
+    t = re.sub(r"<li>", "\0", html_text)
+    t = re.sub(r"<(strong|b)>(.*?)</\1>", r"**\2**", t, flags=re.DOTALL)
+    t = re.sub(r"<(em|i)>(.*?)</\1>", r"*\2*", t, flags=re.DOTALL)
+    t = re.sub(r"<code>(.*?)</code>", r"`\1`", t, flags=re.DOTALL)
+    t = re.sub(r"<[^>]+>", "", t)
+    head, *items = (" ".join(part.split()) for part in html.unescape(t).split("\0"))
+    return "\n".join([head] * bool(head) + [f"- {item}" for item in items if item])
+
+
+def _latest_feed(timeout: float) -> dict | None:
+    """As `latest`, from github.com/…/releases.atom (no rate limit; drafts are not in it). The feed does not say
+    which files a release has: the newest release whose setup is there counts."""
+    import xml.etree.ElementTree as ET
+    req = urllib.request.Request(feed_url(), headers={"User-Agent": "Foci-Analyzer-update-check"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        root = ET.fromstring(r.read())
+    ns = {"a": "http://www.w3.org/2005/Atom"}
+    found = []
+    for entry in root.findall("a:entry", ns):
+        link = entry.find("a:link", ns)
+        m = re.search(r"/releases/tag/([^/?#]+)$", link.get("href", "") if link is not None else "")
+        if not m or version_key(m[1]) == (0,):
+            continue
+        tag = urllib.request.unquote(m[1])
+        found.append({"version": tag.lstrip("v"), "notes": _notes_text(entry.findtext("a:content", "", ns)),
+                      "page": link.get("href", ""), "source": source_url(tag),
+                      "setup": f"https://github.com/{REPOSITORY}/releases/download/{tag}/FociAnalyzer-Setup-{tag.lstrip('v')}.exe",
+                      "date": (entry.findtext("a:updated", "", ns) or "")[:10]})
+    for info in sorted(found, key=lambda i: version_key(i["version"]), reverse=True)[:5]:
+        if _exists(info["setup"], timeout):
+            return info  # else a release of the Fiji macro, or one still being built
+    return None
 
 
 def is_newer(version: str) -> bool:

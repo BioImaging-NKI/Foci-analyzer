@@ -13,11 +13,25 @@ which Python environment runs it. Opening the page asks the networks themselves,
 - **Install**: a network that is not installed has this button instead of a version. It downloads the
   network into the folder of Foci Analyzer (a few GB; minutes). The messages of the installer appear under
   the table while it runs (and stay there when it failed). Close other Foci Analyzer windows first: a network that is in use cannot be replaced.
-- **Own Python for this network**: use a network from a Python environment of your own, for example an
-  existing Cellpose installation: give its `python.exe` (Windows, in the `Scripts` folder of the
-  environment) or `bin/python` (macOS, Linux), and click **Apply**.
-- **Python of the networks**: the same for all networks at once. Empty: the environments installed with
-  Foci Analyzer.
+- **Own Python for this network**: use a network from another Python environment, for example an existing
+  Cellpose installation or another Foci Analyzer: give the folder of the environment (**Browse…**, or type
+  or paste it), and press Enter or **Apply**. Foci Analyzer finds the Python in it (`python.exe` or
+  `Scripts\python.exe` on Windows, `bin/python` on macOS and Linux); giving the Python itself works too.
+- **Environment of the networks**: the same for all networks at once. Empty: the environments installed
+  with Foci Analyzer.
+- **Find environments** looks on this computer for environments that have networks: those of other Foci
+  Analyzer installations (of other users, in Program Files or ProgramData, or in a folder such as
+  `D:\FociAnalyzer` on a disk) and conda environments. **Look in a folder…** looks in a folder you choose
+  (an environment, or a folder that holds several). The list shows each environment with its networks:
+  **Use** takes all its networks from it, a network button only that one. When a network is found in several
+  environments, choose the one you want. Without any installed network, the search runs by itself when the
+  page opens.
+
+**On a server** (several users on one computer), the networks need to be installed only once. Install Foci
+Analyzer with all networks into a folder everybody can read, for example `D:\FociAnalyzer` (the setup asks
+where). Every user then installs Foci Analyzer without networks: the setup finds those in `D:\FociAnalyzer`
+and offers them, and **Find environments** finds them later too. The networks are then read from the shared
+folder; each user keeps their own settings and results.
 
 Cellpose 3 and Cellpose 4 are separate rows, because they cannot be installed in the same environment: the
 models *nuclei*, *cyto3* and *tissuenet_cp3* need Cellpose 3, *cpsam_v2* and *cpdino-vitb* Cellpose 4. The

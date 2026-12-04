@@ -19,6 +19,10 @@ function showPage(name) {
 $("tabs").addEventListener("click", (e) => { if (e.target.dataset.page) showPage(e.target.dataset.page); });
 
 // ---------------------------------------------------------------- experiment
+// a light color per condition (the card, and its images in the list)
+const COND_COLORS = ["#2f7fd0", "#e08a1e", "#1f9d6b", "#c0569a", "#7a63d0", "#c9503a", "#3aa3b8", "#8b8f2a"];
+const condColor = (i) => COND_COLORS[i % COND_COLORS.length];
+let lastCond = 0;  // the condition clicked last: where pasted paths go
 function renderConditions() {
   const box = $("conditions"); box.replaceChildren();
   S.conditions.forEach((c, i) => {
@@ -26,7 +30,13 @@ function renderConditions() {
     c.folders.forEach((f, j) => folders.append(el("div", { class: "folder" },
       el("input", { type: "text", value: f, placeholder: "Folder or image file", "aria-label": "Folder", oninput: (e) => { c.folders[j] = e.target.value; } }),
       el("button", { class: "link", textContent: "Remove", onclick: () => { c.folders.splice(j, 1); renderConditions(); scan(); } }))));
-    box.append(el("div", { class: "condition" },
+    const card = el("div", { class: "condition", style: `--g: ${condColor(i)}`, title: "Drop image files or folders here, or paste paths (Explorer: Ctrl+Shift+C, Copy as path)",
+      onpointerdown: () => { lastCond = i; },
+      ondragover: (e) => { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; card.classList.add("drop"); },
+      ondragleave: (e) => { if (!card.contains(e.relatedTarget)) card.classList.remove("drop"); },
+      ondrop: (e) => { e.preventDefault(); card.classList.remove("drop"); lastCond = i; dropOn(c, e.dataTransfer); } });
+    box.append(card);
+    card.append(
       el("div", { class: "row" },
         el("input", { type: "text", class: "name", value: c.name, placeholder: "Condition name", "aria-label": "Condition name", oninput: (e) => { c.name = e.target.value; }, onchange: () => scan() }),
         el("label", {}, "Files named ", el("input", { type: "text", class: "pattern", value: c.pattern, title: "Pattern for the file name, * = anything", oninput: (e) => { c.pattern = e.target.value; }, onchange: () => scan() })),
@@ -34,9 +44,67 @@ function renderConditions() {
         el("button", { class: "link", textContent: "Remove condition", onclick: () => { S.conditions.splice(i, 1); renderConditions(); scan(); } })),
       folders,
       el("div", { class: "row" }, el("button", { textContent: "Add folder", onclick: () => addPaths(c, "folder") }),
-        el("button", { textContent: "Add images", onclick: () => addPaths(c, "files") }))));
+        el("button", { textContent: "Add images", onclick: () => addPaths(c, "files") }),
+        el("span", { class: "muted drop-hint", textContent: "or drop files or folders here" })));
   });
 }
+// Paths added to a condition: those not in it yet
+function addTo(c, paths) {
+  const have = new Set(c.folders.map((f) => f.toLowerCase()));
+  const add = paths.filter((p) => !have.has(p.toLowerCase()));
+  c.folders = c.folders.filter((f) => f.trim()).concat(add);
+  return add.length;
+}
+// Paths in text (Explorer's Copy as path gives "C:\…" lines; a file:/// link works too)
+function pathsIn(text) {
+  return (text || "").split(/\r?\n/).map((s) => s.trim().replace(/^"(.*)"$/, "$1").trim())
+    .map((s) => s.startsWith("file:///") ? decodeURIComponent(s.slice(8)) : s)
+    .filter((s) => /^([A-Za-z]:[\\/]|\\\\|\/)/.test(s));
+}
+// A drop: the browser gives the names and sizes of the files, not where they are; they are looked up by name
+// and size near the experiment's folders and in the folders chosen recently (finder.py on the server)
+async function dropOn(c, dt) {
+  const typed = pathsIn(dt.getData("text/uri-list") || dt.getData("text/plain"));
+  const items = [...(dt.items || [])].map((it) => it.webkitGetAsEntry && it.webkitGetAsEntry()).filter(Boolean);
+  const files = items.length ? items.map((en) => ({ name: en.name, dir: en.isDirectory, size: en.isFile ? ([...dt.files].find((f) => f.name === en.name)?.size || 0) : 0 }))
+    : [...dt.files].map((f) => ({ name: f.name, size: f.size, dir: false }));
+  try {
+    let r;
+    if (typed.length && !files.length) r = await (await api("/api/experiment/find", { paths: typed })).json();
+    else {
+      if (!files.length) return;
+      status(`Looking for ${files.length === 1 ? files[0].name : `${files.length} files`} on the disk…`, false, -1);
+      r = await (await api("/api/experiment/find", { files, hints: S.conditions.flatMap((x) => x.folders) })).json();
+    }
+    const n = addTo(c, r.found);
+    if (n) { renderConditions(); await scan(); }
+    const amb = Object.keys(r.ambiguous || {}), miss = r.missing || [];
+    if (!amb.length && !miss.length) { status(`${n} added to ${c.name}`); return; }
+    const names = [...amb, ...miss];
+    status(`${n ? `${n} added to ${c.name}; ` : ""}${names.slice(0, 3).join(", ")}${names.length > 3 ? ` and ${names.length - 3} more` : ""}: `
+      + (amb.length && !miss.length ? "found in more than one folder" : "not found near the experiment's folders")
+      + " (a browser does not tell where dropped files are): choose them in the dialog", true);
+    const dirs = files.filter((f) => f.dir && names.includes(f.name)).length;
+    setTimeout(() => addPaths(c, dirs && dirs === names.length ? "folder" : "files"), 600);
+  } catch (e) { status(e.message, true); }
+}
+// Ctrl+V of paths (Explorer: Ctrl+Shift+C, Copy as path) on the Experiment page: into the condition clicked last
+document.addEventListener("paste", async (e) => {
+  if ($("page-experiment")?.hidden) return;
+  const a = document.activeElement, inInput = a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA");
+  const text = e.clipboardData?.getData("text/plain") || "";
+  const paths = pathsIn(text);
+  if (!paths.length || (inInput && paths.length < 2)) return;  // one path into a box: the box takes it
+  e.preventDefault();
+  if (!S.conditions.length) S.conditions.push({ name: "Condition 1", folders: [], pattern: "*", recursive: false });
+  const c = S.conditions[Math.min(lastCond, S.conditions.length - 1)];
+  try {
+    const r = await (await api("/api/experiment/find", { paths })).json();
+    const n = addTo(c, r.found);
+    renderConditions(); if (n) await scan();
+    status(`${n} pasted into ${c.name}` + (r.missing.length ? `; not there: ${r.missing.slice(0, 3).join(", ")}` : ""), !!r.missing.length);
+  } catch (err) { status(err.message, true); }
+});
 async function pick(kind) {
   try { return (await (await api("/api/pick", { kind })).json()).paths; }
   catch (e) { status(e.message, true); return null; }
@@ -51,7 +119,7 @@ async function addPaths(c, kind) {
 function renderImages() {
   const body = $("images").tBodies[0]; body.replaceChildren();
   for (const im of S.images) body.append(el("tr", { class: "click", onclick: () => { showPage("analyze"); openImage(im.id); } },
-    el("td", { class: analyzedMark(im.id), textContent: analyzedMark(im.id) ? "✓" : "", title: analyzedTitle(im.id) }), el("td", { textContent: im.name }), el("td", { textContent: im.condition }), el("td", { class: "path", textContent: im.folder, title: im.folder })));
+    el("td", { class: analyzedMark(im.id), textContent: analyzedMark(im.id) ? "✓" : "", title: analyzedTitle(im.id) }), el("td", { textContent: im.name }), el("td", {}, el("span", { class: "cond-dot", style: `--g: ${condColor(Math.max(0, S.conditions.findIndex((c) => c.name === im.condition)))}` }), im.condition), el("td", { class: "path", textContent: im.folder, title: im.folder })));
   $("image-count").textContent = S.images.length ? `(${S.images.length})` : "";
   $("remarks").replaceChildren(...S.remarks.map((r) => el("li", { textContent: r })));
   if (S.remarks.some((r) => r.includes("Bio-Formats, which is not installed")))
@@ -364,7 +432,7 @@ async function openImage(id, analyze = false) {
     if (load !== V.load) return;
     play(false); V.filtered = "";
     for (const b of $("filter-mode").children) b.classList.toggle("on", b.dataset.f === "raw");
-    Object.assign(V, { id, info, z: Math.floor(info.slices / 2), t: 0, preview: null, cand: [], slots: {}, lastDim: "", lastOn: "", polys: {}, polysPrev: {}, sel: 0, selPt: null });
+    Object.assign(V, { id, info, z: Math.floor(info.slices / 2), t: 0, preview: null, cand: [], slots: {}, lastDim: "", lastOn: "", wantView: null, polys: {}, polysPrev: {}, sel: 0, selPt: null });
     V.multi.clear();
     const top = info.dtype === "uint8" ? 255 : 65535;
     V.ch = info.ranges.map(([lo, hi], c) => ({ on: true, lo, hi, auto: [lo, hi], top: Math.min(top, Math.max(hi * 3, lo + 10)), color: channelColor(c) }));
@@ -564,6 +632,7 @@ async function runPreview(segment = false) {
       if (V.info.slices > 1 && r.dimension !== "3D" && r.dimension !== V.lastDim) V.mode = DET[r.dimension] ? "det" : "mip";
       V.lastDim = r.dimension;
       followDetection(r);
+      if (V.wantView) { const w = V.wantView; V.wantView = null; if (canShow(w)) setFiltered(w); }
       if (V.filtered) renderChannels(); renderCellColor(); syncMode(); syncLayers(); previewInfo(); selectCell(V.sel, V.selPt);
       const secs = (performance.now() - start) / 1000;
       status(`Ready · ${r.cells} ${r.cells === 1 ? "cell" : "cells"}${r.channels.map((c) => `, ${c.foci} foci in channel ${c.channel}`).join("")}`
@@ -773,7 +842,9 @@ function syncMode() {
   $("mode-wrap").hidden = !stack; $("z-wrap").hidden = !stack;
   $("z-wrap").classList.toggle("off", V.mode !== "slice"); $("z").disabled = V.mode !== "slice";
   $("t-wrap").hidden = !i || i.frames === 1; sizeThumbs();
-  $("z-label").textContent = i ? `${V.z + 1} / ${i.slices}` : ""; $("t-label").textContent = i ? `${V.t + 1} / ${i.frames}` : "";
+  // the slice and its depth (from the first slice), or, in a projection, that all slices are in it
+  $("z-label").textContent = !i ? "" : V.mode !== "slice" ? `all ${i.slices}`
+    : `${V.z + 1} / ${i.slices}` + (i.z_spacing ? ` · ${(V.z * i.z_spacing).toFixed(i.z_spacing < 1 ? 2 : 1)} ${i.unit}` : ""); $("t-label").textContent = i ? `${V.t + 1} / ${i.frames}` : "";
 }
 function setMode(mode) { if (!V.info || V.info.slices === 1) return; V.mode = mode; syncMode(); syncLayers(); }
 function nextMode() {
@@ -871,8 +942,19 @@ function followDetection(r) {
 function canShow(mode) { return !!(V.preview && (V.preview.channels || []).some((x) => x[mode])); }
 function setFiltered(mode) {
   if (mode && !canShow(mode)) {
-    status(mode === "deconvolved" ? "No deconvolved image: switch on Deconvolve (Foci) and press Analyze this image"
-      : "Press Analyze this image first: the filtered image comes from the analysis", true);
+    const fs = S.settings.foci || [];
+    if (mode === "deconvolved" && !S.settings.foci_general?.deconvolve) {
+      status("No deconvolved image: switch on Deconvolve (Foci)", true);
+    } else if (mode === "filtered" && fs.length && fs.every((f) => f.method === "spotiflow")) {
+      status("No filtered image: Spotiflow finds the foci without the filter", true);
+    } else if (V.id && !V.preview?.segment_only) {
+      // not there yet, or results of Analyze all images (they hold the foci, not these images): analyze this image,
+      // then show it
+      V.wantView = mode;
+      status(`Analyzing this image for the ${mode} image…`);
+      runPreview();
+      return;
+    } else status("Press Analyze this image first", true);
     mode = "";
   }
   V.filtered = mode;
@@ -1051,10 +1133,13 @@ function renderBioformats(p) {
       textContent: p.install.network === "bioformats" ? p.install.lines.join("\n") : "" }));
 }
 
+let programSeq = 0, envRedraw = null;
 async function loadProgram(change) {
   status("Asking the networks which versions they have…", false, -1);
+  const seq = ++programSeq;
   try {
     const p = await (await api("/api/program", change)).json();
+    if (seq !== programSeq) return;  // a newer answer (after Apply or Use) is coming: this one would undo it
     const inputs = {};
     S.installed = p.installed; S.gpu = p.gpu_ready; renderSettings();
     $("opt-gpu").checked = p.gpu !== false; $("opt-workers").value = p.workers || ""; $("opt-window").checked = p.window !== false;
@@ -1065,21 +1150,68 @@ async function loadProgram(change) {
       : n.device === "cuda" ? `graphics card: ${n.gpu}${n.gpu_memory ? `, ${n.gpu_memory} GB` : ""}` : n.device === "cpu" ? "processor (no usable graphics card)" : "–";
     const general = el("input", { type: "text", value: p.python, placeholder: p.default_python || "no networks installed", "aria-label": "Python of the networks" });
     const apply = () => loadProgram({ python: general.value, pythons: Object.fromEntries(Object.entries(inputs).map(([k, i]) => [k, i.value])) });
+    // Browse: the folder of an environment (its python is found in it), then applied
+    const browse = (input) => el("button", { class: "browse", textContent: "Browse…", title: "Choose the folder of the environment",
+      onclick: async () => {
+        try {
+          const got = (await (await api("/api/pick", { kind: "env", start: input.value })).json()).paths;
+          if (got && got[0]) { input.value = got[0]; apply(); }
+        } catch (e) { status(e.message, true); }
+      } });
     $("program").replaceChildren(
       el("table", {}, el("thead", {}, el("tr", {}, ["Network", "Version", "Runs on", "Python used", "Own Python for this network"].map((h) => el("th", { textContent: h })))),
         el("tbody", {}, p.networks.map((n) => el("tr", {},
           el("td", { textContent: n.label || n.name }), el("td", {}, version(n)),
           el("td", { class: n.error ? "bad" : "", textContent: device(n) }), el("td", { class: "path", textContent: n.python, title: n.python }),
-          el("td", {}, inputs[n.name] = el("input", { type: "text", value: p.pythons[n.name] || "", placeholder: "the same as the others", "aria-label": `Python for ${n.name}` })))))),
+          el("td", { class: "own" }, inputs[n.name] = el("input", { type: "text", value: p.pythons[n.name] || "", placeholder: "the same as the others", "aria-label": `Environment for ${n.name}`,
+            onchange: apply }), browse(inputs[n.name])))))),
       el("pre", { id: "program-log", hidden: !(p.install.running || p.install.ok === false) || !p.install.lines.length, textContent: p.install.lines.join("\n") }),
-      el("div", { class: "row" }, el("label", { textContent: "Python of the networks" }), helpIcon("The python.exe of the environment that holds the networks, for example C:/PythonProjects/Cellpose4/Scripts/python.exe. Empty = the environment installed with Foci Analyzer. A conda environment works too (…/envs/name/python.exe). A network can have its own in the table above."),
-        el("div", { style: "flex:1" }, general), el("button", { class: "primary", textContent: "Apply", onclick: apply })));
+      el("div", { class: "row" }, el("label", { textContent: "Environment of the networks" }), helpIcon("The folder of the Python environment that holds the networks, for example C:/PythonProjects/Cellpose4/.venv or D:/FociAnalyzer/models-env (its python.exe is found in it; giving the python.exe works too). Empty = the environment installed with Foci Analyzer. A conda environment works too (…/envs/name). A network can have its own in the table above."),
+        el("div", { style: "flex:1" }, general), browse(general), el("button", { class: "primary", textContent: "Apply", onclick: apply })),
+      envFinder(p, inputs, apply));
+    envRedraw = () => $("env-finder")?.replaceWith(envFinder(p, inputs, apply));
     general.style.width = "100%";
     renderBioformats(p);
     $("program-about").replaceChildren(el("b", { textContent: `Foci Analyzer ${p.version}` }), p.build ? ` (${p.build})` : "",
       ` · Python ${p.app_python} · the window keeps its state in ${p.home}`);
     status("");
   } catch (e) { status(e.message, true); }
+}
+
+// ---- environments with networks elsewhere on this computer (another Foci Analyzer, conda), to use instead of installing
+const NET_LABEL = { cellpose: "Cellpose 3", cellpose4: "Cellpose 4", stardist: "StarDist", instanseg: "InstanSeg", spotiflow: "Spotiflow", trackastra: "Trackastra" };
+let envFound = null, envSearched = false;
+async function searchEnvs(body) {
+  status(body.browse ? "Choose the folder…" : "Looking for environments with networks on this computer…", false, -1);
+  try {
+    const r = await (await api("/api/program/search", body)).json();
+    if (r.canceled) { status(""); return; }
+    envFound = r;
+    status(r.found.length ? `${r.found.length} environments with networks found` : `No environments with networks found${r.folder ? ` in ${r.folder}` : ""}`);
+    if (envRedraw) envRedraw(); else loadProgram();
+  } catch (e) { status(e.message, true); }
+}
+function envFinder(p, inputs, apply) {
+  // nothing installed here: look for networks elsewhere once, so a new user sees them without asking
+  if (!envSearched && !envFound && !p.networks.some((n) => n.version) && !p.install.running) { envSearched = true; setTimeout(() => searchEnvs({}), 0); }
+  const used = new Set(p.networks.map((n) => n.python));
+  const use = (e, only) => {  // the networks of this environment (or one of them) from now on come from it
+    for (const net of only ? [only] : Object.keys(e.networks)) if (inputs[net]) inputs[net].value = e.folder;
+    apply();
+  };
+  const rows = (envFound?.found || []).map((e) => el("tr", {},
+    el("td", { class: "path", textContent: e.folder, title: e.python }), el("td", { textContent: e.where }),
+    el("td", {}, ...Object.entries(e.networks).map(([net, v]) => el("button", { class: "chip", textContent: `${NET_LABEL[net] || net} ${v}`,
+      title: `Use ${NET_LABEL[net] || net} from this environment`, onclick: () => use(e, net) }))),
+    el("td", {}, used.has(e.python) ? el("span", { class: "muted", textContent: "in use" })
+      : el("button", { textContent: "Use", title: "Use all its networks from this environment", onclick: () => use(e) }))));
+  return el("div", { class: "env-finder", id: "env-finder" },
+    el("div", { class: "row" },
+      el("button", { textContent: "Find environments", title: "Look for environments with networks on this computer: other Foci Analyzer installations and conda environments", onclick: () => searchEnvs({}) }),
+      el("button", { textContent: "Look in a folder…", title: "Choose a folder: an environment, or a folder that holds environments", onclick: () => searchEnvs({ browse: true }) }),
+      helpIcon("Instead of installing the networks for every user, use them from another environment: for example a Foci Analyzer installed once with its networks in a shared folder (D:/FociAnalyzer) on a server, or a conda environment with Cellpose. Use takes all networks of that environment; a network button takes only that one. When a network is found in several environments, choose the one you want.")),
+    rows.length ? el("table", { class: "env-table" }, el("thead", {}, el("tr", {}, ["Environment", "Found in", "Networks (click one to use only that)", ""].map((h) => el("th", { textContent: h })))),
+      el("tbody", {}, ...rows)) : envFound ? el("div", { class: "muted", textContent: `No environments with networks found${envFound.folder ? ` in ${envFound.folder}` : " on this computer"}.` }) : "");
 }
 
 async function installNetwork(name, label) {

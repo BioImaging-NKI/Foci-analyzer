@@ -32,8 +32,10 @@ from . import (
     build,
     config,
     curation,
+    envs,
     experiment,
     export,
+    finder,
     models,
     pipeline,
     stats,
@@ -58,6 +60,9 @@ elif sys.argv[1] == "save-settings":
     sys.stdout.write(filedialog.asksaveasfilename(title="Save analysis settings", initialdir=sys.argv[2] or None,
                      initialfile="foci_analyzer_settings.toml", defaultextension=".toml",
                      filetypes=[("Settings", "*.toml")]) or "")
+elif sys.argv[1] == "env":
+    sys.stdout.write(filedialog.askdirectory(title="Choose the folder of a Python environment (or a folder with several)",
+                                             initialdir=sys.argv[2] or None, mustexist=True) or "")
 else:
     sys.stdout.write(filedialog.askdirectory(title="Choose a folder") or "")
 """
@@ -293,19 +298,41 @@ class App:
             workers = max(0, min(32, int(body.get("workers", self.program.get("workers", 0)) or 0)))
         except (TypeError, ValueError) as e:
             raise ApiError("images at a time must be a number") from e
-        self.program = {"python": str(body.get("python", self.program["python"])).strip().strip('"'),
-                        "pythons": {k: str(v).strip().strip('"') for k, v in pythons.items() if k in models.NETWORKS and str(v).strip()}
+        def resolve(path) -> str:  # an environment folder is good enough: its python is found in it
+            path = str(path or "").strip().strip('"')
+            if path and Path(path).is_dir():
+                py = envs.python_in(path)
+                if not py:
+                    raise ApiError(f"there is no Python in {path}: give the folder of a Python environment (the one "
+                                   "with python.exe, or with the Scripts or bin folder)")
+                return py
+            return path
+
+        self.program = {"python": resolve(body.get("python", self.program["python"])),
+                        "pythons": {k: resolve(v) for k, v in pythons.items() if k in models.NETWORKS and str(v).strip()}
                         if "pythons" in body else self.program["pythons"],
                         "gpu": bool(body.get("gpu", self.program.get("gpu", True))), "workers": workers,
                         "window": bool(body.get("window", self.program.get("window", True)))}
         for path in [self.program["python"], *self.program["pythons"].values()]:
             if path and not Path(path).is_file():
-                raise ApiError(f"there is no such file: {path} (give the python of the environment: python.exe in its Scripts folder on Windows, bin/python elsewhere)")
+                raise ApiError(f"there is no such file or folder: {path} (give the folder of the environment, or its python)")
         home().mkdir(parents=True, exist_ok=True)
         (home() / "program.json").write_text(json.dumps(self.program), encoding="utf-8")
         self._apply_program()
         self._warming.clear()
         return self.program_info()
+
+    def search_envs(self, body: dict) -> dict:
+        """Environments with networks on this computer (envs.py), or in the folder the user chose."""
+        folder = str(body.get("folder") or "").strip().strip('"')
+        if body.get("browse"):
+            chosen = pick("env", folder)
+            if not chosen:
+                return {"found": [], "folder": "", "canceled": True}
+            folder = chosen[0]
+        if folder and not Path(folder).is_dir():
+            raise ApiError(f"there is no such folder: {folder}")
+        return {"found": envs.search(folder), "folder": folder}
 
     # ---- updates (updates.py)
     def update_info(self) -> dict:
@@ -750,6 +777,17 @@ class App:
         return a[z:z + 1] if isinstance(z, int) else a.max(0, keepdims=True)
 
     @staticmethod
+    def _flat(r: pipeline.FrameResult, kind: str, q: dict) -> bool:
+        """Whether the image behind an overlay has one slice (found in a projection): the same in every slice, so
+        made once, not for every slice that is looked at."""
+        ch = next((c for c in r.channels if str(c.channel) == q.get("ch")), None)
+        a = {"cells": r.labels, "reach": r.labels,
+             "foci": ch.labels if ch else None,
+             "filtered": ch.filtered[0] if ch and ch.filtered is not None else None,
+             "deconvolved": ch.deconvolved if ch and ch.deconvolved_stack is None else None}.get(kind)
+        return a is not None and a.shape[0] == 1
+
+    @staticmethod
     def _overlay_labels(r: pipeline.FrameResult, kind: str, q: dict, z="all") -> np.ndarray:
         """The label image (Z, Y, X) behind an overlay.
 
@@ -781,7 +819,9 @@ class App:
                 raise ApiError("no deconvolved image for this channel: switch on Deconvolve and press Analyze this image")
             # peaks above 65535: the whole image scaled down to fit, or (fit=clip) cut off at 65535
             f = ch.deconvolved_display(q.get("fit") == "clip")[1]
-            return np.clip(np.rint(App._one_plane(ch.deconvolved, z) * f), 0, 65535).astype(np.uint16)
+            # found in a projection: a slice shows that slice of the deconvolved stack, a projection the projection
+            a = ch.deconvolved_stack if ch.deconvolved_stack is not None and isinstance(z, int) else ch.deconvolved
+            return np.clip(np.rint(App._one_plane(a, z) * f), 0, 65535).astype(np.uint16)
         if kind == "overlap":
             if q.get("pair"):  # the foci channels "a,b" only
                 want = {int(v) for v in str(q["pair"]).split(",") if v.strip().isdigit()}
@@ -832,7 +872,7 @@ class App:
         if kind == "reach":
             q = {**q, "d": an.reach(self.settings.foci_general)}
         spline = kind in ("cells", "reach") and q.get("spline") == "1"
-        key = (r.key, kind, q.get("ch"), q.get("d"), z, spline)
+        key = (r.key, kind, q.get("ch"), q.get("d"), "flat" if self._flat(r, kind, q) else z, spline)
         with self.lock:
             out = self._contours.get(key)
         if out is None:
@@ -862,7 +902,7 @@ class App:
         t, z, level = self._plane_args(q, im.info)
         r = self.shown(q.get("path", ""), t)
         kind = q.get("kind", "cells")
-        key = (r.key, kind, q.get("ch"), q.get("col"), q.get("pair"), q.get("fit"), z)
+        key = (r.key, kind, q.get("ch"), q.get("col"), q.get("pair"), q.get("fit"), "flat" if self._flat(r, kind, q) else z)
         with self.lock:
             plane = self._planes.get(key)
         if plane is None:
@@ -1063,7 +1103,10 @@ def pick(kind: str, start: str = "") -> list[str]:
         raise ApiError(f"the dialog could not be opened: {e}", 500) from e
     if out.returncode != 0:
         raise ApiError("the dialog could not be opened; type or paste the folder instead", 500)
-    return [line for line in out.stdout.splitlines() if line.strip()]
+    paths = [line for line in out.stdout.splitlines() if line.strip()]
+    if kind in ("files", "folder") and paths:
+        finder.remember(home(), paths)  # where files dropped on the window are looked for (finder.py)
+    return paths
 
 
 def make_handler(app: App):
@@ -1162,11 +1205,15 @@ def make_handler(app: App):
             posts = {
                 "/api/settings": lambda: app.set_settings(body.get("settings", {})),
                 "/api/experiment": lambda: app.set_conditions(body.get("conditions", []), body.get("output", "")),
-                "/api/pick": lambda: {"paths": pick("files" if body.get("kind") == "files" else "folder")},
+                "/api/pick": lambda: {"paths": pick(body.get("kind") if body.get("kind") in ("files", "env") else "folder",
+                                                    str(body.get("start") or ""))},
                 "/api/preview": lambda: app.preview(body),
                 "/api/cancel": app.cancel,
                 "/api/program": lambda: app.set_program(body),
                 "/api/program/install": lambda: app.install_network(body),
+                "/api/program/search": lambda: app.search_envs(body),
+                "/api/experiment/find": lambda: finder.existing(body.get("paths") or []) if body.get("paths")
+                else finder.find(body.get("files") or [], body.get("hints") or [], home()),
                 "/api/update/check": lambda: app.check_updates(),
                 "/api/update/choice": lambda: app.update_choice(body),
                 "/api/update/start": lambda: app.start_update(),

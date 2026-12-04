@@ -77,7 +77,7 @@ class SegmentationSettings:
                      "not installed are grayed out (install it on the Settings page).", catalog=True,
                      when={"method": ["cellpose", "instanseg", "stardist"]})
     diameter: float = opt(0.0, "Expected diameter", "The typical diameter of the nuclei or cells. Empty (auto): Cellpose "
-                          "estimates it; StarDist is given the image at 0.25 µm per pixel and, when the nuclei then "
+                          "estimates it (shown under This image; Cellpose 4 shows the median diameter it found); StarDist is given the image at 0.25 µm per pixel and, when the nuclei then "
                           "come out smaller than 16 or larger than 120 pixels, at the scale where they are closest "
                           "to 40 pixels. Set it when the automatic choice is off.",
                           advanced=True, min=0, unit="µm", when={"method": ["cellpose", "instanseg", "stardist"]}, zero="auto")

@@ -293,20 +293,31 @@ STARDIST_SIZE = 40.0  # px: the nucleus diameter StarDist is given when it has t
 STARDIST_RANGE = (16, 120)  # px: nuclei in this range are left at their scale (76 px tested fine, 180 px not)
 
 
-def _scaled(net: str, method: str, img: np.ndarray, second, params: dict, f: float) -> np.ndarray:
-    """Labels of the network for the image scaled by `f` (below 1: smaller), back at the size of `img`."""
+def _scaled(net: str, method: str, img: np.ndarray, second, params: dict, f: float,
+            found: dict | None = None) -> np.ndarray:
+    """Labels of the network for the image scaled by `f` (below 1: smaller), back at the size of `img`.
+    found: gets "diameter", the diameter (px of `img`) the network estimated itself, when it did."""
+    def note(meta):
+        if found is not None and meta.get("diameter"):
+            found["diameter"] = float(meta["diameter"]) / (1.0 if abs(f - 1) < 0.05 else f)
     if abs(f - 1) < 0.05:
-        out, _ = worker(net).call(method, {"img": np.ascontiguousarray(img), "second": second}, params)
+        out, meta = worker(net).call(method, {"img": np.ascontiguousarray(img), "second": second}, params)
+        note(meta)
         return out["labels"]
     zoom = (1, f, f)
     small = ndi.zoom(img.astype(np.float32), zoom, order=1)
     small2 = ndi.zoom(second.astype(np.float32), zoom, order=1) if second is not None else None
     p = {**params, "diameter": params["diameter"] * f, "anisotropy": params["anisotropy"] * f,
          "pixel_size": params["pixel_size"] / f if params.get("pixel_size") else None}
-    out, _ = worker(net).call(method, {"img": small, "second": small2}, p)
+    out, meta = worker(net).call(method, {"img": small, "second": small2}, p)
+    note(meta)
     lab = out["labels"]
     back = [np.minimum((np.arange(n) * f).astype(np.int64), lab.shape[i + 1] - 1) for i, n in enumerate(img.shape[1:])]
     return lab[:, back[0][:, None], back[1][None, :]]
+
+
+def _um(px: float, cal) -> str:
+    return f"{px * cal.pixel_size:.1f} {cal.unit}" if cal.unit else f"{px:.1f} px"
 
 
 def typical_diameter(labels: np.ndarray) -> float:
@@ -319,7 +330,7 @@ def typical_diameter(labels: np.ndarray) -> float:
     return float(2 * np.sqrt(np.median(area) / np.pi))
 
 
-def segment(img: np.ndarray, second: np.ndarray | None, cal, seg) -> np.ndarray:
+def segment(img: np.ndarray, second: np.ndarray | None, cal, seg, notes: list[str] | None = None) -> np.ndarray:
     """Labels (Z, Y, X) of `img` from the chosen network; `second` is the nuclei channel next to a cell channel.
 
     Images sampled finer than NETWORK_PIXEL are made smaller for the network. StarDist is moreover rescaled
@@ -335,7 +346,15 @@ def segment(img: np.ndarray, second: np.ndarray | None, cal, seg) -> np.ndarray:
     f = f if f < 0.8 else 1.0  # only finer images are made smaller
     net = network_of(seg.method, seg.model)
     if seg.method != "stardist":
-        return _scaled(net, seg.method, img, second, params, f)
+        found: dict = {}
+        lab = _scaled(net, seg.method, img, second, params, f, found)
+        if notes is not None and seg.method == "cellpose" and d == 0:  # Expected diameter: auto
+            if found.get("diameter"):
+                notes.append(f"diameter estimated by Cellpose: {_um(found['diameter'], cal)} (Expected diameter: auto)")
+            elif lab.max():
+                notes.append(f"median diameter found by Cellpose: {_um(typical_diameter(lab), cal)} (this Cellpose "
+                             "does not estimate the diameter first)")
+        return lab
     params["diameter"] = 0  # StarDist is rescaled here, not in the model process
     limit = 8000 / max(img.shape[1:])  # never larger than 8000 px
     if d > 0:

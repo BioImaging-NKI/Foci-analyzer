@@ -182,6 +182,16 @@ def test_viewer_gets_the_deconvolved_image():
     assert 0 <= lo < hi
     img = server.App._overlay_labels(r, "deconvolved", {"ch": "2"})
     assert img.dtype == np.uint16 and img.shape == (1, *data.shape[-2:])
+    # found in a projection: a slice shows that slice of the deconvolved stack, the projection the projection
+    ch = r.channels[0]
+    assert ch.deconvolved.shape[0] == 1 and ch.deconvolved_stack.shape == data.shape[1:]
+    f = ch.deconvolved_display()[1]
+    for z in (0, data.shape[1] // 2):
+        one = server.App._overlay_labels(r, "deconvolved", {"ch": "2"}, z)
+        assert np.array_equal(one[0], np.clip(np.rint(ch.deconvolved_stack[z] * f), 0, 65535).astype(np.uint16))
+    mip = server.App._overlay_labels(r, "deconvolved", {"ch": "2"}, None)
+    assert np.array_equal(mip, img)
+    assert not server.App._flat(r, "deconvolved", {"ch": "2"}) and server.App._flat(r, "filtered", {"ch": "2"})
     plain = settings()
     r0 = pipeline.analyze_frame(StageCache(), "k", data, info, plain)
     assert r0.channels[0].summary()["deconvolved"] is None
