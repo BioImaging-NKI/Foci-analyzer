@@ -11,6 +11,11 @@ export function el(tag, props = {}, ...kids) {
   for (const kid of kids.flat()) if (kid != null) e.append(kid);
   return e;
 }
+// a color per condition, the same everywhere: the condition cards, the image lists, the Results graphs
+export const COND_COLORS = ["#2f7fd0", "#e08a1e", "#1f9d6b", "#c0569a", "#7a63d0", "#c9503a", "#3aa3b8", "#8b8f2a"];
+export const condColor = (i) => COND_COLORS[Math.max(0, i) % COND_COLORS.length];
+// a small dot in the color of condition i, before its name
+export const condDot = (i) => el("span", { class: "cond-dot", style: `--g: ${condColor(i)}` });
 export const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 export async function api(path, body) {

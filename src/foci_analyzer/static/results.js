@@ -1,9 +1,8 @@
 // The Results page: graphs of the tables of the last analysis, tests between conditions, a list per image
 // and the cells to check. A click on a point or a row opens that cell or image in the viewer.
 
-import { $, el, api, status, fmt, pvalue, helpIcon, isDark, store } from "./util.js";
+import { $, el, api, status, fmt, pvalue, helpIcon, isDark, store, condColor, condDot } from "./util.js";
 
-const PALETTE = ["#3b82c4", "#e07b39", "#3a9d6e", "#b3589a", "#8a8f2a", "#5c6bc0", "#c0504d", "#2a9aa8"];
 const SKIP = new Set(["cell", "frame", "focus", "channel", "x", "y", "z", "track", "parent", "voxels"]);
 const HELP = {
   table: "Per cell: one value per nucleus or cell (for example the number of foci). Per focus: one value per focus (for example its size).",
@@ -85,7 +84,7 @@ function render() {
     el("h2", { textContent: "Conditions", style: "margin-top:12px" }),
     el("div", { class: "cond-list" }, conditions().map((c, i) => el("label", {},
       el("input", { type: "checkbox", checked: !C.off.includes(c), onchange: (e) => { C.off = e.target.checked ? C.off.filter((x) => x !== c) : [...C.off, c]; changed(); } }),
-      el("span", { style: `color:${PALETTE[i % PALETTE.length]}`, textContent: " ● " }), c))),
+      " ", condDot(i), c))),
     el("div", { class: "row", style: "margin-top:12px" },
       el("button", { textContent: "Save graph data", title: "The values in this graph as a table (tab-separated, .tsv) in the results folder, one row per cell or focus", onclick: saveGraphData }),
       el("button", { textContent: "Open results folder", title: R.meta.folder || "", onclick: async () => { try { await api("/api/results/open", {}); } catch (e) { status(e.message, true); } } }),
@@ -131,7 +130,7 @@ function drawColoc(t, idx, conds, color, ink, grid, layout) {
 // ---- the graph
 function draw() {
   const t = table(), idx = rows(t), conds = conditions().filter((c) => !C.off.includes(c)), all = conditions();
-  const color = (c) => PALETTE[all.indexOf(c) % PALETTE.length], y = t[C.measure];
+  const color = (c) => condColor(all.indexOf(c)), y = t[C.measure];
   const dark = isDark(), ink = dark ? "#e6e8ee" : "#1d2330", grid = dark ? "#2c323d" : "#e3e6ec";
   const by = new Map(conds.map((c) => [c, []]));
   for (const i of idx) if (typeof y[i] === "number" && by.has(t.condition[i])) by.get(t.condition[i]).push(i);
@@ -235,7 +234,7 @@ async function drawStats() {
     const what = { cell: C.table === "foci" ? "foci" : "cells", image: "images", folder: "folders" }[C.unit];
     put(card, el("h2", {}, `${nice(C.measure)} per condition `, helpIcon(HELP.unit)),
       el("table", {}, el("thead", {}, el("tr", {}, ["Condition", `n (${what})`, "Mean", "SD", "Median"].map((h, j) => el("th", { class: j ? "num" : "", textContent: h })))),
-        el("tbody", {}, s.summary.map((r) => el("tr", {}, el("td", { textContent: r.condition }), [r.n, r.mean, r.sd, r.median].map((v) => el("td", { class: "num", textContent: fmt(v) })))))),
+        el("tbody", {}, s.summary.map((r) => el("tr", {}, el("td", {}, condDot(conditions().indexOf(r.condition)), r.condition), [r.n, r.mean, r.sd, r.median].map((v) => el("td", { class: "num", textContent: fmt(v) })))))),
       s.pairs.length ? el("table", { style: "margin-top:12px" },
         el("thead", {}, el("tr", {}, [`${s.test}`, "p", "p (Holm)"].map((h, j) => el("th", { class: j ? "num" : "", textContent: h })))),
         el("tbody", {}, s.pairs.map((p) => el("tr", {}, el("td", { textContent: `${p.a}  vs  ${p.b}` }), el("td", { class: "num", textContent: pvalue(p.p) }),
@@ -255,7 +254,7 @@ function drawImages() {
   $("images-card").replaceChildren(el("h2", {}, "Images ", helpIcon("One row per image: the number of cells and the mean number of foci per cell, and remarks on the whole image (for example many saturated foci, or tracking). Click a row to open the image in the viewer.")),
     el("table", {}, el("thead", {}, el("tr", {}, ["Condition", "Image", "Cells", ...counts.map((k) => `${nice(k)} per cell`), ...(any ? ["Remarks"] : [])].map((h, j) => el("th", { class: j > 1 && h !== "Remarks" ? "num" : "", textContent: h })))),
       el("tbody", {}, [...per.entries()].map(([path, m]) => el("tr", { class: "click", onclick: () => hooks.openCell(path) },
-        el("td", { textContent: c.condition[m.i] }), el("td", { textContent: c.image[m.i] }), el("td", { class: "num", textContent: m.n }),
+        el("td", {}, condDot(conditions().indexOf(c.condition[m.i])), c.condition[m.i]), el("td", { textContent: c.image[m.i] }), el("td", { class: "num", textContent: m.n }),
         m.sum.map((s) => el("td", { class: "num", textContent: fmt(s / m.n) })), any ? el("td", { class: "small", textContent: remark(path) }) : null)))));
 }
 function drawCheck() {

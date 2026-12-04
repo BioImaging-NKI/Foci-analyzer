@@ -84,15 +84,17 @@ image in the viewer, as a starting point. It needs the cells, so press **Segment
   hardly changes (a *plateau*, as in the TrueSpot method). If there is such a plateau, the threshold is taken
   where it is flattest. If not, *Otsu's method* splits the peak heights (on a log scale) into a low group, the
   noise, and a high group, the foci, and takes the threshold between them.
-- **Size**: measured on the foci above that threshold: the width at half height in eight directions around
-  each focus, the median over the foci, corrected for the slight smoothing used. With more than 500 foci, 500
+- **Size**: measured on the clear foci, those at least 1.5 times above that threshold: the width at half
+  height in eight directions around each focus, the median over the foci, corrected for the slight smoothing
+  used. Half height is taken above the background just around the focus (on a ring at 1.5 times the size), so
+  that the haze of a nucleus in a widefield image does not make the foci look wider. With more than 500 foci, 500
   are chosen at random, at most 10 from one cell (more when there are few cells), so that a few bright cells
   or clusters do not decide the size. Foci that cannot be measured cleanly are left out: merged with a
   brighter neighbor, with a saturated top, or much wider one way than another.
 
 Size and threshold depend on each other, so the two steps are repeated: it starts at a small size (0.4 µm, at
 least 3 pixels), at which foci of every size stand out, and filters again at the measured size until the size
-no longer changes. This works for an image with ten foci as well as for a tiled image with thousands.
+no longer changes. The size does not go below 2.5 pixels: smaller cannot be told apart from the pixels. This works for an image with ten foci as well as for a tiled image with thousands.
 
 The status bar says which threshold method was used, about how many foci it gives, and on how many the size
 was measured. With *Noise from* `fixed value`, the estimate fills in the *Fixed threshold* instead. Check the
@@ -221,7 +223,7 @@ when they are nearer to them.
 
 ## Deconvolution
 
-**Deconvolve** (section Foci, off by default) deconvolves the foci channels of a stack before the foci are
+**Deconvolve** (section Foci, under Advanced, subheading Deconvolution; off by default) deconvolves the foci channels of a stack before the foci are
 detected. Deconvolution puts out-of-focus light back where it came from. In a widefield image the foci then
 stand out more against the haze of the nucleus, and a projection of the stack becomes sharper.
 
@@ -241,7 +243,8 @@ Foci Analyzer chooses everything else:
   wavelength from the channel color), and the remarks of the image name every estimate. When even the kind
   of microscope is unknown (plain TIFF), choose it under **Microscope**. The advanced settings
   *Numerical aperture*, *Immersion* and, per foci channel, *Emission wavelength* overrule the file.
-- **The number of iterations**: widefield 40 for a projection and 20 for 3D, confocal 5. More iterations make
+- **The number of iterations**: widefield 40 for a projection and 20 for 3D (40 with pixels of 0.11 µm or less, a stack sampled finely enough
+  to hold more detail), confocal 5. More iterations make
   the image sharper, but also turn noise and the texture of the nucleus into small spikes that pass the
   threshold. *Iterations* (Advanced) overrules it.
 - **Detection image** says which image the foci are found in:

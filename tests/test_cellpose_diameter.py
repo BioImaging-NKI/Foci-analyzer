@@ -53,3 +53,25 @@ def test_cellpose_without_its_own_estimate(monkeypatch):
     assert len(notes) == 1 and notes[0].startswith("median diameter found by Cellpose: ")
     d = float(notes[0].split(": ")[1].split()[0])
     assert abs(d - 20 * 0.5) < 1.0
+
+
+def test_labels_enlarged_smoothly():
+    """Labels found in an image made smaller come back without the steps of the small grid."""
+    import numpy as np
+
+    from foci_analyzer.models import enlarge_labels
+    f = 0.25
+    Y, X = np.mgrid[:400, :400]
+    small = np.zeros((1, 100, 100), np.int32)
+    yy, xx = np.mgrid[:100, :100]
+    small[0][(yy - 50) ** 2 + (xx - 35) ** 2 < 25 ** 2] = 1
+    small[0][((yy - 50) ** 2 + (xx - 70) ** 2 < 15 ** 2) & (small[0] == 0)] = 2
+    big = enlarge_labels(small, (400, 400), f)
+    assert set(np.unique(big)) == {0, 1, 2}
+    r = np.hypot(Y - 201.5, X - 141.5)  # the disk of 1 at full size (pixel centers)
+    area = (big[0] == 1).sum()
+    assert abs(area - np.pi * 100 ** 2) / (np.pi * 100 ** 2) < 0.02
+    edge = (big[0] == 1) & ~np.pad((big[0] == 1)[1:-1, 1:-1] & (big[0] == 1)[:-2, 1:-1] & (big[0] == 1)[2:, 1:-1]
+                                   & (big[0] == 1)[1:-1, :-2] & (big[0] == 1)[1:-1, 2:], 1)
+    left = edge & (X < 120)  # away from where it touches 2
+    assert np.abs(r[left] - 100).max() < 3  # pixel by pixel: steps of 4 pixels

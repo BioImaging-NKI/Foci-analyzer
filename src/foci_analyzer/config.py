@@ -113,17 +113,17 @@ class FociGeneralSettings:
                            "(Richardson-Lucy, with the PSF computed from the optics in the file). It puts the "
                            "out-of-focus light back where it came from: foci stand out more against the haze of a "
                            "widefield image, and a projection of the stack is sharper. Only for stacks. Foci "
-                           "Analyzer chooses the rest: widefield 40 iterations for a projection and 20 for 3D, "
+                           "Analyzer chooses the rest: widefield 40 iterations for a projection and 20 for 3D (40 with pixels of 0.11 µm or less), "
                            "confocal 5. 'Detection image' chooses whether the foci are found in the "
                            "deconvolved or the raw image. The intensities are always measured in the raw image. "
                            "Runs on the graphics "
                            "card when the neural networks are installed, else on the processor (about a minute "
                            "per channel). Off by default: it helps most for widefield stacks with a projection, "
-                           "much less for confocal images.")
+                           "much less for confocal images.", advanced=True, group="Deconvolution")
     microscope: str = opt("from file", "Microscope", "The kind of microscope, for the PSF. 'from file': as the "
                           "file says (CZI, LIF and OME-TIFF files do; plain TIFF files do not). A spinning disk "
                           "counts as confocal.", choices=["from file", "widefield", "confocal"],
-                          when={"deconvolve": [True]})
+                          advanced=True, when={"deconvolve": [True]}, group="Deconvolution")
     detect_on: str = opt("deconvolved", "Detection image", "Which image the foci are found in when the foci "
                          "channels are deconvolved. deconvolved: the positions, heights (the threshold) and extents "
                          "come from the filtered deconvolved image. deconvolved, raw heights: the positions from the "
@@ -131,9 +131,10 @@ class FociGeneralSettings:
                          "into small spikes, which then do not pass the threshold (on test stacks in 3D this kept "
                          "the counts close to the raw ones). raw: as without deconvolution; the deconvolved image "
                          "is only there to look at. The intensities are always measured in the raw image.",
-                         choices=["deconvolved", "deconvolved, raw heights", "raw"], when={"deconvolve": [True]})
+                         choices=["deconvolved", "deconvolved, raw heights", "raw"], advanced=True,
+                         when={"deconvolve": [True]}, group="Deconvolution")
     iterations: int = opt(0, "Iterations", "Richardson-Lucy iterations. Empty (auto): widefield 40 for a "
-                          "projection and 20 for 3D, confocal 5. More iterations make the image sharper but "
+                          "projection and 20 for 3D (40 with pixels of 0.11 µm or less), confocal 5. More iterations make the image sharper but "
                           "also turn noise and texture into small spikes; the automatic numbers were the best "
                           "on test images.", advanced=True, min=0, max=200, when={"deconvolve": [True]},
                           zero="auto", group="Deconvolution")

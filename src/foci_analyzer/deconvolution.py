@@ -8,8 +8,9 @@ models environment when there is one, else on the processor.
 The choices below come from the benchmark in tools/decon_benchmark (simulated nuclei with texture, and real
 widefield and confocal stacks):
 - widefield, foci in a projection: 40 iterations, the height of a focus from the deconvolved image
-- widefield, foci in 3D: 20 iterations, the position from the deconvolved image but the height from the raw
-  image (the deconvolved stack has many small spikes that would pass the threshold)
+- widefield, foci in 3D: 20 iterations (40 with pixels of 0.11 µm or less), the position from the deconvolved
+  image but the height from the raw image (the deconvolved stack has many small spikes that would pass the
+  threshold)
 - confocal: 5 iterations (more give ringing); heights as for widefield
 - single 2D images: no deconvolution (it cannot remove light from out of focus, and adds grain)
 """
@@ -46,11 +47,19 @@ class Optics:
         return s + (f", pinhole {self.pinhole:.2f} AU" if self.modality == "confocal" else "")
 
 
-def iterations_for(modality: str, dimension: str, setting: int = 0) -> int:
-    """The number of iterations: the setting, or 0 for the automatic choice."""
+FINE_PIXEL = 0.11  # µm: widefield stacks sampled this finely (about Nyquist at NA 1.4) get 40 iterations in 3D too
+
+
+def iterations_for(modality: str, dimension: str, setting: int = 0, pixel_size: float | None = None) -> int:
+    """The number of iterations: the setting, or 0 for the automatic choice. A widefield stack with pixels of
+    0.11 µm or less holds finer detail, which 20 iterations leave blurred (on a 63×/1.40 stack with 0.10 µm
+    pixels, 40 iterations came close to Huygens, 20 stayed soft): 40 in 3D as well."""
     if setting > 0:
         return int(setting)
-    return ITERATIONS[(modality, "3D" if dimension == "3D" else "projection")]
+    key = (modality, "3D" if dimension == "3D" else "projection")
+    if key == ("widefield", "3D") and pixel_size is not None and 0 < pixel_size <= FINE_PIXEL:
+        return ITERATIONS[("widefield", "projection")]
+    return ITERATIONS[key]
 
 
 # ---------------------------------------------------------------- the optics of a channel

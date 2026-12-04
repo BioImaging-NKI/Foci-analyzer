@@ -73,6 +73,7 @@ kbd { font: 11px/1 ui-monospace, Consolas, monospace; color: var(--muted); borde
   background: color-mix(in srgb, var(--g) 7%, transparent); }
 .condition.drop { outline: 2px dashed var(--g); outline-offset: -4px; background: color-mix(in srgb, var(--g) 16%, transparent); }
 .condition .drop-hint { font-size: 12px; }
+#image-select.cond-tint { border-left: 4px solid var(--g); background-color: color-mix(in srgb, var(--g) 10%, var(--panel)); }
 .cond-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--g); margin-right: 6px; vertical-align: 0; }
 .condition .row { margin-bottom: 6px; }
 .condition input.name { width: 200px; font-weight: 600; }

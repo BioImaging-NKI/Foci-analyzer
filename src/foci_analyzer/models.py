@@ -312,8 +312,51 @@ def _scaled(net: str, method: str, img: np.ndarray, second, params: dict, f: flo
     out, meta = worker(net).call(method, {"img": small, "second": small2}, p)
     note(meta)
     lab = out["labels"]
+    if f < 1:
+        return enlarge_labels(lab, img.shape[1:], f)
     back = [np.minimum((np.arange(n) * f).astype(np.int64), lab.shape[i + 1] - 1) for i, n in enumerate(img.shape[1:])]
     return lab[:, back[0][:, None], back[1][None, :]]
+
+
+def enlarge_labels(lab: np.ndarray, shape: tuple, f: float, sigma: float = 1.0) -> np.ndarray:
+    """Labels (Z, y, x) found in an image made smaller by `f` (below 1), back at the full size `shape` (Y, X).
+
+    Every object is enlarged on its own: its mask is interpolated linearly and cut at half, and where two
+    objects meet the pixel goes to the one with the higher value. Enlarging the labels pixel by pixel instead
+    would leave steps of 1/f pixels in every outline (4 pixels at 0.065 µm per pixel), so that outlines and
+    areas follow those steps instead of the nucleus."""
+    out = np.zeros((lab.shape[0], *shape), lab.dtype)
+    best = np.zeros((lab.shape[0], *shape), np.float32)
+    ny, nx = lab.shape[1:]
+
+    def span(lo, hi, n_full):
+        # the full-size pixels whose center lies within small pixels lo .. hi - 1 (centers at (i + 0.5) f - 0.5)
+        a = max(0, int(np.ceil((lo + 0.5) / f - 0.5)))
+        b = min(n_full, int(np.floor((hi - 1 + 0.5) / f - 0.5)) + 1)
+        return a, b, (np.arange(a, b) + 0.5) * f - 0.5 - lo
+
+    for i, sl in enumerate(ndi.find_objects(lab), start=1):
+        if sl is None:
+            continue
+        y0, y1 = max(sl[1].start - 3, 0), min(sl[1].stop + 3, ny)
+        x0, x1 = max(sl[2].start - 3, 0), min(sl[2].stop + 3, nx)
+        Y0, Y1, cy = span(y0, y1, shape[0])
+        X0, X1, cx = span(x0, x1, shape[1])
+        if Y1 <= Y0 or X1 <= X0:
+            continue
+        gy, gx = np.meshgrid(cy, cx, indexing="ij")
+        for z in range(sl[0].start, sl[0].stop):
+            m = (lab[z, y0:y1, x0:x1] == i).astype(np.float32)
+            if not m.any():
+                continue
+            if sigma:
+                m = ndi.gaussian_filter(m, sigma, mode="constant")
+            v = ndi.map_coordinates(m, [gy, gx], order=1, mode="nearest")
+            b = best[z, Y0:Y1, X0:X1]
+            take = (v > 0.5) & (v > b)
+            b[take] = v[take]
+            out[z, Y0:Y1, X0:X1][take] = i
+    return out
 
 
 def _um(px: float, cal) -> str:

@@ -668,15 +668,21 @@ def chance_colocalization(xyz_a: np.ndarray, radius: np.ndarray, n_b: int, cell_
 _DIRECTIONS = ((0, 1), (0, -1), (1, 0), (-1, 0), (1, 1), (-1, -1), (1, -1), (-1, 1))
 
 
-def measure_size(img2d: np.ndarray, ys: np.ndarray, xs: np.ndarray, pixel_size: float) -> tuple[float, int]:
+def measure_size(img2d: np.ndarray, ys: np.ndarray, xs: np.ndarray, pixel_size: float,
+                 size: float | None = None) -> tuple[float, int]:
     """The typical diameter (FWHM, µm) of the foci at (ys, xs) and how many were measured: per focus the median
     width at half height above the local background in 8 directions, the median over the foci, corrected for
     the light smoothing used. Left out: foci near the edge, with a flat saturated top, with a brighter neighbor
     before half height (merged foci), with fewer than 6 directions that reach half height within 2 µm, or more
-    than 2.5 times wider one way than another."""
+    than 2.5 times wider one way than another.
+
+    The local background is the lowest value within 1.5 × `size` (the expected FWHM; at least 3 pixels) of the
+    focus: just outside the focus. Taken further away (2 µm), it fell below the haze around foci in a nucleus
+    (a widefield image), so that half height lay too low and the foci came out up to 1.5 times too wide."""
     R = int(np.clip(round(2.0 / pixel_size), 8, 40))
     sm = ndi.gaussian_filter(img2d.astype(np.float32), 1.0)
-    bg = ndi.minimum_filter(sm, 2 * R + 1)
+    rb = R if size is None else int(np.clip(round(1.5 * size / pixel_size), 3, R))
+    bg = ndi.minimum_filter(sm, 2 * rb + 1) if size is None else None
     ys, xs = np.asarray(ys, int), np.asarray(xs, int)
     H, W = sm.shape
     ok = (ys >= R) & (xs >= R) & (ys < H - R) & (xs < W - R)
@@ -685,7 +691,14 @@ def measure_size(img2d: np.ndarray, ys: np.ndarray, xs: np.ndarray, pixel_size: 
     ys, xs = ys[ok], xs[ok]
     if len(ys) == 0:
         return float("nan"), 0
-    peak, base = sm[ys, xs], bg[ys, xs]
+    peak = sm[ys, xs]
+    if bg is None:  # the median of a ring of 16 points at 1.5 × the size: the haze just around the focus
+        a = np.linspace(0, 2 * np.pi, 16, endpoint=False)
+        ry = np.clip(np.rint(ys[:, None] + rb * np.sin(a)).astype(int), 0, H - 1)
+        rx = np.clip(np.rint(xs[:, None] + rb * np.cos(a)).astype(int), 0, W - 1)
+        base = np.minimum(np.median(sm[ry, rx], 1), peak)
+    else:
+        base = bg[ys, xs]
     half = base + (peak - base) / 2
     k = np.arange(R)
     reach = np.full((len(ys), len(_DIRECTIONS)), np.nan)
@@ -792,9 +805,10 @@ def estimate_foci(stack: np.ndarray, labels: np.ndarray, cal: Calibration, gener
 
 def estimate_watershed(raw: np.ndarray, cellmap: np.ndarray, cal: Calibration, general, fc, passes: int = 4) -> dict:
     """Size and threshold for the watershed method, found together: the image is filtered at a size, the
-    threshold estimated from the peak heights, and the size measured on the foci above that threshold (at most
-    500, spread over the cells); then again at the measured size, until the size stays the same. It starts at a
-    small size (0.4 µm, at least 3 pixels), at which foci of every size give a peak. A plateau that leaves too
+    threshold estimated from the peak heights, and the size measured on the clear foci, 1.5 times above that
+    threshold (at most 500, spread over the cells); then again at the measured size, until the size stays the same. It starts at a
+    small size (0.4 µm, at least 3 pixels), at which foci of every size give a peak, and does not go below 2.5
+    pixels. A plateau that leaves too
     few foci to measure (a few very bright outliers) gives way to Otsu's method."""
     img2d = raw.max(0)
     scope = "per image" if fc.threshold_scope == "fixed value" else fc.threshold_scope
@@ -809,15 +823,20 @@ def estimate_watershed(raw: np.ndarray, cellmap: np.ndarray, cal: Calibration, g
             if not np.isfinite(t):
                 raise ValueError("too few peaks to estimate a threshold")
             foci = np.flatnonzero(h >= t)
-            pick = foci[spread_sample(cells[foci])]
-            measured, used = measure_size(img2d, pos[pick, 1], pos[pick, 2], cal.pixel_size)
+            # the size from the clear foci (1.5 × the threshold): at a small filter size many peaks of the noise
+            # just pass the threshold, and their width (that of the noise) pulled the size down pass after pass
+            clear = np.flatnonzero(h >= 1.5 * t)
+            measure = clear if len(clear) >= 20 else foci
+            pick = measure[spread_sample(cells[measure])]
+            measured, used = measure_size(img2d, pos[pick, 1], pos[pick, 2], cal.pixel_size, size)
             if (used >= 8 and np.isfinite(measured)) or how != "plateau":
                 break
         if i == passes - 1:
             break
         if used < 8 or not np.isfinite(measured):
             raise ValueError("too few clear foci to measure the size of")
-        measured = max(0.05, round(measured / 0.05) * 0.05)
+        # not below 2.5 pixels (as the multi-scale estimate): smaller cannot be told apart from the pixels
+        measured = max(0.05, round(max(measured, 2.5 * cal.pixel_size) / 0.05) * 0.05)
         if abs(measured - size) < 0.025:
             break
         size = measured

@@ -56,9 +56,11 @@ foci channel works on these cells too, and **Analyze this image** afterwards doe
 **Live**: after the first analysis of an image, every change of a setting analyzes it again (segments it
 again, when it was segmented only).
 
-**Visible part only** appears for large images (from 6 megapixels), right of **Analyze this image**: the
-preview then segments or analyzes only the part that is visible in the viewer (a dashed frame), which is much
-faster. The nuclei or cells found are kept: as long as the segmentation settings stay the same, a part that
+**Visible part only** appears for images larger than 1024 × 1024 pixels, right of **Analyze this image**: the
+preview then segments, deconvolves and analyzes only the part that is visible in the viewer (a dashed frame;
+at least 1024 × 1024 pixels), which is much faster. It is on by default for images of 6 megapixels or more
+(pixels × slices, so also for a 2048 × 2048 stack); once you switch it on or off, that choice is kept for the
+next images. The nuclei or cells found are kept: as long as the segmentation settings stay the same, a part that
 lies inside a part segmented before takes its cells from there instead of segmenting again (cells cut by the
 edge of the new part are left out, as with *Remove objects on the image edge*). The numbers can differ a little from
 those of the whole image, because the noise is estimated in that part only. **Analyze all images** always

@@ -211,7 +211,7 @@ def analyze_frame(cache: StageCache, image_key: str, data: np.ndarray, info: Ima
             if optics is None:
                 remarks.append(f"channel {fc.channel}: " + "; ".join(notes))
             else:
-                its = deconvolution.iterations_for(optics.modality, general.dimension, general.iterations)
+                its = deconvolution.iterations_for(optics.modality, general.dimension, general.iterations, cal.pixel_size)
 
                 def run_decon(ch=fc.channel, optics=optics, its=its):
                     k = deconvolution.psf(optics, cal.pixel_size, cal.z_spacing, data.shape[1])

@@ -1,7 +1,7 @@
 // Foci Analyzer window: pages, the experiment, the settings form (drawn from the schema), the viewer with
 // the live preview, and the batch run. The Results page is in results.js, the viewer in viewer.js.
 
-import { $, el, api, status, fmt, helpIcon, store, reloadOnce } from "./util.js";
+import { $, el, api, status, fmt, helpIcon, store, reloadOnce, condColor, condDot } from "./util.js";
 import { Viewer, parsePolys, inside } from "./viewer.js";
 import { initResults, loadResults } from "./results.js";
 
@@ -19,9 +19,6 @@ function showPage(name) {
 $("tabs").addEventListener("click", (e) => { if (e.target.dataset.page) showPage(e.target.dataset.page); });
 
 // ---------------------------------------------------------------- experiment
-// a light color per condition (the card, and its images in the list)
-const COND_COLORS = ["#2f7fd0", "#e08a1e", "#1f9d6b", "#c0569a", "#7a63d0", "#c9503a", "#3aa3b8", "#8b8f2a"];
-const condColor = (i) => COND_COLORS[i % COND_COLORS.length];
 let lastCond = 0;  // the condition clicked last: where pasted paths go
 function renderConditions() {
   const box = $("conditions"); box.replaceChildren();
@@ -119,7 +116,7 @@ async function addPaths(c, kind) {
 function renderImages() {
   const body = $("images").tBodies[0]; body.replaceChildren();
   for (const im of S.images) body.append(el("tr", { class: "click", onclick: () => { showPage("analyze"); openImage(im.id); } },
-    el("td", { class: analyzedMark(im.id), textContent: analyzedMark(im.id) ? "✓" : "", title: analyzedTitle(im.id) }), el("td", { textContent: im.name }), el("td", {}, el("span", { class: "cond-dot", style: `--g: ${condColor(Math.max(0, S.conditions.findIndex((c) => c.name === im.condition)))}` }), im.condition), el("td", { class: "path", textContent: im.folder, title: im.folder })));
+    el("td", { class: analyzedMark(im.id), textContent: analyzedMark(im.id) ? "✓" : "", title: analyzedTitle(im.id) }), el("td", { textContent: im.name }), el("td", {}, condDot(condIndex(im.condition)), im.condition), el("td", { class: "path", textContent: im.folder, title: im.folder })));
   $("image-count").textContent = S.images.length ? `(${S.images.length})` : "";
   $("remarks").replaceChildren(...S.remarks.map((r) => el("li", { textContent: r })));
   if (S.remarks.some((r) => r.includes("Bio-Formats, which is not installed")))
@@ -128,12 +125,21 @@ function renderImages() {
   const sel = $("image-select"); sel.replaceChildren(el("option", { value: "", textContent: "Choose an image…" }));
   for (const im of S.images) {
     const m = analyzedMark(im.id);
+    // the light color of its condition behind every image, as on the condition cards
     sel.append(el("option", { value: im.id, textContent: `${m ? "✓ " : ""}${im.condition} · ${im.name}`, title: analyzedTitle(im.id),
-      style: { done: "color:#2e9e5b", viewed: "color:#2f7fc8", old: "color:#888", "": "" }[m] }));
+      style: `background-color: ${condColor(condIndex(im.condition))}26; ${{ done: "color:#2e9e5b", viewed: "color:#2f7fc8", old: "color:#888", "": "" }[m]}` }));
   }
   if (V.id && !S.images.some((im) => im.id === V.id)) closeImage();  // it was removed from the experiment
   sel.value = V.id;
+  tintSelect();
   $("output").value = S.output || "";
+}
+function condIndex(name) { return S.conditions.findIndex((c) => c.name === name); }
+// the image box takes the color of the condition of the chosen image
+function tintSelect() {
+  const sel = $("image-select"), im = S.images.find((x) => x.id === sel.value);
+  sel.style.setProperty("--g", im ? condColor(condIndex(im.condition)) : "transparent");
+  sel.classList.toggle("cond-tint", !!im);
 }
 // green: in the results folder with the current settings (Analyze all images); blue: analyzed in the viewer
 // with the current settings (Analyze this image); gray: analyzed, but with other settings
@@ -306,7 +312,7 @@ function rangeControl(f, g, group) {
 }
 function fieldsOf(section, group, index) {
   const shown = section.fields.filter((f) => (!f.when || Object.entries(f.when).every(([k, values]) => values.includes(group[k])))
-    && (f.group !== "Deconvolution" || S.settings.foci_general?.deconvolve));  // e.g. the emission of a foci channel
+    && (f.group !== "Deconvolution" || f.key === "deconvolve" || S.settings.foci_general?.deconvolve));  // e.g. the emission of a foci channel
   const upper = (f) => shown.find((g) => g.range_of === f.key);  // f is the lower end of a range that is shown
   const one = (f) => (upper(f) ? rangeControl(f, upper(f), group) : control(f, group, section.key, index));
   const basic = shown.filter((f) => !f.advanced && !f.range_of), adv = shown.filter((f) => f.advanced && !f.range_of);
@@ -317,7 +323,9 @@ function fieldsOf(section, group, index) {
     ...adv.filter((f) => (f.group || "") === g).map(one)]);
   return [...basic.map(one),
     adv.length ? el("details", { class: "advanced", open: !!open, ontoggle: (e) => store(`fa.adv.${section.key}`, e.target.open) },
-      el("summary", { textContent: "Advanced" }), advanced) : null];
+      // a closed Advanced still tells that the foci channels are deconvolved
+      el("summary", { textContent: section.key === "foci_general" && group.deconvolve ? "Advanced · deconvolution on" : "Advanced" }),
+      advanced) : null];
 }
 const ESTIMATE_HELP = "Estimate the foci size and threshold of this channel from the shown image (after Analyze this image), "
   + "as a starting point. Threshold: the number "
@@ -424,7 +432,7 @@ function paintFociBars() {  /* the bar of each foci channel in the settings pane
 
 async function openImage(id, analyze = false) {
   const load = ++V.load;
-  $("image-select").value = id;
+  $("image-select").value = id; tintSelect();
   if (!id) { closeImage(); return; }
   try {
     status("Reading the image…", false, -1);
@@ -443,8 +451,11 @@ async function openImage(id, analyze = false) {
     if (info.slices === 1) V.mode = "mip";
     $("z").max = info.slices - 1; $("z").value = V.z; $("t").max = info.frames - 1; $("t").value = 0; sizeThumbs();
     $("viewer-empty").hidden = true; showCell(null);
-    const large = info.width * info.height >= LARGE;
-    $("part-wrap").hidden = !large; $("part").checked = large;
+    // offered when the visible part can be smaller than the image (it is at least 1024 × 1024 pixels); on by
+    // default for a large image or stack, or as chosen last
+    const offered = info.width > PART_MIN || info.height > PART_MIN, chosen = store("fa.part");
+    $("part-wrap").hidden = !offered;
+    $("part").checked = offered && (typeof chosen === "boolean" ? chosen : info.width * info.height * info.slices >= LARGE);
     viewer.setImage(info.width, info.height); viewer.pixelSize = info.pixel_size; viewer.unit = info.unit;
     renderCellColor(); renderColorMode(); renderChannels(); syncMode(); syncLayers(); viewer.fit(); status("");
     previewInfo();
@@ -454,7 +465,7 @@ async function openImage(id, analyze = false) {
 }
 function closeImage() {
   V.load++; Object.assign(V, { id: "", info: null, preview: null, cand: [], ch: [], slots: {}, polys: {}, polysPrev: {}, sel: 0, selPt: null });
-  viewer.setImage(0, 0); $("viewer-empty").hidden = false; $("image-select").value = "";
+  viewer.setImage(0, 0); $("viewer-empty").hidden = false; $("image-select").value = ""; tintSelect();
   renderCellColor(); renderColorMode(); renderChannels(); syncMode(); syncLayers(); previewInfo(); showCell(null);
 }
 // The tiles shown before in this place stay until the new ones are there, so nothing flickers.
@@ -590,12 +601,13 @@ viewer.onview = () => {
 };
 
 // For a large image the preview can be limited to what is visible (the part is fixed when the analysis starts).
-const LARGE = 6e6;  // pixels: from here on the choice "Visible part only" is offered
+const LARGE = 6e6;  // pixels (× slices): from here on "Visible part only" is on by default
+const PART_MIN = 1024;  // pixels: the visible part is made at least this wide and high (enough for the noise)
 function visiblePart() {
   if (!V.info || $("part-wrap").hidden || !$("part").checked) return null;
   const { s, tx, ty } = viewer.view, [w, h] = viewer.size();
   let x0 = -tx / s, y0 = -ty / s, x1 = (w - tx) / s, y1 = (h - ty) / s;
-  const grow = (a, b) => { const d = Math.max(0, 1024 - (b - a)) / 2; return [a - d, b + d]; };  // zoomed in far: still enough image for the noise
+  const grow = (a, b) => { const d = Math.max(0, PART_MIN - (b - a)) / 2; return [a - d, b + d]; };  // zoomed in far: still enough image for the noise
   [x0, x1] = grow(x0, x1); [y0, y1] = grow(y0, y1);
   return [Math.floor(x0), Math.floor(y0), Math.ceil(x1), Math.ceil(y1)];
 }
@@ -882,6 +894,7 @@ $("t-play").onclick = () => play(!playing);
 $("fit").onclick = () => viewer.fit();
 $("zoom100").onclick = () => viewer.zoomTo(1);
 $("image-select").onchange = (e) => openImage(e.target.value);
+$("part").onchange = (e) => store("fa.part", e.target.checked);  // kept for the next images
 $("analyze-now").onclick = () => runPreview();
 $("segment-now").onclick = () => runPreview(true);
 segmentLabel();
@@ -944,7 +957,7 @@ function setFiltered(mode) {
   if (mode && !canShow(mode)) {
     const fs = S.settings.foci || [];
     if (mode === "deconvolved" && !S.settings.foci_general?.deconvolve) {
-      status("No deconvolved image: switch on Deconvolve (Foci)", true);
+      status("No deconvolved image: switch on Deconvolve (Foci, Advanced)", true);
     } else if (mode === "filtered" && fs.length && fs.every((f) => f.method === "spotiflow")) {
       status("No filtered image: Spotiflow finds the foci without the filter", true);
     } else if (V.id && !V.preview?.segment_only) {

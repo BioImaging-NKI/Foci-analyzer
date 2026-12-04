@@ -2,6 +2,34 @@
 
 Every entry says whether results change.
 
+## 2.0.0b10 (2026-12-04)
+
+- Smoother nuclei and cells in images with small pixels (below 0.25 µm). Such images are made smaller for
+  StarDist, Cellpose and InstanSeg, and their labels were then enlarged pixel by pixel, so every outline had steps
+  of several pixels (2.4 at 0.10 µm per pixel, 4 at 0.065 µm). Now every object is enlarged smoothly. **Results
+  change a little** for these images: the areas and intensities of the nuclei or cells, and, for foci at the edge
+  of a nucleus, whether they count for it. Images with larger pixels do not change.
+- All deconvolution settings are under **Advanced** in the Foci section, subheading Deconvolution: *Deconvolve*,
+  *Microscope* and *Detection image* as well. When deconvolution is on, the closed section says "Advanced ·
+  deconvolution on". Results do not change.
+- **Estimate** measures the foci size more accurately on a hazy nucleus (widefield): half height is now taken
+  above the background just around the focus (a ring at 1.5 times the size) instead of the lowest value within
+  2 µm, which lay below the haze and made foci look up to 1.5 times wider (on a 63×/1.40 widefield stack 0.45 µm
+  instead of 0.25 µm; on test images with known sizes now within 0.05 µm). The size is measured on the clear
+  foci (1.5 times above the threshold) and does not go below 2.5 pixels. Results do not change (the estimate
+  only fills in the settings).
+- Deconvolution of widefield stacks with pixels of 0.11 µm or less: 40 iterations also when the foci are
+  detected in 3D (it was 20, which left such finely sampled stacks soft; 40 came close to Huygens on a
+  63×/1.40 stack). **Results change** for those images when deconvolution is on in 3D with automatic
+  iterations.
+- **Visible part only** is offered for every image larger than 1024 × 1024 pixels (it was from 6 megapixels),
+  and is on by default from 6 megapixels × slices, so also for a 2048 × 2048 stack. Your choice is kept for the
+  next images. The deconvolution of the preview then also runs on that part only. Results do not change.
+- The colors of the conditions are used everywhere: the image box of the Analyze page takes the color of the
+  condition of the shown image, and its list shows every image on the light color of its condition; the
+  Results page uses the same colors as the conditions (graphs, condition list, the tables). Results do not
+  change.
+
 ## 2.0.0b9 (2026-12-04)
 
 - The update check works when GitHub's limit for programs (60 questions an hour, shared by everyone on the same

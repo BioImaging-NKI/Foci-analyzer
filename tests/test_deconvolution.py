@@ -40,6 +40,8 @@ def test_psf_widths():
 def test_iterations():
     assert dv.iterations_for("widefield", "max projection") == 40
     assert dv.iterations_for("widefield", "3D") == 20
+    assert dv.iterations_for("widefield", "3D", pixel_size=0.103) == 40  # finely sampled: more detail to recover
+    assert dv.iterations_for("widefield", "3D", pixel_size=0.16) == 20
     assert dv.iterations_for("confocal", "3D") == 5
     assert dv.iterations_for("confocal", "max projection", 12) == 12
 
