@@ -13,7 +13,7 @@ class FakeWorker:
     def __init__(self, diameter):
         self.diameter, self.seen = diameter, []
 
-    def call(self, op, arrays, params):
+    def call(self, op, arrays, params, progress=None):
         img = arrays["img"]
         self.seen.append(img.shape)
         yy, xx = np.indices(img.shape[1:])
@@ -75,3 +75,42 @@ def test_labels_enlarged_smoothly():
                                    & (big[0] == 1)[1:-1, :-2] & (big[0] == 1)[1:-1, 2:], 1)
     left = edge & (X < 120)  # away from where it touches 2
     assert np.abs(r[left] - 100).max() < 3  # pixel by pixel: steps of 4 pixels
+
+
+def test_labels_enlarged_per_slice():
+    """2D networks number the nuclei of every slice anew: one number in far-apart places in different slices
+    must not make one box over the whole stack (that took minutes), and Cancel stops the enlarging."""
+    import time
+
+    import numpy as np
+    import pytest
+
+    from foci_analyzer.models import enlarge_labels
+    from foci_analyzer.stages import Canceled
+    Z, n = 30, 400
+    small = np.zeros((Z, n, n), np.int32)
+    yy, xx = np.mgrid[:n, :n]
+    for z in range(Z):  # number 1 in a corner that moves round, number 2 opposite
+        a, b = (40, 360) if z % 2 else (360, 40)
+        small[z][(yy - a) ** 2 + (xx - b) ** 2 < 20 ** 2] = 1
+        small[z][(yy - b) ** 2 + (xx - a) ** 2 < 20 ** 2] = 2
+    t = time.perf_counter()
+    big = enlarge_labels(small, (2 * n, 2 * n), 0.5)
+    assert time.perf_counter() - t < 5
+    for z in (0, 1):  # every slice as if enlarged on its own
+        assert np.array_equal(big[z], enlarge_labels(small[z:z + 1], (2 * n, 2 * n), 0.5)[0])
+    with pytest.raises(Canceled):
+        enlarge_labels(small, (2 * n, 2 * n), 0.5, stop=lambda: True)
+
+
+def test_typical_diameter_per_slice():
+    """Nuclei numbered anew in every slice: the diameter is that of one nucleus, not of all slices added up."""
+    import numpy as np
+
+    from foci_analyzer.models import typical_diameter
+    lab = np.zeros((34, 200, 200), np.int32)
+    yy, xx = np.mgrid[:200, :200]
+    for z in range(34):
+        lab[z][(yy - 50) ** 2 + (xx - 50) ** 2 < 20 ** 2] = 1
+        lab[z][(yy - 140) ** 2 + (xx - 140) ** 2 < 20 ** 2] = 2
+    assert abs(typical_diameter(lab) - 40) < 1

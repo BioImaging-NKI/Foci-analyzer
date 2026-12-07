@@ -83,6 +83,8 @@ class FrameResult:
     remarks: list[str]
     offset: tuple[int, int] = (0, 0)  # x, y of the analyzed part in the image (preview of the visible part only)
     removed: list[int] = field(default_factory=list)  # cells removed by hand: not in the tables (curation.py)
+    grown: np.ndarray | None = None  # the labels grown by the cell border shift `grown_by` (µm), when foci were found
+    grown_by: float | None = None
 
 
 def _prepare(data: np.ndarray, info: ImageInfo, s: Settings):
@@ -119,7 +121,8 @@ def _png(path: Path) -> np.ndarray:
     return skio.imread(path)
 
 
-def _segment(data: np.ndarray, cal: an.Calibration, s: Settings, name: str) -> tuple[np.ndarray, list[str]]:
+def _segment(data: np.ndarray, cal: an.Calibration, s: Settings, name: str,
+             stop=None, progress=None) -> tuple[np.ndarray, list[str]]:
     """The labels, and notes for the user (the diameter Cellpose found itself)."""
     seg = s.segmentation
     ch = s.image.cell_channel or s.image.nuclei_channel
@@ -142,7 +145,7 @@ def _segment(data: np.ndarray, cal: an.Calibration, s: Settings, name: str) -> t
         if second is not None and second.shape[0] != img.shape[0]:
             second = second.max(0)[None]
         found: list[str] = []
-        labels = models.segment(img, second, cal, seg, found)
+        labels = models.segment(img, second, cal, seg, found, stop, progress)
         notes += [f"{'cells' if s.image.cell_channel else 'nuclei'}: {n}" for n in found]
         if seg.method in ("stardist", "instanseg") and labels.shape[0] > 1:
             labels = an.stitch_slices(labels)  # 2D networks: every slice, then linked into 3D objects
@@ -174,7 +177,7 @@ def analyze_frame(cache: StageCache, image_key: str, data: np.ndarray, info: Ima
     known = labels
     k_seg, (labels, seg_notes) = cache.run(
         "segment", seg_params, (k_prep,),
-        lambda: _segment(data, cal, s, info.name) if known is None or not (s.image.cell_channel or s.image.nuclei_channel)
+        lambda: _segment(data, cal, s, info.name, lambda: cache.canceled, cache.report) if known is None or not (s.image.cell_channel or s.image.nuclei_channel)
         else (an.filter_labels(known, cal, s.segmentation.min_diameter, s.segmentation.max_diameter,
                                s.segmentation.exclude_on_edges), []),
         f"Finding the {what} ({s.segmentation.method})", (2, steps))
@@ -192,6 +195,12 @@ def analyze_frame(cache: StageCache, image_key: str, data: np.ndarray, info: Ima
     for fc in s.foci:
         if fc.channel > data.shape[0]:
             raise ValueError(f"the image has no channel {fc.channel}")
+
+    # the cells grown by the Cell border shift: the foci count for the cell they lie in. Once for all foci
+    # channels (growing a large 3D stack takes tens of seconds), and kept for the dashed outline in the viewer.
+    out = an.reach(general)
+    _, grown = cache.run("grow", {"out": out}, (k_seg,), lambda: an.expand(labels, cal, out),
+                         f"Growing the {what} by the cell border shift", (2, steps))
 
     def one(n, fc):  # one foci channel; the channels are done at the same time
 
@@ -215,7 +224,8 @@ def analyze_frame(cache: StageCache, image_key: str, data: np.ndarray, info: Ima
 
                 def run_decon(ch=fc.channel, optics=optics, its=its):
                     k = deconvolution.psf(optics, cal.pixel_size, cal.z_spacing, data.shape[1])
-                    return deconvolution.deconvolve(data[ch - 1], k, its, stop=lambda: cache.canceled)
+                    return deconvolution.deconvolve(data[ch - 1], k, its, stop=lambda: cache.canceled,
+                                                    progress=cache.report)
 
                 k_dec, (dstack, where) = cache.run(
                     "deconvolve", {"ch": fc.channel, "optics": asdict(optics), "it": its}, (k_prep,), run_decon,
@@ -260,7 +270,7 @@ def analyze_frame(cache: StageCache, image_key: str, data: np.ndarray, info: Ima
             f"Filtering channel {fc.channel}" + (" at several sizes" if multi else ""), (3 + 3 * n, steps))
 
         def candidates(fc=fc, raw=img, F=F, sigma=sigma, multi_data=multi_data, Fd=Fd):
-            cellmap = an.match_z(an.expand(labels, cal, an.reach(general)), raw.shape[0])
+            cellmap = an.match_z(grown, raw.shape[0])
             if multi_data is not None:
                 sizes, scale, n_img, n_cell, _, rnd = multi_data
                 return (cellmap, *an.multiscale_candidates(F, sigma, sizes, scale, rnd, n_img, n_cell,
@@ -350,7 +360,8 @@ def analyze_frame(cache: StageCache, image_key: str, data: np.ndarray, info: Ima
 
     if only_candidates:
         empty = pd.DataFrame()
-        return FrameResult("", cal, s.image.xy_binning, border, labels, channels, empty, empty, remarks)
+        return FrameResult("", cal, s.image.xy_binning, border, labels, channels, empty, empty, remarks,
+                           grown=grown, grown_by=out)
 
     pairs = [c.channel for c in channels] if s.colocalization.enabled else []
     _, base = cache.run("cells", {"pairs": pairs, "dim": general.dimension}, (k_seg,),
@@ -363,7 +374,8 @@ def analyze_frame(cache: StageCache, image_key: str, data: np.ndarray, info: Ima
     key, (cells, foci) = cache.run("tables", asdict(s.colocalization), tuple(keys), tables,
                                   "Making the tables", (steps, steps))
     remarks = remarks + saturation_notes(foci, data.dtype)
-    return FrameResult(key, cal, s.image.xy_binning, border, labels, channels, cells, foci, remarks)
+    return FrameResult(key, cal, s.image.xy_binning, border, labels, channels, cells, foci, remarks,
+                       grown=grown, grown_by=out)
 
 
 def saturation_notes(foci: pd.DataFrame, dtype) -> list[str]:

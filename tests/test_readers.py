@@ -140,7 +140,7 @@ def test_open_window(tmp_path, monkeypatch):
     monkeypatch.setattr(subprocess, "Popen", lambda cmd, **k: calls.append(("app", cmd)))
     monkeypatch.setattr(webbrowser, "open", lambda url: calls.append(("tab", url)))
     cli.open_window("http://127.0.0.1:8770/")  # default: a window of its own
-    assert calls[-1] == ("app", ["C:/edge/msedge.exe", "--app=http://127.0.0.1:8770/", "--start-maximized"])
+    assert calls[-1] == ("app", ["C:/edge/msedge.exe", "--app=http://127.0.0.1:8770/?window"])
     (tmp_path / "program.json").write_text(json.dumps({"window": False}))
     cli.open_window("http://127.0.0.1:8770/")
     assert calls[-1] == ("tab", "http://127.0.0.1:8770/")

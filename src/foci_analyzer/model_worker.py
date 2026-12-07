@@ -15,6 +15,58 @@ import numpy as np
 
 _reply = sys.stdout
 sys.stdout = sys.stderr  # the libraries print progress; keep the reply channel clean
+_last_progress = 0.0
+
+
+def _progress(done, total, text=""):
+    """How far the request is, for the status bar: a line {"progress": [done, total], "text": ...} before the
+    answer (at most about 3 a second)."""
+    import time
+    global _last_progress
+    now = time.monotonic()
+    if done < total and now - _last_progress < 0.3:
+        return
+    _last_progress = now
+    _reply.write(json.dumps({"progress": [int(done), int(total)], "text": text}) + "\n")
+    _reply.flush()
+
+
+class _CellposeProgress:
+    """Reports how far Cellpose is, while it runs: its network goes over the planes in batches (in 3D three
+    times: YX, ZY and ZX planes), then it finds the objects. Done by wrapping run_net and trange of cellpose.core
+    for the duration of one call."""
+
+    def __init__(self, passes):
+        self.passes, self.n = passes, 0
+
+    def __enter__(self):
+        import cellpose.core as cc
+        import cellpose.models as cm
+        self.saved = (cc.run_net, cm.run_net, cc.trange)
+        run_net, trange = cc.run_net, cc.trange
+
+        def counted(*a, **k):
+            self.n += 1
+            out = run_net(*a, **k)
+            if self.n >= self.passes:
+                _progress(1, 1, "finding the objects")
+            return out
+
+        def steps(n, *a, **k):
+            for i, v in enumerate(trange(n, *a, **k)):
+                p = min(self.n, self.passes)
+                text = f"network, pass {p} of {self.passes}" if self.passes > 1 else "network"
+                _progress(1000 * (p - 1 + i / max(n, 1)) / self.passes, 1000, text)
+                yield v
+
+        cc.run_net = cm.run_net = counted
+        cc.trange = steps
+        return self
+
+    def __exit__(self, *exc):
+        import cellpose.core as cc
+        import cellpose.models as cm
+        cc.run_net, cm.run_net, cc.trange = self.saved
 _models: dict = {}
 
 
@@ -102,13 +154,20 @@ def cellpose(arrays, p):
         # a thin stack: every slice in 2D and the slices linked by overlap, which is much faster and does
         # not split nuclei the way the full 3D mode does with few slices
         kw.update(do_3D=False, z_axis=0, stitch_threshold=0.4)
-        if auto:  # the size model works on one plane: the diameter comes from the max projection
-            size_kw = {"channels": kw["channels"]}
-            if second is not None:
-                size_kw["channel_axis"] = 0
-            kw["diameter"] = float(model.sz.eval(x.max(0), **size_kw)[0])
-            model = model.cp
-    out = model.eval(x, **kw)
+    if three_d and auto:
+        # The size model works on one plane: the diameter comes from the max projection. Left to Cellpose, a 3D
+        # stack got the diameter of one slice: 4.2 µm for nuclei of 8 to 15 µm (34 slices of widefield at 0.1 µm),
+        # and the nuclei fell apart.
+        size_kw = {"channels": kw["channels"]}
+        if second is not None:
+            size_kw["channel_axis"] = 0
+        kw["diameter"] = float(model.sz.eval(x.max(0), **size_kw)[0])
+        model = model.cp
+    try:
+        with _CellposeProgress(3 if kw.get("do_3D") else 1):
+            out = model.eval(x, **kw)
+    except (ImportError, AttributeError):  # another Cellpose: without the progress
+        out = model.eval(x, **kw)
     masks, found = out[0], None
     if auto:  # the diameter the size model found (px), for the user to see
         found = kw["diameter"] if kw.get("diameter") else float(np.ravel(out[3])[0]) if len(out) > 3 else None
@@ -136,6 +195,8 @@ def stardist(arrays, p):
     scale = min(1.0, 40.0 / p["diameter"]) if p.get("diameter") else 1.0  # the model likes nuclei of about 40 px
     out = np.zeros(img.shape, np.int32)
     for z, plane in enumerate(img):
+        if len(img) > 1:
+            _progress(z, len(img), f"slice {z + 1} of {len(img)}")
         x = normalize(rescale(plane.astype(np.float32), scale, order=1) if scale != 1 else plane, 1, 99.8)
         lab, _ = model.predict_instances(x, prob_thresh=float(p.get("prob", 0.5)))
         out[z] = resize(lab, plane.shape, order=0, preserve_range=True, anti_aliasing=False) if scale != 1 else lab
@@ -151,6 +212,8 @@ def instanseg(arrays, p):
     img, second = arrays["img"], arrays.get("second")
     out = np.zeros(img.shape, np.int32)
     for z in range(img.shape[0]):
+        if img.shape[0] > 1:
+            _progress(z, img.shape[0], f"slice {z + 1} of {img.shape[0]}")
         planes = [img[z]] if second is None else [second[z], img[z]]  # nuclei first, then the cell channel
         x = np.stack(planes).astype(np.float32)
         lab, _ = model.eval_small_image(x, pixel_size=p.get("pixel_size"), target="cells" if second is not None or p.get("cells") else "nuclei",
@@ -237,7 +300,8 @@ def deconvolve(arrays, p):
     img, psf = arrays["img"], arrays["psf"]
     while True:
         try:
-            out = dc.deconvolve(img, psf, int(p["iterations"]), float(p["background"]), dc.TorchBackend(device), budget)
+            out = dc.deconvolve(img, psf, int(p["iterations"]), float(p["background"]), dc.TorchBackend(device), budget,
+                                progress=_progress)
             break
         except RuntimeError as e:  # out of memory (torch.cuda.OutOfMemoryError is a RuntimeError)
             if device == "mps" and "out of memory" not in str(e).lower():

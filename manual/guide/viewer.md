@@ -57,7 +57,8 @@ choice.
 
 - **Cells** (++c++): the outlines of the nuclei or cells. When *Cell border shift* is set, a thin dashed gray
   line shows the border within which foci count for a cell: outside the outline when the shift is positive,
-  inside it when it is negative.
+  inside it when it is negative. Every cell has its own dashed line: where grown cells meet, the line between
+  them is the border, and a focus counts for the cell on its side (the nearest cell).
 - **Foci outlines** (++f++): the detected foci, lightly filled, in a lighter tint of the color of their
   channel, with a thin dark edge: a focus lies on the brightest signal of its own channel, which shows in the
   full channel color, and the lighter tint stands out from it. Per channel they can be switched off.

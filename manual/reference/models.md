@@ -22,7 +22,7 @@ More about these models: <https://cellpose.readthedocs.io/en/latest/models.html>
 | `nuclei` | Nuclei (Cellpose 3) | cellpose3 |
 | `cyto3` | Cells, general (Cellpose 3) | cellpose3 |
 | `tissuenet_cp3` | Tissue, cells and nuclei (Cellpose 3) | cellpose3 |
-| `cpsam_v2` | CellposeSAM v2: any cell or nucleus (Cellpose 4) | Cellpose 4 |
+| `cpsam_v2` | CellposeSAM (Cellpose 4): any cell or nucleus; its diameter needs no estimate | Cellpose 4 |
 | `cpdino-vitb` | CellposeDINO ViT-B (Cellpose 4; needs the dinov3 package, see the help) | Cellpose 4 |
 
 ## InstanSeg

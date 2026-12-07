@@ -2,8 +2,10 @@
 
 ## Foci Analyzer does not open in the browser
 
-Open `http://127.0.0.1:8770/` yourself. Foci Analyzer keeps running when you close the browser tab; **Quit**
-at the top right stops it. Started a second time, it opens the window that is already running in a new tab.
+Open `http://127.0.0.1:8770/` yourself. **Quit** at the top right stops Foci Analyzer. When you close its window
+(or tab) instead, it stops by itself 5 minutes later, unless *Analyze all images* or an update is running; opened
+again within those minutes, it simply continues. Started a second time, it opens the window that is already running
+in a new tab.
 
 ## Foci Analyzer is open in another tab
 

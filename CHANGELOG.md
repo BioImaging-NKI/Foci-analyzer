@@ -2,6 +2,46 @@
 
 Every entry says whether results change.
 
+## 2.0.0b11 (2026-12-07)
+
+- Foci Analyzer stops by itself 5 minutes after its last window (or tab) was closed, so it no longer keeps running
+  unseen (with the networks in memory). Not while Analyze all images or an update runs; Quit still stops it at
+  once.
+- StarDist on stacks with small pixels (below 0.25 µm) hung for many minutes after the network was done, and
+  Cancel did not stop it (since 2.0.0b10): the smooth enlarging of the nuclei treated nuclei with the same
+  number in different slices as one object. Now each slice is enlarged on its own (seconds), and Cancel stops it.
+- StarDist on stacks (3D) chose the wrong scale when Expected diameter is auto: the size of the nuclei was
+  measured over all slices together, so with 34 slices they seemed 6 times too large, and StarDist was run at
+  four more scales (up to an image 16 times larger) and kept the one closest to its preferred size. Now the size
+  is measured per slice, and StarDist usually runs once (36 s instead of 5½ minutes for 34 slices of 2048 ×
+  2048 pixels at 0.10 µm). **Results change** for StarDist on stacks with Expected diameter auto: other nuclei
+  outlines, and so other counts per nucleus. Single images and Expected diameter set do not change.
+- The dashed outline (Cell border shift) of large 3D stacks took tens of seconds for every slice, and again for
+  smooth outlines (E); meanwhile the outline of before (elsewhere) or none was shown. The cells are now grown
+  once, in the analysis, for all foci channels together (also faster: in 3D the growing was done per foci channel),
+  and the outline of another analysis is no longer shown while the new one loads. Results do not change.
+- Cellpose 3 in 3D with Expected diameter auto (stacks of 20 slices or more): Cellpose's size model estimated the
+  diameter on one slice, which gave 4.2 µm for nuclei of 8 to 15 µm (34 slices of widefield at 0.10 µm per
+  pixel), and the nuclei fell apart (186 pieces instead of 44 nuclei in a slice). The diameter now comes from the
+  maximum projection, as it already did for thinner stacks. **Results change** for Cellpose 3D with Expected
+  diameter auto on stacks of 20 slices or more.
+- The dashed line of the Cell border shift goes around every cell on its own, also where grown cells meet: there
+  the line is the border, and a focus counts for the cell on its side. Before, touching grown cells got one line
+  around them together, which looked as if they had merged (they had not: the counts do not change).
+- Deconvolve switched on for an image that cannot be deconvolved (for example a TIFF that does not say whether
+  the microscope is widefield or confocal): the status bar now says why after the analysis, and so does the
+  Deconvolved button, which did nothing before.
+- The status bar shows how far the deconvolution is (iteration 12 of 40) and the segmentation: the slices for
+  StarDist and InstanSeg, the passes of Cellpose's network (3 in 3D) and then "finding the objects".
+- The Slice/Max projection and Raw/Filtered/Deconvolved switches have the label "View" and a blue-gray instead
+  of the green of the buttons that analyze: they change only what the viewer shows.
+- Cellpose's automatic model says what it is on this computer: "Nuclei, or Cells general with a cell channel
+  (Cellpose 3.1; diameter estimated)" with the setup; "CellposeSAM v2" is now "CellposeSAM (Cellpose 4)".
+- Browsing through Z: when the slice on screen is loaded, the viewer loads the three slices above and below it
+  (nearest first), so the next slice shows at once.
+- The window of its own opens as high as the screen and as wide as makes the viewer square (the browser
+  ignored "maximized" when it remembered a size).
+
 ## 2.0.0b10 (2026-12-04)
 
 - Smoother nuclei and cells in images with small pixels (below 0.25 µm). Such images are made smaller for

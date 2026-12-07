@@ -95,6 +95,7 @@ export class Viewer {
     this.layers = []; this.markers = []; this.shapes = []; this.numbers = null; this.zslice = null; this.box = null; this.pixelSize = null; this.unit = "µm";
     this.onclick = null; this.onview = null;
     this.tiles = new Map(); this.queue = []; this.busy = 0; this.wanted = new Set(); this.frame = 0; this.dirty = false;
+    this.prefetch = null; this.range = null; this.unfetchable = new Set();  // see _ahead
     const gl = this.gl = canvas.getContext("webgl2", { alpha: false, antialias: false });
     if (!gl) throw new Error("this browser has no WebGL2");
     this.pImage = program(gl, FS_IMAGE); this.pLabels = program(gl, FS_LABELS); this.pValue = program(gl, FS_VALUE);
@@ -190,14 +191,17 @@ export class Viewer {
   _tile(layer, key, L, tx, ty) {
     const id = `${key}|${L}|${tx}|${ty}`; this.wanted.add(id);
     let t = this.tiles.get(id);
-    if (!t && layer) { t = { ready: false, used: this.frame }; this.tiles.set(id, t); this.queue.push({ id, layer, L, tx, ty }); this._pump(); }
+    if (!t && layer) {
+      this._dropAhead();  // what is on screen goes first
+      t = { ready: false, used: this.frame }; this.tiles.set(id, t); this.queue.push({ id, layer, L, tx, ty }); this._pump();
+    }
     if (t) t.used = this.frame;
     return t && t.ready ? t : null;
   }
   _pump() {
     while (this.busy < MAX_REQUESTS && this.queue.length) {
       const job = this.queue.pop();  // newest first: what is on screen now
-      if (!this.wanted.has(job.id)) { this.tiles.delete(job.id); continue; }
+      if (!job.ahead && !this.wanted.has(job.id)) { this.tiles.delete(job.id); continue; }
       this.busy++;
       this.fetchTile(job.layer.url(job.L, job.tx * TILE, job.ty * TILE, TILE, TILE)).then(async (r) => {
         const w = +r.headers.get("X-Width"), h = +r.headers.get("X-Height"), data = new Uint16Array(await r.arrayBuffer());
@@ -208,8 +212,38 @@ export class Viewer {
         for (const p of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, p, gl.NEAREST);
         for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, p, gl.CLAMP_TO_EDGE);
         Object.assign(t, { tex, w, h, ready: true }); this.requestDraw();
-      }).catch(() => { this.tiles.delete(job.id); }).finally(() => { this.busy--; this._pump(); });
+      }).catch(() => { this.tiles.delete(job.id); if (job.ahead) this.unfetchable.add(job.id); })
+        .finally(() => { this.busy--; this._pump(); });
     }
+    if (!this.busy && !this.queue.length) this._ahead();
+  }
+  // When nothing else is loading: the tiles of the planes `prefetch()` gives (the slices next to the one shown,
+  // nearest first), at the level and place on screen, one plane at a time.
+  _ahead() {
+    const r = this.range;
+    if (!r || !this.prefetch) return;
+    for (const layers of this.prefetch()) {
+      const jobs = new Map();
+      for (const layer of layers) {
+        if (!layer.on || (layer.minZoom && this.zoom() < layer.minZoom)) continue;
+        const want = [[this.maxLevel, 0, 0]];
+        for (let ty = r.y0; ty <= r.y1; ty++) for (let tx = r.x0; tx <= r.x1; tx++) want.push([r.L, tx, ty]);
+        for (const [L, tx, ty] of want) {
+          const id = `${layer.key}|${L}|${tx}|${ty}`;
+          if (!this.tiles.has(id) && !this.unfetchable.has(id)) jobs.set(id, { id, layer, L, tx, ty, ahead: true });
+        }
+      }
+      if (!jobs.size) continue;
+      for (const id of jobs.keys()) this.tiles.set(id, { ready: false, used: this.frame });
+      this.queue.push(...[...jobs.values()].reverse());  // taken from the end
+      this._pump();
+      return;
+    }
+  }
+  _dropAhead() {
+    if (!this.queue.some((j) => j.ahead)) return;
+    for (const j of this.queue) if (j.ahead) this.tiles.delete(j.id);
+    this.queue = this.queue.filter((j) => !j.ahead);
   }
   _trim() {
     if (this.tiles.size <= MAX_TILES) return;
@@ -233,6 +267,7 @@ export class Viewer {
       const x0 = Math.max(0, Math.floor(-tx / s / f / TILE)), y0 = Math.max(0, Math.floor(-ty / s / f / TILE));
       const x1 = Math.min(Math.ceil(lw / TILE) - 1, Math.floor((cw - tx) / s / f / TILE));
       const y1 = Math.min(Math.ceil(lh / TILE) - 1, Math.floor((ch - ty) / s / f / TILE));
+      this.range = { L, x0, y0, x1, y1 };
       for (const layer of this.layers) {
         if (!layer.on || (layer.minZoom && this.zoom() < layer.minZoom)) continue;  // minZoom: only when zoomed in
         const image = layer.type === "image", value = layer.type === "value", pr = image ? this.pImage : value ? this.pValue : this.pLabels;

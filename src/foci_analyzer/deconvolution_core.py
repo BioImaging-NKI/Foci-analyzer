@@ -105,7 +105,7 @@ class TorchBackend:
         return float(x.double().mean())
 
 
-def _rl(y: np.ndarray, psf: np.ndarray, iterations: int, background: float, xp, stop=None) -> np.ndarray:
+def _rl(y: np.ndarray, psf: np.ndarray, iterations: int, background: float, xp, stop=None, tick=None) -> np.ndarray:
     """Richardson-Lucy with SHB acceleration on one block; the estimate at the voxels of `y`. stop: asked every
     iteration; True ends the computation (Canceled).
 
@@ -155,6 +155,8 @@ def _rl(y: np.ndarray, psf: np.ndarray, iterations: int, background: float, xp, 
         prev = x
         x = p * corr(r) / W
         del p
+        if tick is not None:
+            tick(it)
     return xp.to_numpy(x[obs])
 
 
@@ -171,7 +173,8 @@ def deconvolve(img: np.ndarray, psf: np.ndarray, iterations: int, background: fl
     """Deconvolve `img` (Z, Y, X; or Y, X) with `psf` (odd sizes, same number of dimensions).
 
     The image is cut into tiles in Y and X when its domain would exceed `max_voxels`; every tile gets a margin of
-    half the PSF of real image around it, and only its core is kept.
+    half the PSF of real image around it, and only its core is kept. progress(done, total, text): after every
+    iteration (of every tile).
     """
     img = np.asarray(img, np.float32)
     if psf.ndim != img.ndim:
@@ -184,18 +187,19 @@ def deconvolve(img: np.ndarray, psf: np.ndarray, iterations: int, background: fl
     while t > 32 and domain_voxels((*img.shape[:-2], min(H, t + 2 * my), min(Wd, t + 2 * mx)), psf.shape) > max_voxels:
         t = int(t * 0.8)
     if t >= H and t >= Wd:
-        return _rl(img, psf, iterations, background, xp, stop)
+        return _rl(img, psf, iterations, background, xp, stop,
+                   progress and (lambda it: progress(it, iterations, f"iteration {it} of {iterations}")))
     out = np.empty_like(img)
     ys, xs = list(range(0, H, t)), list(range(0, Wd, t))
-    done = 0
+    done, parts = 0, len(ys) * len(xs)
     for y0 in ys:
         for x0 in xs:
             y1, x1 = min(H, y0 + t), min(Wd, x0 + t)
             a0, a1 = max(0, y0 - my), min(H, y1 + my)
             b0, b1 = max(0, x0 - mx), min(Wd, x1 + mx)
-            est = _rl(img[..., a0:a1, b0:b1], psf, iterations, background, xp, stop)
+            est = _rl(img[..., a0:a1, b0:b1], psf, iterations, background, xp, stop,
+                      progress and (lambda it, d=done: progress(d * iterations + it, parts * iterations,
+                                                                f"iteration {it} of {iterations}, part {d + 1} of {parts}")))
             out[..., y0:y1, x0:x1] = est[..., y0 - a0:y1 - a0, x0 - b0:x1 - b0]
             done += 1
-            if progress:
-                progress(done, len(ys) * len(xs))
     return out

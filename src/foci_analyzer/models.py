@@ -41,7 +41,7 @@ CATALOG = {
                  ("nuclei", "Nuclei (Cellpose 3)", "cellpose3"),
                  ("cyto3", "Cells, general (Cellpose 3)", "cellpose3"),
                  ("tissuenet_cp3", "Tissue, cells and nuclei (Cellpose 3)", "cellpose3"),
-                 ("cpsam_v2", "CellposeSAM v2: any cell or nucleus (Cellpose 4)", "cellpose4"),
+                 ("cpsam_v2", "CellposeSAM (Cellpose 4): any cell or nucleus; its diameter needs no estimate", "cellpose4"),
                  ("cpdino-vitb", "CellposeDINO ViT-B (Cellpose 4; needs the dinov3 package, see the help)", "cellpose4")],
     "instanseg": [("", "Fluorescent nuclei and cells (fluorescence_nuclei_and_cells)", "instanseg"),
                   ("brightfield_nuclei", "Nuclei in brightfield (H&E, DAB)", "instanseg")],
@@ -127,8 +127,19 @@ def installed() -> dict[str, str | None]:
 
 
 def catalog() -> dict:
-    return {"models": {k: [{"name": n, "label": d, "network": net} for n, d, net in v] for k, v in CATALOG.items()},
-            "docs": DOCS}
+    """The models for the window. The automatic Cellpose model says what it is on this computer: it runs in the
+    Cellpose environment, which is Cellpose 3 with the setup (Nuclei, or cyto3 with a cell channel, the diameter
+    estimated by its size model), or a Cellpose 4 of your own (CellposeSAM)."""
+    models = {k: [{"name": n, "label": d, "network": net} for n, d, net in v] for k, v in CATALOG.items()}
+    try:
+        version = installed().get("cellpose")
+    except OSError:
+        version = None
+    if version:
+        models["cellpose"][0]["label"] = (
+            f"Automatic: CellposeSAM (Cellpose {version})" if _major(version) >= 4 else
+            f"Automatic: Nuclei, or Cells general with a cell channel (Cellpose {version}; diameter estimated)")
+    return {"models": models, "docs": DOCS}
 
 
 def set_pythons(python: str = "", per_network: dict | None = None) -> None:
@@ -207,7 +218,9 @@ class Worker:
             env={**env_for(self.python), **({} if USE_GPU else {"CUDA_VISIBLE_DEVICES": "-1", "PYTORCH_ENABLE_MPS_FALLBACK": "1"})},
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
-    def call(self, op: str, arrays: dict | None = None, params: dict | None = None) -> tuple[dict, dict]:
+    def call(self, op: str, arrays: dict | None = None, params: dict | None = None,
+             progress=None) -> tuple[dict, dict]:
+        """progress(done, total, text): called for the progress lines the process sends before its answer."""
         with self.lock:
             if self.proc is None or self.proc.poll() is not None:
                 self.done.clear()
@@ -220,6 +233,14 @@ class Worker:
                 self.proc.stdin.write(json.dumps(req) + "\n")
                 self.proc.stdin.flush()
                 line = self.proc.stdout.readline()
+                while line.startswith('{"progress"'):
+                    if progress is not None:
+                        try:
+                            m = json.loads(line)
+                            progress(*m["progress"], m.get("text", ""))
+                        except (ValueError, KeyError, TypeError):
+                            pass
+                    line = self.proc.stdout.readline()
             except OSError:
                 line = ""
             if not line:
@@ -294,14 +315,14 @@ STARDIST_RANGE = (16, 120)  # px: nuclei in this range are left at their scale (
 
 
 def _scaled(net: str, method: str, img: np.ndarray, second, params: dict, f: float,
-            found: dict | None = None) -> np.ndarray:
+            found: dict | None = None, stop=None, progress=None) -> np.ndarray:
     """Labels of the network for the image scaled by `f` (below 1: smaller), back at the size of `img`.
     found: gets "diameter", the diameter (px of `img`) the network estimated itself, when it did."""
     def note(meta):
         if found is not None and meta.get("diameter"):
             found["diameter"] = float(meta["diameter"]) / (1.0 if abs(f - 1) < 0.05 else f)
     if abs(f - 1) < 0.05:
-        out, meta = worker(net).call(method, {"img": np.ascontiguousarray(img), "second": second}, params)
+        out, meta = worker(net).call(method, {"img": np.ascontiguousarray(img), "second": second}, params, progress)
         note(meta)
         return out["labels"]
     zoom = (1, f, f)
@@ -309,16 +330,16 @@ def _scaled(net: str, method: str, img: np.ndarray, second, params: dict, f: flo
     small2 = ndi.zoom(second.astype(np.float32), zoom, order=1) if second is not None else None
     p = {**params, "diameter": params["diameter"] * f, "anisotropy": params["anisotropy"] * f,
          "pixel_size": params["pixel_size"] / f if params.get("pixel_size") else None}
-    out, meta = worker(net).call(method, {"img": small, "second": small2}, p)
+    out, meta = worker(net).call(method, {"img": small, "second": small2}, p, progress)
     note(meta)
     lab = out["labels"]
     if f < 1:
-        return enlarge_labels(lab, img.shape[1:], f)
+        return enlarge_labels(lab, img.shape[1:], f, stop=stop)
     back = [np.minimum((np.arange(n) * f).astype(np.int64), lab.shape[i + 1] - 1) for i, n in enumerate(img.shape[1:])]
     return lab[:, back[0][:, None], back[1][None, :]]
 
 
-def enlarge_labels(lab: np.ndarray, shape: tuple, f: float, sigma: float = 1.0) -> np.ndarray:
+def enlarge_labels(lab: np.ndarray, shape: tuple, f: float, sigma: float = 1.0, stop=None) -> np.ndarray:
     """Labels (Z, y, x) found in an image made smaller by `f` (below 1), back at the full size `shape` (Y, X).
 
     Every object is enlarged on its own: its mask is interpolated linearly and cut at half, and where two
@@ -335,23 +356,26 @@ def enlarge_labels(lab: np.ndarray, shape: tuple, f: float, sigma: float = 1.0) 
         b = min(n_full, int(np.floor((hi - 1 + 0.5) / f - 0.5)) + 1)
         return a, b, (np.arange(a, b) + 0.5) * f - 0.5 - lo
 
-    for i, sl in enumerate(ndi.find_objects(lab), start=1):
-        if sl is None:
-            continue
-        y0, y1 = max(sl[1].start - 3, 0), min(sl[1].stop + 3, ny)
-        x0, x1 = max(sl[2].start - 3, 0), min(sl[2].stop + 3, nx)
-        Y0, Y1, cy = span(y0, y1, shape[0])
-        X0, X1, cx = span(x0, x1, shape[1])
-        if Y1 <= Y0 or X1 <= X0:
-            continue
-        gy, gx = np.meshgrid(cy, cx, indexing="ij")
-        for z in range(sl[0].start, sl[0].stop):
-            m = (lab[z, y0:y1, x0:x1] == i).astype(np.float32)
-            if not m.any():
+    # Slice by slice, with the box of each object in that slice: 2D networks number the nuclei of every slice
+    # anew, so one number can stand for nuclei far apart in different slices (boxes over the whole stack took
+    # minutes).
+    for z in range(lab.shape[0]):
+        if stop is not None and stop():
+            from .stages import Canceled
+            raise Canceled("stopped")
+        for i, sl in enumerate(ndi.find_objects(lab[z]), start=1):
+            if sl is None:
                 continue
+            y0, y1 = max(sl[0].start - 3, 0), min(sl[0].stop + 3, ny)
+            x0, x1 = max(sl[1].start - 3, 0), min(sl[1].stop + 3, nx)
+            Y0, Y1, cy = span(y0, y1, shape[0])
+            X0, X1, cx = span(x0, x1, shape[1])
+            if Y1 <= Y0 or X1 <= X0:
+                continue
+            m = (lab[z, y0:y1, x0:x1] == i).astype(np.float32)
             if sigma:
                 m = ndi.gaussian_filter(m, sigma, mode="constant")
-            v = ndi.map_coordinates(m, [gy, gx], order=1, mode="nearest")
+            v = ndi.map_coordinates(m, np.meshgrid(cy, cx, indexing="ij"), order=1, mode="nearest")
             b = best[z, Y0:Y1, X0:X1]
             take = (v > 0.5) & (v > b)
             b[take] = v[take]
@@ -364,8 +388,12 @@ def _um(px: float, cal) -> str:
 
 
 def typical_diameter(labels: np.ndarray) -> float:
-    """The median diameter (px, of a circle with the same area) of the objects, leaving out small debris."""
-    area = np.bincount(labels.ravel())[1:]
+    """The median diameter (px, of a circle with the same area) of the objects, leaving out small debris.
+
+    Measured per slice: 2D networks number the nuclei of every slice anew, so the area of one number over the
+    whole stack would add up the nuclei of all slices (34 slices made them look 6 times too large)."""
+    labels = labels.reshape(-1, *labels.shape[-2:])
+    area = np.concatenate([np.bincount(sl.ravel())[1:] for sl in labels])
     area = area[area > 0]
     if not area.size:
         return 0.0
@@ -373,7 +401,8 @@ def typical_diameter(labels: np.ndarray) -> float:
     return float(2 * np.sqrt(np.median(area) / np.pi))
 
 
-def segment(img: np.ndarray, second: np.ndarray | None, cal, seg, notes: list[str] | None = None) -> np.ndarray:
+def segment(img: np.ndarray, second: np.ndarray | None, cal, seg, notes: list[str] | None = None,
+            stop=None, progress=None) -> np.ndarray:
     """Labels (Z, Y, X) of `img` from the chosen network; `second` is the nuclei channel next to a cell channel.
 
     Images sampled finer than NETWORK_PIXEL are made smaller for the network. StarDist is moreover rescaled
@@ -390,7 +419,7 @@ def segment(img: np.ndarray, second: np.ndarray | None, cal, seg, notes: list[st
     net = network_of(seg.method, seg.model)
     if seg.method != "stardist":
         found: dict = {}
-        lab = _scaled(net, seg.method, img, second, params, f, found)
+        lab = _scaled(net, seg.method, img, second, params, f, found, stop, progress)
         if notes is not None and seg.method == "cellpose" and d == 0:  # Expected diameter: auto
             if found.get("diameter"):
                 notes.append(f"diameter estimated by Cellpose: {_um(found['diameter'], cal)} (Expected diameter: auto)")
@@ -401,8 +430,8 @@ def segment(img: np.ndarray, second: np.ndarray | None, cal, seg, notes: list[st
     params["diameter"] = 0  # StarDist is rescaled here, not in the model process
     limit = 8000 / max(img.shape[1:])  # never larger than 8000 px
     if d > 0:
-        return _scaled(net, seg.method, img, second, params, min(STARDIST_SIZE / d, limit))
-    lab = _scaled(net, seg.method, img, second, params, f)
+        return _scaled(net, seg.method, img, second, params, min(STARDIST_SIZE / d, limit), stop=stop, progress=progress)
+    lab = _scaled(net, seg.method, img, second, params, f, stop=stop, progress=progress)
     seen = typical_diameter(lab) * f  # in pixels of the image the network saw
 
     def score(size):  # in the range first, then closest to STARDIST_SIZE
@@ -417,7 +446,8 @@ def segment(img: np.ndarray, second: np.ndarray | None, cal, seg, notes: list[st
         g = min(f * k, limit)
         if g * min(img.shape[1:]) < 64 or abs(g - f) < 0.05 * f:
             continue
-        trial = _scaled(net, seg.method, img, second, params, g)
+        trial = _scaled(net, seg.method, img, second, params, g, stop=stop,
+                        progress=progress and (lambda d, n, t, g=g: progress(d, n, f"{t} (another scale: ×{g / f:g})")))
         best = min(best, (score(typical_diameter(trial) * g), trial), key=lambda b: b[0])
     return best[1]
 

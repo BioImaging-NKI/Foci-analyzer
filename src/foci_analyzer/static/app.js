@@ -469,7 +469,7 @@ function closeImage() {
   renderCellColor(); renderColorMode(); renderChannels(); syncMode(); syncLayers(); previewInfo(); showCell(null);
 }
 // The tiles shown before in this place stay until the new ones are there, so nothing flickers.
-function slot(name, key) {
+function slotOf(name, key) {
   const s = V.slots[name] || (V.slots[name] = {});
   if (s.key !== key) { s.prev = s.key; s.key = key; }
   return s.prev;
@@ -495,9 +495,23 @@ async function loadStored() {
 }
 function syncLayers() {
   saveDisplay();
-  if (!V.info) { viewer.layers = []; viewer.markers = []; viewer.requestDraw(); return; }
+  if (!V.info) { viewer.layers = []; viewer.markers = []; viewer.prefetch = null; viewer.requestDraw(); return; }
   const det = DET[S.settings.foci_general.dimension];
-  const z = V.mode === "slice" ? V.z : V.mode === "det" && det ? det[0] : "mip", base = `path=${encodeURIComponent(V.id)}&t=${V.t}&z=${z}`;
+  const z = V.mode === "slice" ? V.z : V.mode === "det" && det ? det[0] : "mip";
+  viewer.markers = [];
+  const layers = layersFor(z, false);
+  // when the viewer has loaded what is on screen: the slices next to this one, nearest first, so that going a
+  // slice up or down shows it at once
+  viewer.prefetch = V.mode === "slice" && V.info.slices > 1
+    ? () => [1, -1, 2, -2, 3, -3].map((d) => V.z + d).filter((q) => q >= 0 && q < V.info.slices).map((q) => layersFor(q, true))
+    : null;
+  viewer.box = V.preview && V.preview.part ? V.preview.part : null;
+  viewer.layers = layers; viewer.zslice = V.mode === "slice" ? V.z : null;
+  syncShapes();
+}
+// The layers of plane z; ahead: of a plane loaded in advance (no stand-ins, no markers)
+function layersFor(z, ahead) {
+  const slot = ahead ? () => null : slotOf, base = `path=${encodeURIComponent(V.id)}&t=${V.t}&z=${z}`;
   const region = (extra) => (level, x, y, w, h) => `${extra}&${base}&level=${level}&x=${x}&y=${y}&w=${w}&h=${h}`;
   const layers = V.ch.map((ch, c) => {
     const d = shownDisplay(ch, c);
@@ -509,7 +523,6 @@ function syncLayers() {
     const key = `i|${V.id}|${V.t}|${c}|${z}`;
     return { type: "image", key, prevKey: slot(`i${c}`, key), url: region(`/api/image/region?c=${c}`), lo: ch.lo, hi: ch.hi, color: ch.color, on: ch.on };
   });
-  viewer.markers = [];
   if (V.preview) {
     const k = V.preview.key, by = $("cell-color").value, smooth = $("smooth").checked; let key;
     if (by === "label") {  // every cell its own color: where one cell ends and the next begins
@@ -528,7 +541,7 @@ function syncLayers() {
       const url = region(`/api/overlay?kind=foci&ch=${ch.channel}`);
       layers.push({ type: "labels", key, prevKey: slot(`foci${ch.channel}`, key), url, color: [0, 0, 0, 0.75], width: 2.6, fill: 0, on });  // the dark edge,
       layers.push({ type: "labels", key, prevKey: slot(`foci${ch.channel}`, key), url, color: [...col, 1], fill: 0.35, on });  // the outline in the channel color
-      viewer.markers.push({ pts: V.cand[i], color: hex(col), threshold: ch.live ?? ch.threshold, on: $("show-markers").checked && shown });
+      if (!ahead) viewer.markers.push({ pts: V.cand[i], color: hex(col), threshold: ch.live ?? ch.threshold, on: $("show-markers").checked && shown });
     });
     if ((V.preview.coloc || []).length) {  // the colocalization map, on top
       const on = $("show-coloc").checked;
@@ -548,9 +561,7 @@ function syncLayers() {
       }));
     }
   }
-  viewer.box = V.preview && V.preview.part ? V.preview.part : null;
-  viewer.layers = layers; viewer.zslice = V.mode === "slice" ? V.z : null;
-  syncShapes();
+  return layers;
 }
 // outlines as polygons, asked once per plane; until they are there the previous ones stay
 function polys(kind, extra = "") {
@@ -566,8 +577,10 @@ function polys(kind, extra = "") {
         if (kind !== "cells" && $("smooth").checked) { $("smooth").checked = false; status(`${e.message}: outlines along the pixels`, true); syncLayers(); }
       });
   }
-  if (have) V.polysPrev[name] = have;
-  return have || V.polysPrev[name] || null;
+  // until they are there: those of another slice of the same analysis (not of an analysis before: elsewhere)
+  const same = `${V.preview.key}|${V.id}|${V.t}`, prev = V.polysPrev[name];
+  if (have) V.polysPrev[name] = { same, polys: have };
+  return have || (prev && prev.same === same ? prev.polys : null);
 }
 function syncShapes() {
   const p = V.preview;
@@ -629,8 +642,9 @@ async function runPreview(segment = false) {
       const a = await (await api("/api/activity")).json();
       if (!previewBusy || !a.busy) return;
       const secs = a.seconds >= 2 ? ` · ${Math.round(a.seconds)} s` : "";
-      if (a.steps) best = Math.max(best, (a.step - 0.5) / a.steps);
-      status(`${a.text}…${secs}`, false, a.steps || best ? best : -1, true);  // once it shows how far, it never falls back
+      // within a step: how far the network or the deconvolution is, when it says (iterations, slices)
+      if (a.steps) best = Math.max(best, (a.step - (a.part !== undefined ? 1 - a.part : 0.5)) / a.steps);
+      status(`${a.text}${a.detail ? ` · ${a.detail}` : "…"}${secs}`, false, a.steps || best ? best : -1, true);  // once it shows how far, it never falls back
     } catch { /* the answer of the analysis itself reports problems */ }
   }, 300);
   try {
@@ -646,9 +660,9 @@ async function runPreview(segment = false) {
       followDetection(r);
       if (V.wantView) { const w = V.wantView; V.wantView = null; if (canShow(w)) setFiltered(w); }
       if (V.filtered) renderChannels(); renderCellColor(); syncMode(); syncLayers(); previewInfo(); selectCell(V.sel, V.selPt);
-      const secs = (performance.now() - start) / 1000;
+      const secs = (performance.now() - start) / 1000, why = r.segment_only ? "" : noDecon(r);
       status(`Ready · ${r.cells} ${r.cells === 1 ? "cell" : "cells"}${r.channels.map((c) => `, ${c.foci} foci in channel ${c.channel}`).join("")}`
-        + ` · ${r.segment_only ? "segmented" : "analyzed"} in ${secs < 10 ? secs.toFixed(1) : Math.round(secs)} s`);
+        + ` · ${r.segment_only ? "segmented" : "analyzed"} in ${secs < 10 ? secs.toFixed(1) : Math.round(secs)} s` + (why ? ` · ${why}` : ""), !!why);
     } else status("");
   } catch (e) {
     if (e.message === "stopped") { previewAgain = null; status("Stopped"); } else status(e.message, true);
@@ -952,12 +966,19 @@ function followDetection(r) {
   if (on === "deconvolved" && V.filtered !== "deconvolved") setFiltered("deconvolved");
   else if (on === "raw" && V.filtered === "deconvolved") setFiltered("");
 }
+// why Deconvolve is on but nothing was deconvolved (the file lacks what it needs), from the remarks of the analysis
+function noDecon(r) {
+  if (!S.settings.foci_general?.deconvolve || (r.channels || []).some((c) => c.deconvolved)) return "";
+  return (r.remarks || []).find((x) => x.includes("no deconvolution")) || "";
+}
 function canShow(mode) { return !!(V.preview && (V.preview.channels || []).some((x) => x[mode])); }
 function setFiltered(mode) {
   if (mode && !canShow(mode)) {
     const fs = S.settings.foci || [];
     if (mode === "deconvolved" && !S.settings.foci_general?.deconvolve) {
       status("No deconvolved image: switch on Deconvolve (Foci, Advanced)", true);
+    } else if (mode === "deconvolved" && V.preview && !V.preview.segment_only && noDecon(V.preview)) {
+      status(`No deconvolved image: ${noDecon(V.preview).replace(/^channel \d+: no deconvolution: /, "")}`, true);
     } else if (mode === "filtered" && fs.length && fs.every((f) => f.method === "spotiflow")) {
       status("No filtered image: Spotiflow finds the foci without the filter", true);
     } else if (V.id && !V.preview?.segment_only) {
@@ -1386,6 +1407,34 @@ $("upd-check").onclick = async () => {
 };
 
 // ---------------------------------------------------------------- start
+/* Opened as a window of its own (?window, from the program): as high as the screen and as wide as makes the
+   viewer square, in the middle. Once: the browser would otherwise keep the size it remembered. */
+async function fitWindow() {
+  if (!new URLSearchParams(location.search).has("window")) return;
+  history.replaceState(null, "", location.pathname + location.hash);
+  const viewerBox = () => {  // the viewer of the Analyze page, also while another page is shown (no repaint in between)
+    const pages = [...document.querySelectorAll(".page")], was = pages.map((p) => p.hidden);
+    pages.forEach((p) => { p.hidden = p.id !== "page-analyze"; });
+    const r = $("canvas-wrap").getBoundingClientRect();
+    pages.forEach((p, i) => { p.hidden = was[i]; });
+    return r;
+  };
+  const sw = screen.availWidth, sh = screen.availHeight, left = screen.availLeft || 0, top = screen.availTop || 0;
+  const settle = () => new Promise((ok) => setTimeout(ok, 300));
+  try {
+    let w = Math.min(sw, window.outerWidth);
+    window.moveTo(left, top); window.resizeTo(w, sh); await settle();
+    for (let i = 0; i < 3; i++) {  // again when the bar above the viewer wraps differently at the new width
+      const r = viewerBox();
+      const want = Math.round(Math.max(900, Math.min(sw, window.outerWidth + r.height - r.width)));
+      if (Math.abs(want - window.outerWidth) < 4) break;
+      w = want;
+      window.resizeTo(w, sh); window.moveTo(left + Math.round((sw - w) / 2), top); await settle();
+    }
+  } catch { /* a browser tab cannot be resized: it stays as it is */ }
+}
+fitWindow();
+
 window.FA = { viewer, V, S };  // for looking at the state from the browser console
 initResults({
   openCell: async (id, frame, x, y, width) => {  // from a clicked point on the Results page
@@ -1405,4 +1454,6 @@ initResults({
   } catch (e) { status(e.message, true); }
   /* the check runs in the background on the server (at start, and when asked here, at most every 6 hours) */
   loadUpdate(); setTimeout(loadUpdate, 20000); setInterval(loadUpdate, 3600 * 1000);
+  /* the program stops 5 minutes after the last window is closed: this tells it a window is open */
+  setInterval(() => api("/api/alive").catch(() => {}), 30000);
 })();

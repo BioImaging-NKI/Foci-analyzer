@@ -63,6 +63,10 @@ def _app_browser() -> str | None:
     return next((found[n] for n in order if n in found), None)
 
 
+# s: the program stops this long after the last window was closed (a window asks every 30 s); for tests shorter
+UNUSED_STOP = float(os.environ.get("FOCI_ANALYZER_UNUSED_STOP") or 300)
+
+
 def own_window_wanted() -> bool:
     """The choice on the Settings page (Program): a window of its own (the default) or a tab."""
     try:
@@ -80,7 +84,9 @@ def open_window(url: str) -> None:
         try:
             flags = (getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
                      if sys.platform == "win32" else 0)
-            subprocess.Popen([exe, f"--app={url}", "--start-maximized"], stdin=subprocess.DEVNULL,
+            # ?window: the page sizes the window itself (as high as the screen, the viewer square); a size
+            # given here is ignored when the browser remembers one for this window
+            subprocess.Popen([exe, f"--app={url}?window"], stdin=subprocess.DEVNULL,
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True,
                              creationflags=flags, start_new_session=sys.platform != "win32")
             return
@@ -271,6 +277,10 @@ def main(argv: list[str] | None = None) -> int:
     try:
         while serving.is_alive():  # /api/quit stops serve_forever
             serving.join(0.5)
+            if app.unused_for() > UNUSED_STOP:  # every window closed: stop, so nothing keeps running unseen
+                print(f"No window for {UNUSED_STOP:.0f} s: Foci Analyzer stops.")
+                models.stop_all()
+                httpd.shutdown()
     except KeyboardInterrupt:
         httpd.shutdown()
     finally:

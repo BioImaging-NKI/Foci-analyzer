@@ -96,6 +96,29 @@ def _columns(df) -> dict:
     return {c: [row[j] for row in d["data"]] for j, c in enumerate(d["columns"])}
 
 
+_grown_cache: OrderedDict = OrderedDict()
+_grown_lock = threading.Lock()
+
+
+def _grown(r: pipeline.FrameResult, d: float) -> np.ndarray:
+    """The cells of a result grown by the distance `d` (the dashed outline), made once per result and distance:
+    growing a large 3D stack takes seconds, and was done again for every slice looked at and for the smooth
+    outlines, while the window showed the outline of before (elsewhere) or none."""
+    if r.grown is not None and r.grown_by == d:  # made by the analysis
+        return r.grown
+    key = (r.key, r.offset, id(r.labels), d)
+    with _grown_lock:
+        if key in _grown_cache:
+            _grown_cache.move_to_end(key)
+            return _grown_cache[key]
+    out = an.expand(r.labels, r.cal, d)
+    with _grown_lock:
+        _grown_cache[key] = out
+        while len(_grown_cache) > 2:
+            _grown_cache.popitem(last=False)
+    return out
+
+
 class App:
     """What the window works on: the settings, the experiment, the opened images and the results."""
 
@@ -127,6 +150,7 @@ class App:
         self.install = {"network": "", "running": False, "lines": [], "ok": None}
         self.updates = updates.Preferences(home() / "updates.json")
         self.updating = {"state": "", "done": 0, "total": 0, "error": ""}  # "", downloading, restarting, failed
+        self.last_seen: float | None = None  # the last request of a window (time.monotonic), for stopping unused
         self.port = 0
         self.stop_server = None  # set by cli.main: stops serving (after handing over to the update)
         self._load()
@@ -678,6 +702,13 @@ class App:
         except ValueError as e:
             raise ApiError(f"no estimate: {e}") from e
 
+    def unused_for(self) -> float:
+        """Seconds since the last request of a window: 0 while there has never been one (started without a window,
+        so nobody can close it), while Analyze all images runs, and during an update."""
+        if self.last_seen is None or self.progress.running or self.updating["state"] in ("downloading", "restarting"):
+            return 0.0
+        return time.monotonic() - self.last_seen
+
     def activity(self) -> dict:
         """What the analysis of the shown image is doing now (for the status bar)."""
         now = self.cache.now
@@ -685,10 +716,11 @@ class App:
             return {"busy": False}
         name, note, step, steps, start = now
         network = next((m for m in ("cellpose", "instanseg", "stardist", "spotiflow") if m in note.lower()), "")
-        if network and not models.warm(network):
+        if network and not models.warm(network) and self.cache.part is None:
             note += ": starting the network, the first time can take up to a minute"
+        part = self.cache.part
         return {"busy": True, "stage": name, "text": note, "step": step, "steps": steps,
-                "seconds": time.time() - start}
+                "seconds": time.time() - start, **({"part": part[0], "detail": part[1]} if part else {})}
 
     def stored(self, image_id: str, t: int) -> pipeline.FrameResult | None:
         """Frame t as the last batch run left it, when that run used the current settings; else None."""
@@ -859,7 +891,7 @@ class App:
             lut[r.cells["cell"].to_numpy()] = np.nan_to_num(code).astype(np.uint16)
             return lut[r.labels]
         if kind == "reach":
-            return an.expand(r.labels, r.cal, float(q.get("d", 0)))
+            return _grown(r, float(q.get("d", 0)))
         raise ApiError("no such overlay")
 
     def contours(self, q: dict) -> bytes:
@@ -878,9 +910,7 @@ class App:
         if out is None:
             lab = self._overlay_labels(r, kind, q, z)
             small = lab[0] if lab.shape[0] == 1 else (lab[z] if isinstance(z, int) else lab.max(0))
-            if kind == "reach":  # one outline around every group of touching grown cells
-                from scipy import ndimage as ndi
-                small = ndi.label(small > 0)[0]
+            # reach: one outline per grown cell, so where two meet shows which cell a focus counts for
             if len(np.unique(small)) > 40001:
                 raise ApiError("too many objects for smooth outlines", 413)
             parts, shift = [], np.array([r.offset[0] + r.border, r.offset[1] + r.border], np.float32)
@@ -1140,6 +1170,7 @@ def make_handler(app: App):
         def _api(self, call):
             if not self._allowed():
                 return self._json({"error": "not allowed"}, 403)
+            app.last_seen = time.monotonic()  # a window is there (it asks /api/alive every 30 s)
             try:
                 call()
             except ApiError as e:
@@ -1174,6 +1205,7 @@ def make_handler(app: App):
                 return self._send(200, (static / name).read_bytes(), ctype)
             gets = {
                 "/api/state": lambda: self._json(app.state()),
+                "/api/alive": lambda: self._json({}),
                 "/api/image/info": lambda: self._json(app.image_info(q.get("path", ""))),
                 "/api/image/region": lambda: self._binary(app.region(q)),
                 "/api/overlay": lambda: self._binary(app.overlay(q)),

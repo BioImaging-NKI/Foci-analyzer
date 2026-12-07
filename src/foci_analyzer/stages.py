@@ -34,6 +34,12 @@ class StageCache:
         self.seconds: dict[str, float] = {}  # time spent per stage name
         self.canceled = False  # set to stop the analysis before its next stage
         self.now: tuple | None = None  # the stage being computed: name, note, step, of steps, start time
+        self.part: tuple | None = None  # how far that stage is, when it says: (fraction, text)
+
+    def report(self, done: float, total: float, text: str = "") -> None:
+        """How far the stage being computed is (from a network or the deconvolution), for the status bar."""
+        if self.now is not None and total > 0:
+            self.part = (min(1.0, max(0.0, done / total)), text)
 
     def run(self, name: str, params: dict, inputs: tuple[str, ...], compute: Callable[[], Any],
             note: str = "", step: tuple[int, int] = (0, 0)) -> tuple[str, Any]:
@@ -50,11 +56,11 @@ class StageCache:
         if self.canceled:
             raise Canceled("stopped")
         start = time.perf_counter()
-        self.now = (name, note or name, step[0], step[1], time.time())
+        self.now, self.part = (name, note or name, step[0], step[1], time.time()), None
         try:
             value = compute()
         finally:
-            self.now = None
+            self.now = self.part = None
         self.seconds[name] = self.seconds.get(name, 0.0) + time.perf_counter() - start
         with self._lock:
             self._items[key] = value

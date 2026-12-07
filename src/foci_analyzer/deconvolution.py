@@ -232,11 +232,11 @@ def _torch_python() -> str:
 
 
 def deconvolve(img: np.ndarray, kernel: np.ndarray, iterations: int, engine: str = "auto",
-               stop=None) -> tuple[np.ndarray, str]:
+               stop=None, progress=None) -> tuple[np.ndarray, str]:
     """The deconvolved image (Z, Y, X; float32) and where it ran ("graphics card (cuda)", "processor", ...).
 
     engine: "auto" (the models environment when it has PyTorch, else numpy), "torch" or "numpy". stop: asked
-    during the computation; True stops it (stages.Canceled). Cancel in the window also ends the models process:
+    during the computation; True stops it (stages.Canceled). progress(done, total, text): after every iteration. Cancel in the window also ends the models process:
     that stops the computation on the graphics card, and is not a reason to start again on the processor."""
     from .stages import Canceled
     img = np.asarray(img, np.float32)
@@ -245,7 +245,7 @@ def deconvolve(img: np.ndarray, kernel: np.ndarray, iterations: int, engine: str
     if py:
         try:
             out, info = models.worker(python=py).call("deconvolve", {"img": img, "psf": kernel},
-                                                      {"iterations": int(iterations), "background": bg})
+                                                      {"iterations": int(iterations), "background": bg}, progress)
             dev = info.get("device", "")
             where = {"cuda": "graphics card", "mps": "graphics chip"}.get(dev, "processor")
             return out["img"], f"{where} (PyTorch)"
@@ -256,7 +256,7 @@ def deconvolve(img: np.ndarray, kernel: np.ndarray, iterations: int, engine: str
                 raise
             print(f"deconvolution in the models environment failed, now on the processor: {e}", file=sys.stderr)
     try:
-        out = core.deconvolve(img, kernel, iterations, bg, core.NumpyBackend(), NUMPY_MAX_VOXELS, stop=stop)
+        out = core.deconvolve(img, kernel, iterations, bg, core.NumpyBackend(), NUMPY_MAX_VOXELS, progress, stop)
     except core.Canceled:
         raise Canceled("stopped") from None
     return out, "processor"
