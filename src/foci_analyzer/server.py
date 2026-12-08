@@ -151,6 +151,7 @@ class App:
         self.updates = updates.Preferences(home() / "updates.json")
         self.updating = {"state": "", "done": 0, "total": 0, "error": ""}  # "", downloading, restarting, failed
         self.last_seen: float | None = None  # the last request of a window (time.monotonic), for stopping unused
+        self.closed = False  # that last request was a window's goodbye (closed or reloading)
         self.port = 0
         self.stop_server = None  # set by cli.main: stops serving (after handing over to the update)
         self._load()
@@ -1173,6 +1174,7 @@ def make_handler(app: App):
             if not self._allowed():
                 return self._json({"error": "not allowed"}, 403)
             app.last_seen = time.monotonic()  # a window is there (it asks /api/alive every 30 s)
+            app.closed = False
             try:
                 call()
             except ApiError as e:
@@ -1265,6 +1267,13 @@ def make_handler(app: App):
                 "/api/settings/load": lambda: app.load_settings(body),
                 "/api/settings/save": lambda: app.save_settings(body),
             }
+            if path == "/api/bye":  # a window closes (sendBeacon: no headers of its own, so the key is in the URL)
+                host = (self.headers.get("Host") or "").split(":")[0]
+                key = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(self.path).query)).get("token", "")
+                if host not in ("127.0.0.1", "localhost") or not secrets.compare_digest(key, app.token):
+                    return self._json({"error": "not allowed"}, 403)
+                app.last_seen, app.closed = time.monotonic(), True
+                return self._send(204, b"", "text/plain")
             if path == "/api/quit":
                 def quit_():
                     self._json({"stopped": True})

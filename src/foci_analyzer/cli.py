@@ -63,8 +63,11 @@ def _app_browser() -> str | None:
     return next((found[n] for n in order if n in found), None)
 
 
-# s: the program stops this long after the last window was closed (a window asks every 30 s); for tests shorter
-UNUSED_STOP = float(os.environ.get("FOCI_ANALYZER_UNUSED_STOP") or 300)
+# s: the program stops this long after its last window said goodbye on closing (a reload comes back in time)
+CLOSED_STOP = float(os.environ.get("FOCI_ANALYZER_CLOSED_STOP") or 30)
+# s: and this long after the last word of any window when none said goodbye (the browser crashed). Not shorter:
+# a browser freezes a window that was long in the background (sleeping tabs), and then it asks nothing either
+UNUSED_STOP = float(os.environ.get("FOCI_ANALYZER_UNUSED_STOP") or 12 * 3600)
 
 
 def own_window_wanted() -> bool:
@@ -296,8 +299,9 @@ def main(argv: list[str] | None = None) -> int:
     try:
         while serving.is_alive():  # /api/quit stops serve_forever
             serving.join(0.5)
-            if app.unused_for() > UNUSED_STOP:  # every window closed: stop, so nothing keeps running unseen
-                print(f"No window for {UNUSED_STOP:.0f} s: Foci Analyzer stops.")
+            unused = app.unused_for()  # every window closed: stop, so nothing keeps running unseen
+            if unused > (CLOSED_STOP if app.closed else UNUSED_STOP):
+                print(f"No window for {unused:.0f} s: Foci Analyzer stops.")
                 models.stop_all()
                 httpd.shutdown()
     except KeyboardInterrupt:

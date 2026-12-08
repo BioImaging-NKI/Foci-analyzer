@@ -133,6 +133,20 @@ def _call(base, path, token, body=None):
         return r.read(), r.headers
 
 
+def test_window_goodbye(server):
+    """A closing window says goodbye (sendBeacon: the key in the URL); any later request of a window undoes it."""
+    base, app = server
+    assert app.unused_for() == 0 and not app.closed  # no window yet: nobody could close it
+    with pytest.raises(urllib.error.HTTPError) as e:
+        urllib.request.urlopen(urllib.request.Request(base + "/api/bye?token=wrong", data=b""))
+    assert e.value.code == 403 and not app.closed
+    with urllib.request.urlopen(urllib.request.Request(f"{base}/api/bye?token={app.token}", data=b"")) as r:
+        assert r.status == 204
+    assert app.closed and app.last_seen is not None
+    _call(base, "/api/alive", app.token)  # reloaded, or another window still open
+    assert not app.closed
+
+
 def test_server_end_to_end(server, tmp_path):
     base, app = server
     page = urllib.request.urlopen(base + "/").read().decode()

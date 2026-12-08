@@ -1479,6 +1479,12 @@ initResults({
   } catch (e) { status(e.message, true); }
   /* the check runs in the background on the server (at start, and when asked here, at most every 6 hours) */
   loadUpdate(); setTimeout(loadUpdate, 20000); setInterval(loadUpdate, 3600 * 1000);
-  /* the program stops 5 minutes after the last window is closed: this tells it a window is open */
-  setInterval(() => api("/api/alive").catch(() => {}), 30000);
+  /* the program stops 30 s after the last window says goodbye on closing, and 12 hours after the last word of any
+     window without one (a crashed browser). A window that the browser froze in the background asks nothing for
+     hours, without a goodbye: the program waits, and the window simply continues when it is used again */
+  const alive = () => api("/api/alive").catch(() => {});
+  setInterval(alive, 30000);
+  addEventListener("pagehide", () => { if (!leaving) navigator.sendBeacon(`/api/bye?token=${encodeURIComponent(window.TOKEN)}`); });
+  addEventListener("pageshow", (e) => { if (e.persisted) alive(); });  /* back from the browser's page cache */
+  document.addEventListener("resume", alive);  /* unfrozen */
 })();
