@@ -9,9 +9,13 @@ resolution that the zoom needs.
 
 - **Mouse wheel**: zoom; **drag**: move; **Fit** (++0++): the whole image; **100%**: one image pixel on one
   screen pixel. *Zoom*, left of these buttons, shows the current zoom.
+- When part of the image is outside the view, an overview in the top right corner shows the whole image with
+  the visible part outlined; click or drag in it to go elsewhere. Saved views leave it out.
 - **Ctrl** + wheel: the next or previous Z slice; **Alt** + wheel: the next or previous time frame.
-- **Slice** and **Max projection** (++p++ switches): one Z slice or the brightest value over Z. When the foci
-  are detected on another projection (extended depth of focus or sum), a third button shows that one.
+- The buttons after **View** change only what the viewer shows, not the analysis.
+- **Slice** and **Max projection** (++p++ switches): one Z slice or the brightest value over Z. A stack opens
+  on its middle slice. When the foci are detected on a projection, the viewer shows that projection after
+  **Analyze this image**; for extended depth of focus or sum a third button shows it.
 - Under the viewer, a stack has a **Z** slider (++comma++ and ++period++) for the slice, and a time-lapse a
   **T** slider (++bracket-left++ and ++bracket-right++) for the time frame, with a play button that steps
   through the frames (four per second, round and round; press it again to stop). In an image without frames
@@ -19,7 +23,10 @@ resolution that the zoom needs.
   Each time frame is analyzed on its own: with **Live** on, a frame you move to is analyzed as soon as the
   image has been analyzed in the viewer (or it is shown from the last **Analyze all images**); otherwise
   press **Analyze this image** (++a++) for it.
-- **Raw** and **Filtered** (++r++ switches): after **Analyze this image**, *Filtered* shows the foci channels as
+- **Raw**, **Filtered** and **Deconvolved** (++r++ switches). A view that does not exist yet is gray, in
+  italics; a click computes it: *Deconvolved* only deconvolves the shown image (no cells, no foci),
+  *Filtered* analyzes it. *Deconvolved* is there when *Deconvolve* is on (Foci, Advanced).
+  *Filtered* shows the foci channels as
   the foci are found in them: the image after the filter, in percent of the threshold (100 = exactly at the
   threshold). A focus is a peak above 100. The filtered channels have a contrast of their own (0 to 300 % to
   start with); the other channels stay as recorded. Useful to choose the *Foci size* and the *Threshold*. A

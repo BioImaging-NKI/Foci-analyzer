@@ -3,6 +3,7 @@
 // request) and label images (drawn as outlines). Markers and the scale bar are drawn on a 2D canvas on top.
 
 const TILE = 512, MAX_TILES = 320, MAX_REQUESTS = 6;
+const INSET = 150, INSET_MARGIN = 10;  // the overview in the top right corner when zoomed in: its long side (CSS px)
 
 const VS = `#version 300 es
 in vec2 a; uniform vec4 rect; uniform vec4 uvr; out vec2 uv;
@@ -163,13 +164,17 @@ export class Viewer {
       this.zoomAt(e.clientX - r.left, e.clientY - r.top, Math.pow(1.33, -e.deltaY / 100));
     }, { passive: false });
     const at = (e) => { const r = top.getBoundingClientRect(); return [(e.clientX - r.left - this.view.tx) / this.view.s, (e.clientY - r.top - this.view.ty) / this.view.s]; };
+    const local = (e) => { const r = top.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
     top.addEventListener("pointerdown", (e) => {
+      const p = this._insetAt(...local(e));
+      if (p) { drag = { inset: true }; top.setPointerCapture(e.pointerId); this._centerAt(...p); return; }  // the overview: go there
       // Shift + drag: a box that selects the cells in it (instead of moving the image)
       drag = { x: e.clientX, y: e.clientY, moved: 0, box: e.shiftKey && this.onbox ? at(e) : null };
       top.setPointerCapture(e.pointerId); if (!drag.box) top.classList.add("dragging");
     });
     top.addEventListener("pointermove", (e) => {
-      if (!drag) return;
+      if (!drag) { top.classList.toggle("on-inset", !!this._insetAt(...local(e))); return; }
+      if (drag.inset) { const r = this.insetRect; if (r) { const [px, py] = local(e); this._centerAt(Math.min(this.W, Math.max(0, (px - r.x) / r.k)), Math.min(this.H, Math.max(0, (py - r.y) / r.k))); } return; }
       if (drag.box) { drag.moved += Math.abs(e.clientX - drag.x) + Math.abs(e.clientY - drag.y); drag.x = e.clientX; drag.y = e.clientY; this.selBox = [...drag.box, ...at(e)]; this.requestDraw(); return; }
       const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
       drag.moved += Math.abs(dx) + Math.abs(dy); drag.x = e.clientX; drag.y = e.clientY;
@@ -177,6 +182,7 @@ export class Viewer {
     });
     top.addEventListener("pointerup", (e) => {
       top.classList.remove("dragging");
+      if (drag && drag.inset) { drag = null; return; }
       if (drag && drag.box && drag.moved >= 4 && this.selBox) {
         const [x0, y0, x1, y1] = this.selBox; this.selBox = null; this.requestDraw();
         this.onbox(Math.min(x0, x1), Math.min(y0, y1), Math.max(x0, x1), Math.max(y0, y1));
@@ -259,7 +265,7 @@ export class Viewer {
     const W =Math.max(1, Math.round(cw * dpr)), H = Math.max(1, Math.round(ch * dpr));
     for (const c of [this.canvas, this.top]) if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
     gl.viewport(0, 0, W, H); gl.clearColor(0.043, 0.051, 0.071, 1); gl.clear(gl.COLOR_BUFFER_BIT);
-    this.frame++; this.wanted = new Set();
+    this.frame++; this.wanted = new Set(); this.insetRect = null;
     if (this.W) {
       const { s, tx, ty } = this.view;
       const L = Math.min(this.maxLevel, Math.max(0, Math.floor(Math.log2(1 / (s * dpr)))));
@@ -298,13 +304,42 @@ export class Viewer {
           gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, t.tex); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
         }
       }
+      this._inset(gl, dpr, cw, ch);
     }
     this._trim(); this._top(dpr, cw, ch);
     if (this.onview) this.onview();
   }
-  // a PNG of what the viewer shows: the image layers and the markers and scale bar on top
+  // The overview: the whole image, small, in the top right corner, while part of it is outside the view; drawn
+  // from the coarsest tile of every image layer (always loaded). _top dims it outside the visible part.
+  _inset(gl, dpr, cw, ch) {
+    const { s, tx, ty } = this.view, f = 1 << this.maxLevel;
+    const outside = tx < -0.5 || ty < -0.5 || tx + this.W * s > cw + 0.5 || ty + this.H * s > ch + 0.5;
+    if (!outside || this.noInset || cw < 320 || ch < 240 || Math.ceil(this.W / f) > TILE || Math.ceil(this.H / f) > TILE) return;
+    const k = INSET / Math.max(this.W, this.H), w = this.W * k, h = this.H * k, x = cw - w - INSET_MARGIN, y = INSET_MARGIN;
+    this.insetRect = { x, y, w, h, k };
+    gl.enable(gl.SCISSOR_TEST);
+    gl.scissor(Math.floor(x * dpr), Math.floor((ch - y - h) * dpr), Math.ceil(w * dpr), Math.ceil(h * dpr));
+    gl.clearColor(0.043, 0.051, 0.071, 1); gl.clear(gl.COLOR_BUFFER_BIT); gl.disable(gl.SCISSOR_TEST);
+    const pr = this.pImage;
+    gl.useProgram(pr.p); gl.uniform1i(pr.u.tex, 0); gl.blendFunc(gl.ONE, gl.ONE);
+    gl.uniform4f(pr.u.rect, x / cw * 2 - 1, 1 - y / ch * 2, w / cw * 2, -h / ch * 2); gl.uniform4f(pr.u.uvr, 0, 0, 1, 1);
+    for (const layer of this.layers) {
+      if (!layer.on || layer.type !== "image") continue;
+      const t = this._tile(null, layer.key, this.maxLevel, 0, 0) || (layer.prevKey && this._tile(null, layer.prevKey, this.maxLevel, 0, 0));
+      if (!t) continue;
+      gl.uniform2f(pr.u.range, layer.lo, layer.hi); gl.uniform3fv(pr.u.color, layer.color);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, t.tex); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    }
+  }
+  _insetAt(px, py) {  // the image point under (px, py) in the overview, or null
+    const r = this.insetRect;
+    if (!r || px < r.x - 2 || py < r.y - 2 || px > r.x + r.w + 2 || py > r.y + r.h + 2) return null;
+    return [Math.min(this.W, Math.max(0, (px - r.x) / r.k)), Math.min(this.H, Math.max(0, (py - r.y) / r.k))];
+  }
+  _centerAt(x, y) { const [w, h] = this.size(), s = this.view.s; this.glide = null; this.view = { s, tx: w / 2 - x * s, ty: h / 2 - y * s }; this.requestDraw(); }
+  // a PNG of what the viewer shows: the image layers and the markers and scale bar on top (not the overview)
   snapshot() {
-    this.draw();  // the WebGL picture is only readable in the same task as it was drawn
+    this.noInset = true; this.draw(); this.noInset = false; this.requestDraw();  // the WebGL picture is only readable in the same task as it was drawn
     const out = document.createElement("canvas");
     out.width = this.canvas.width; out.height = this.canvas.height;
     const ctx = out.getContext("2d");
@@ -382,6 +417,16 @@ export class Viewer {
       ctx.fillStyle = "rgba(255,212,0,.12)"; ctx.strokeStyle = "#ffd400"; ctx.lineWidth = 1.2; ctx.setLineDash([5, 3]);
       ctx.fillRect(tx + Math.min(x0, x1) * s, ty + Math.min(y0, y1) * s, Math.abs(x1 - x0) * s, Math.abs(y1 - y0) * s);
       ctx.strokeRect(tx + Math.min(x0, x1) * s, ty + Math.min(y0, y1) * s, Math.abs(x1 - x0) * s, Math.abs(y1 - y0) * s); ctx.setLineDash([]);
+    }
+    const ir = this.insetRect;
+    if (ir) {  // the overview: the visible part clear, the rest dimmed, a thin frame
+      const x0 = Math.max(0, -tx / s), y0 = Math.max(0, -ty / s), x1 = Math.min(this.W, (cw - tx) / s), y1 = Math.min(this.H, (ch - ty) / s);
+      const v = [ir.x + x0 * ir.k, ir.y + y0 * ir.k, Math.max(3, (x1 - x0) * ir.k), Math.max(3, (y1 - y0) * ir.k)];
+      ctx.clearRect(ir.x - 2, ir.y - 2, ir.w + 4, ir.h + 4);  // no outlines or markers over it
+      const dim = new Path2D(); dim.rect(ir.x, ir.y, ir.w, ir.h); dim.rect(...v);
+      ctx.fillStyle = "rgba(0,0,0,.5)"; ctx.fill(dim, "evenodd");
+      ctx.strokeStyle = "rgba(255,255,255,.45)"; ctx.lineWidth = 1; ctx.strokeRect(ir.x - 0.5, ir.y - 0.5, ir.w + 1, ir.h + 1);
+      ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.5; ctx.strokeRect(...v);
     }
     if (this.pixelSize) {  // scale bar
       const um = 110 / s * this.pixelSize, e = Math.pow(10, Math.floor(Math.log10(um)));

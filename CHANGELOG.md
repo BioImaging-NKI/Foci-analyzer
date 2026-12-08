@@ -2,6 +2,24 @@
 
 Every entry says whether results change.
 
+## 2.0.0b12 (2026-12-08)
+
+Results do not change: everything here is in the viewer and the starting window.
+
+- Deconvolution progress counts the iterations on the graphics card too (they all seemed done at once, and
+  only the parts moved).
+- **Deconvolved** in the viewer deconvolves the shown image only: no cells and no foci. **Analyze this image**
+  reuses the deconvolution.
+- **Filtered** and **Deconvolved** are gray, in italics, until they exist; their tooltip says what a click does.
+- The bar above the viewer has two rows: the actions (image, Segment nuclei, Analyze this image, Visible part
+  only, Live), then what the viewer shows, after one **View** label. Each row stays on one line.
+- A stack opens on its middle slice, not on the max projection.
+- An overview in the top right corner of the viewer when zoomed in: the whole image, the visible part outlined;
+  click or drag in it to move there.
+- A starting window: small, in the middle of the screen, with a picture of the analysis (raw, filtered, nuclei,
+  foci found) made from a synthetic image (tools/splash/make_splash.py), the logo and the step in the middle, and a
+  progress bar along the bottom; then the full window, with the viewer square.
+
 ## 2.0.0b11 (2026-12-07)
 
 - Foci Analyzer stops by itself 5 minutes after its last window (or tab) was closed, so it no longer keeps running

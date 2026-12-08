@@ -18,8 +18,8 @@ image; **Choose…** picks another one.
 
 ## 2. Open an image
 
-Click an image in the list. The **Analyze** page opens with the image in the viewer, as a maximum
-projection. Nothing is analyzed yet: first check the settings on the left.
+Click an image in the list. The **Analyze** page opens with the image in the viewer (a stack on its middle
+slice; ++p++ shows the maximum projection). Nothing is analyzed yet: first check the settings on the left.
 
 ## 3. Check the settings
 

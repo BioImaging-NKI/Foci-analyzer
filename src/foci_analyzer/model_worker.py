@@ -298,10 +298,20 @@ def deconvolve(arrays, p):
     else:
         budget = int(p.get("max_voxels") or 2**25)
     img, psf = arrays["img"], arrays["psf"]
+
+    def report(done, total, text):
+        # the graphics card runs the queued work later: wait for it, else every iteration "is done" at once and
+        # the waiting comes at the end of each part
+        if device == "cuda":
+            torch.cuda.synchronize()
+        elif device == "mps":
+            torch.mps.synchronize()
+        _progress(done, total, text)
+
     while True:
         try:
             out = dc.deconvolve(img, psf, int(p["iterations"]), float(p["background"]), dc.TorchBackend(device), budget,
-                                progress=_progress)
+                                progress=report)
             break
         except RuntimeError as e:  # out of memory (torch.cuda.OutOfMemoryError is a RuntimeError)
             if device == "mps" and "out of memory" not in str(e).lower():

@@ -129,7 +129,10 @@ details.advanced > summary { cursor: pointer; color: var(--muted); font-size: 12
 #progress-text:empty { display: none; }
 
 #viewer { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
-#viewer-bar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+/* two rows: what acts (image, segment, analyze), then what the viewer shows */
+#viewer-bar { display: flex; flex-direction: column; gap: 6px; }
+.bar-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+#bar-view { gap: 10px; }
 #viewer-bar label, #mode-wrap, #filter-wrap { white-space: nowrap; }
 #viewer-bar .primary kbd { color: inherit; background: none; border-color: currentColor; opacity: .8; }
 /* the Z and T sliders under the viewer (as in napari): a plain track, no 'filled' part */
@@ -178,12 +181,15 @@ button.small-btn:hover { background: var(--accent); color: #fff; }
 .seg button { border-radius: 0; margin-left: -1px; } .seg button:first-child { border-radius: 6px 0 0 6px; margin-left: 0; }
 .seg button:last-child { border-radius: 0 6px 6px 0; } .seg button.on { background: var(--accent-strong); color: #fff; border-color: var(--accent-strong); }
 /* what the viewer shows (not an action): a label 'View' and a blue-gray instead of the green of the buttons that analyze */
-.view-label { color: var(--muted); font-size: 12.5px; margin-right: 5px; }
+.view-label { color: var(--muted); font-size: 12.5px; }
 .seg.view button.on { background: var(--view-on); border-color: var(--view-on); }
+/* a view that is not computed yet: a click computes it */
+.seg.view button.later:not(.on) { color: var(--muted); font-style: italic; }
 #canvas-wrap { flex: 1; min-height: 0; position: relative; background: var(--canvas); border-radius: 10px; overflow: hidden; }
 #canvas, #markers { position: absolute; inset: 0; width: 100%; height: 100%; }
 #markers { cursor: grab; touch-action: none; }
 #markers.dragging { cursor: grabbing; }
+#markers.on-inset { cursor: pointer; }
 #viewer-empty { position: absolute; inset: 0; display: grid; place-items: center; color: #8a92a6; pointer-events: none; }
 #cell-info table { font-size: 12.5px; color: var(--text); }
 #cell-info table td { border: 0; padding: 1px 8px 1px 0; vertical-align: top; }

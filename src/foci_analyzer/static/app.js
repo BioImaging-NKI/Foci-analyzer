@@ -208,7 +208,7 @@ function settingsChanged(delay = 300, full = false) {
   changeTimer = setTimeout(async () => {
     updateChannelColors(); renderOverlays(); syncMode(); segmentLabel();
     // the preview request also saves the settings; Live repeats what was done last (segmenting only, or all)
-    if (V.id && V.preview && $("live").checked) return runPreview(!full && !!V.preview.segment_only);
+    if (V.id && V.preview && $("live").checked) return runPreview(full ? false : lastKind());
     try {
       adoptSettings(await (await api("/api/settings", { settings: S.settings })).json());
       status(V.id ? "Settings saved · press Analyze this image (A) to see their effect" : "Settings saved");
@@ -448,7 +448,7 @@ async function openImage(id, analyze = false) {
     if (kept && kept.n === info.channels && kept.dtype === info.dtype && kept.scale === info.scale) {
       kept.ch.forEach((k, c) => { Object.assign(V.ch[c], { on: k.on, lo: k.lo, hi: k.hi }); V.ch[c].top = Math.min(top, Math.max(V.ch[c].top, k.hi + 1)); });
     }
-    if (info.slices === 1) V.mode = "mip";
+    V.mode = info.slices === 1 ? "mip" : "slice";  // a stack opens on its middle slice: the projection is a click (P) away
     $("z").max = info.slices - 1; $("z").value = V.z; $("t").max = info.frames - 1; $("t").value = 0; sizeThumbs();
     $("viewer-empty").hidden = true; showCell(null);
     // offered when the visible part can be smaller than the image (it is at least 1024 × 1024 pixels); on by
@@ -630,10 +630,15 @@ let previewBusy = false, previewAgain = null;
 function segmentLabel() {  // the button names what is segmented
   if (S.settings && S.settings.image) $("segment-label").textContent = S.settings.image.cell_channel ? "Segment cells" : "Segment nuclei";
 }
+// what was done last for the shown image, to repeat (Live): all (false), the cells only (true), or "deconvolve"
+function lastKind() { return V.preview?.deconvolve_only ? "deconvolve" : !!V.preview?.segment_only; }
+// segment: false analyzes, true finds the cells only, "deconvolve" only deconvolves the foci channels (to look at)
 async function runPreview(segment = false) {
   if (!V.id) { status("Choose an image first", true); return; }
   if (previewBusy) { previewAgain = segment; return; }
-  previewBusy = true; status(segment ? "Segmenting the shown image…" : "Analyzing the shown image…", false, -1, true);
+  const decon = segment === "deconvolve";
+  previewBusy = true;
+  status(decon ? "Deconvolving the shown image…" : segment ? "Segmenting the shown image…" : "Analyzing the shown image…", false, -1, true);
   const id = V.id, t = V.t, start = performance.now();
   let best = 0;  // stages of several channels run side by side: the bar only moves forward
   // what the server is doing, asked a few times per second while it works
@@ -648,7 +653,7 @@ async function runPreview(segment = false) {
     } catch { /* the answer of the analysis itself reports problems */ }
   }, 300);
   try {
-    const r = await (await api("/api/preview", { path: id, t, settings: S.settings, box: visiblePart(), segment })).json();
+    const r = await (await api("/api/preview", { path: id, t, settings: S.settings, box: visiblePart(), segment: segment === true, deconvolve: decon })).json();
     const cand = await Promise.all(r.channels.map(async (ch) =>
       new Float32Array(await (await api(`/api/candidates?path=${encodeURIComponent(id)}&t=${t}&ch=${ch.channel}`)).arrayBuffer())));
     viewed[id] = JSON.stringify(S.settings);
@@ -660,9 +665,10 @@ async function runPreview(segment = false) {
       followDetection(r);
       if (V.wantView) { const w = V.wantView; V.wantView = null; if (canShow(w)) setFiltered(w); }
       if (V.filtered) renderChannels(); renderCellColor(); syncMode(); syncLayers(); previewInfo(); selectCell(V.sel, V.selPt);
-      const secs = (performance.now() - start) / 1000, why = r.segment_only ? "" : noDecon(r);
-      status(`Ready · ${r.cells} ${r.cells === 1 ? "cell" : "cells"}${r.channels.map((c) => `, ${c.foci} foci in channel ${c.channel}`).join("")}`
-        + ` · ${r.segment_only ? "segmented" : "analyzed"} in ${secs < 10 ? secs.toFixed(1) : Math.round(secs)} s` + (why ? ` · ${why}` : ""), !!why);
+      const secs = (performance.now() - start) / 1000, why = r.segment_only ? "" : noDecon(r), took = secs < 10 ? secs.toFixed(1) : Math.round(secs);
+      if (r.deconvolve_only) status(why ? `Not deconvolved · ${why}` : `Ready · deconvolved in ${took} s (Analyze this image finds the cells and foci)`, !!why);
+      else status(`Ready · ${r.cells} ${r.cells === 1 ? "cell" : "cells"}${r.channels.map((c) => `, ${c.foci} foci in channel ${c.channel}`).join("")}`
+        + ` · ${r.segment_only ? "segmented" : "analyzed"} in ${took} s` + (why ? ` · ${why}` : ""), !!why);
     } else status("");
   } catch (e) {
     if (e.message === "stopped") { previewAgain = null; status("Stopped"); } else status(e.message, true);
@@ -685,6 +691,11 @@ function countAbove(pts, thr) {  // heights are sorted from high to low
 function previewInfo() {
   const p = V.preview, box = $("preview-info");
   if (!p) { box.replaceChildren(V.id ? "Not analyzed yet. Check the settings, then press Analyze this image (A)." : ""); return; }
+  if (p.deconvolve_only) {  // only deconvolved, to look at: no cells or foci yet
+    box.replaceChildren(el("div", {}, "Deconvolved only. Press Analyze this image (A) for the cells and foci."),
+      ...p.remarks.map((r) => el("div", { textContent: r })));
+    return;
+  }
   const lines = [p.stored ? el("div", { class: "sub", style: "margin-left:0", textContent: "From the last run of Analyze all images:" }) : null,
     p.part ? el("div", { class: "sub", style: "margin-left:0", textContent: "Of the part inside the dashed frame only:" }) : null, el("div", {}, el("b", { textContent: `${p.cells} ${p.cells === 1 ? "cell" : "cells"}` }))];
   p.channels.forEach((ch, i) => {
@@ -871,6 +882,20 @@ function syncMode() {
   // the slice and its depth (from the first slice), or, in a projection, that all slices are in it
   $("z-label").textContent = !i ? "" : V.mode !== "slice" ? `all ${i.slices}`
     : `${V.z + 1} / ${i.slices}` + (i.z_spacing ? ` · ${(V.z * i.z_spacing).toFixed(i.z_spacing < 1 ? 2 : 1)} ${i.unit}` : ""); $("t-label").textContent = i ? `${V.t + 1} / ${i.frames}` : "";
+  syncViewButtons();
+}
+// Filtered and Deconvolved stay in their place, muted while that image is not there yet: a click computes it
+const VIEW_TIPS = {
+  filtered: ["The foci channels after the filter, as a percentage of the threshold (100 = at the threshold)",
+    "Not there yet: a click analyzes the shown image (the scale of the filtered image comes from the noise in the nuclei)"],
+  deconvolved: ["The deconvolved foci channels (Deconvolve under Foci, Advanced)",
+    "Not there yet: a click deconvolves the shown image, without finding cells or foci"],
+};
+function syncViewButtons() {
+  for (const [mode, [ready, later]] of Object.entries(VIEW_TIPS)) {
+    const b = $("filter-mode").querySelector(`[data-f="${mode}"]`), there = canShow(mode);
+    b.classList.toggle("later", !there); b.title = there ? ready : later;
+  }
 }
 function setMode(mode) { if (!V.info || V.info.slices === 1) return; V.mode = mode; syncMode(); syncLayers(); }
 function nextMode() {
@@ -885,10 +910,10 @@ function setZ(z) { if (!V.info) return; V.z = Math.min(V.info.slices - 1, Math.m
 function setT(t) {
   if (!V.info) return;
   t = Math.min(V.info.frames - 1, Math.max(0, t)); if (t === V.t) return;
-  const had = V.preview && { segment_only: !!V.preview.segment_only };
+  const had = V.preview && { kind: lastKind() };
   V.t = t; $("t").value = t; V.preview = null; V.cand = []; V.sel = 0; V.multi.clear(); if (V.filtered) renderChannels(); renderCellColor(); syncMode(); syncLayers(); previewInfo(); selectCell(0, null);
   // with Live on, a frame of an image that was analyzed in the viewer is analyzed too (unless a batch run has it)
-  if (had && $("live").checked) runPreview(had.segment_only);
+  if (had && $("live").checked) runPreview(had.kind);
   else loadStored().then((ok) => { if (!ok && t === V.t && !V.preview && $("live").checked && viewed[V.id]) runPreview(); });
 }
 $("mode").addEventListener("click", (e) => { if (e.target.dataset.mode) setMode(e.target.dataset.mode); });
@@ -981,12 +1006,12 @@ function setFiltered(mode) {
       status(`No deconvolved image: ${noDecon(V.preview).replace(/^channel \d+: no deconvolution: /, "")}`, true);
     } else if (mode === "filtered" && fs.length && fs.every((f) => f.method === "spotiflow")) {
       status("No filtered image: Spotiflow finds the foci without the filter", true);
-    } else if (V.id && !V.preview?.segment_only) {
+    } else if (V.id && (mode === "deconvolved" || !V.preview?.segment_only)) {
       // not there yet, or results of Analyze all images (they hold the foci, not these images): analyze this image,
       // then show it
       V.wantView = mode;
-      status(`Analyzing this image for the ${mode} image…`);
-      runPreview();
+      // the deconvolved image needs no cells or foci: only that is computed (an analysis later takes it from the cache)
+      runPreview(mode === "deconvolved" ? "deconvolve" : false);
       return;
     } else status("Press Analyze this image first", true);
     mode = "";
@@ -1113,7 +1138,7 @@ $("load-settings").onclick = async () => {
     S.settings = r.settings; renderSettings(); updateChannelColors();
     status(`Settings loaded from ${r.path}`);
     segmentLabel();
-    if (V.id && V.preview && $("live").checked) runPreview(!!V.preview.segment_only);
+    if (V.id && V.preview && $("live").checked) runPreview(lastKind());
   } catch (e) { status(e.message, true); }
 };
 $("save-settings").onclick = () => saved("the settings", () => api("/api/settings/save", { settings: S.settings }));

@@ -539,10 +539,10 @@ class App:
 
     # ---- analysis of the image in the viewer
     def frame(self, image_id: str, t: int, only_candidates: bool = False, box: list | None = None,
-              segment_only: bool = False) -> pipeline.FrameResult:
+              segment_only: bool = False, deconvolve_only: bool = False) -> pipeline.FrameResult:
         """Analyze frame t of an image; `box` (x0, y0, x1, y1 in pixels) limits it to a part, for the preview.
         segment_only: the cells only. A part inside a part segmented before with the same settings takes its
-        cells from there instead of segmenting again."""
+        cells from there instead of segmenting again. deconvolve_only: the deconvolved foci channels, to look at."""
         im = self.image(image_id)
         if not 0 <= t < im.info.frames:
             raise ApiError("outside the image")
@@ -566,11 +566,11 @@ class App:
         try:
             with self.compute_lock:
                 r = pipeline.analyze_frame(self.cache, key, data, im.info, settings, only_candidates, segment_only,
-                                           known)
+                                           known, deconvolve_only)
         except ValueError as e:
             raise ApiError("stopped" if self.cache.canceled else str(e)) from e
         r.offset = offset
-        if known is None:
+        if known is None and not deconvolve_only:
             with self.lock:
                 self._segs[seg_key + (x0, y0)] = (r.labels, r.border, r.binning)
                 while len(self._segs) > 8:
@@ -752,7 +752,8 @@ class App:
                 while len(self.last) > 3:
                     self.last.popitem(last=False)
         else:
-            self.frame(image_id, t, box=body.get("box"), segment_only=bool(body.get("segment")))
+            self.frame(image_id, t, box=body.get("box"), segment_only=bool(body.get("segment")),
+                       deconvolve_only=bool(body.get("deconvolve")))
         return self._payload(self.last_result(image_id, t), bool(body.get("stored")), bool(body.get("box")))
 
     def _payload(self, r: pipeline.FrameResult, stored: bool, box: bool = False) -> dict:
@@ -777,6 +778,7 @@ class App:
                 "remarks": r.remarks, "pixel_size": r.cal.pixel_size, "binning": r.binning, "border": r.border,
                 "table": _columns(r.cells), "coloc": coloc, "dimension": self.settings.foci_general.dimension, "offset": list(r.offset),
                 "stored": stored, "segment_only": not r.channels and "focus" not in r.foci,
+                "deconvolve_only": r.key.endswith("|deconvolved"),
                 "part": [r.offset[0], r.offset[1], r.labels.shape[2] * r.binning + 2 * r.border,
                          r.labels.shape[1] * r.binning + 2 * r.border] if r.offset != (0, 0) or box else None}
 

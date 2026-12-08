@@ -152,14 +152,44 @@ def _segment(data: np.ndarray, cal: an.Calibration, s: Settings, name: str,
     return an.filter_labels(labels, cal, seg.min_diameter, seg.max_diameter, seg.exclude_on_edges), notes
 
 
+def _deconvolved(cache: StageCache, k_prep: str, data: np.ndarray, info: ImageInfo, cal: an.Calibration, general,
+                 fc, remarks: list[str], step: tuple[int, int]) -> tuple[str | None, np.ndarray | None, str]:
+    """Foci channel `fc` deconvolved, when Deconvolve is on and the image allows it (else why not, in `remarks`):
+    the key of the stage, the deconvolved stack (or None), and the image to detect the foci in."""
+    if not general.deconvolve:
+        return None, None, "raw"
+    optics, notes = deconvolution.resolve(info, cal, general, fc)
+    on = general.detect_on
+    if on == "deconvolved, raw heights" and fc.method != "watershed":
+        on = "deconvolved"
+        remarks.append(f"channel {fc.channel}: 'deconvolved, raw heights' is for the watershed method; "
+                       "the foci are detected in the deconvolved image")
+    if optics is None:
+        remarks.append(f"channel {fc.channel}: " + "; ".join(notes))
+        return None, None, on
+    its = deconvolution.iterations_for(optics.modality, general.dimension, general.iterations, cal.pixel_size)
+
+    def run_decon(ch=fc.channel):
+        k = deconvolution.psf(optics, cal.pixel_size, cal.z_spacing, data.shape[1])
+        return deconvolution.deconvolve(data[ch - 1], k, its, stop=lambda: cache.canceled, progress=cache.report)
+
+    k_dec, (dstack, where) = cache.run(
+        "deconvolve", {"ch": fc.channel, "optics": asdict(optics), "it": its}, (k_prep,), run_decon,
+        f"Deconvolving channel {fc.channel}", step)
+    remarks.append(f"channel {fc.channel} deconvolved: {optics.describe()}, {its} iterations, on the "
+                   f"{where}" + (f" ({'; '.join(notes)})" if notes else ""))
+    return k_dec, dstack, on
+
+
 def analyze_frame(cache: StageCache, image_key: str, data: np.ndarray, info: ImageInfo, s: Settings,
                   only_candidates: bool = False, segment_only: bool = False,
-                  labels: np.ndarray | None = None) -> FrameResult:
+                  labels: np.ndarray | None = None, deconvolve_only: bool = False) -> FrameResult:
     """Analyze one frame (`data`: C, Z, Y, X). `image_key` names the pixels (path, change time and frame).
 
     segment_only: the cells only, without foci (channels and the table of foci empty). labels: the cells as an
     earlier segmentation found them (a part of it, in the coordinates of the prepared image), used instead of
-    segmenting again."""
+    segmenting again. deconvolve_only: only the foci channels deconvolved, to look at (no cells, no foci); the
+    same stage as in the analysis, which then takes it from the cache."""
     remarks: list[str] = []
     if info.unit != "µm":
         remarks.append("no pixel size in the file: the sizes in µm in the settings are read as pixels")
@@ -169,9 +199,26 @@ def analyze_frame(cache: StageCache, image_key: str, data: np.ndarray, info: Ima
         # cells in 3D and foci on a projection do not fit together: a projected focus has no slice to be in
         s = replace(s, foci_general=replace(s.foci_general, dimension="3D"))
         remarks.append("the cells are segmented in 3D, so the foci are detected in 3D as well")
-    steps = 3 if segment_only else 2 + 3 * len(s.foci) + (0 if only_candidates else 2)
+    steps = 3 if segment_only else 1 + len(s.foci) if deconvolve_only else 2 + 3 * len(s.foci) + (0 if only_candidates else 2)
     k_prep, (data, cal, border) = cache.run("prepare", asdict(s.image) | {"k": "p"}, (image_key,),
                                             lambda: _prepare(data, info, s), "Preparing the image", (1, steps))
+    if deconvolve_only:
+        channels = []
+        for n, fc in enumerate(s.foci):
+            if fc.channel > data.shape[0]:
+                raise ValueError(f"the image has no channel {fc.channel}")
+            _, dstack, _ = _deconvolved(cache, k_prep, data, info, cal, s.foci_general, fc, remarks, (2 + n, steps))
+            res = ChannelResult(fc.channel, fc.method, 0.0, 0.0, 0.0, "", np.zeros((0, 3), np.int64),
+                                np.zeros(0, np.float32), np.zeros(0, np.int64))
+            res.raw = an.project(data[fc.channel - 1], s.foci_general.dimension)
+            if dstack is not None:
+                res.deconvolved = an.project(dstack, s.foci_general.dimension)
+                if dstack.shape[0] > 1 and res.deconvolved.shape[0] == 1:
+                    res.deconvolved_stack = dstack
+            channels.append(res)
+        empty = pd.DataFrame()
+        return FrameResult(f"{k_prep}|deconvolved", cal, s.image.xy_binning, border,
+                           np.zeros((1, *data.shape[-2:]), np.int32), channels, empty, empty, remarks)
     seg_params = asdict(s.segmentation) | {"n": s.image.nuclei_channel, "c": s.image.cell_channel}
     what = "cells" if s.image.cell_channel else "nuclei"
     known = labels
@@ -209,29 +256,7 @@ def analyze_frame(cache: StageCache, image_key: str, data: np.ndarray, info: Ima
         # deconvolution (an option): the foci are detected in the deconvolved image, or only their positions
         # (heights from the raw image), or in the raw image (Detection image). The intensities are always
         # measured in the raw image.
-        k_dec, dstack, on = None, None, "raw"
-        if general.deconvolve:
-            optics, notes = deconvolution.resolve(info, cal, general, fc)
-            on = general.detect_on
-            if on == "deconvolved, raw heights" and fc.method != "watershed":
-                on = "deconvolved"
-                remarks.append(f"channel {fc.channel}: 'deconvolved, raw heights' is for the watershed method; "
-                               "the foci are detected in the deconvolved image")
-            if optics is None:
-                remarks.append(f"channel {fc.channel}: " + "; ".join(notes))
-            else:
-                its = deconvolution.iterations_for(optics.modality, general.dimension, general.iterations, cal.pixel_size)
-
-                def run_decon(ch=fc.channel, optics=optics, its=its):
-                    k = deconvolution.psf(optics, cal.pixel_size, cal.z_spacing, data.shape[1])
-                    return deconvolution.deconvolve(data[ch - 1], k, its, stop=lambda: cache.canceled,
-                                                    progress=cache.report)
-
-                k_dec, (dstack, where) = cache.run(
-                    "deconvolve", {"ch": fc.channel, "optics": asdict(optics), "it": its}, (k_prep,), run_decon,
-                    f"Deconvolving channel {fc.channel}", (3 + 3 * n, steps))
-                remarks.append(f"channel {fc.channel} deconvolved: {optics.describe()}, {its} iterations, on the "
-                               f"{where}" + (f" ({'; '.join(notes)})" if notes else ""))
+        k_dec, dstack, on = _deconvolved(cache, k_prep, data, info, cal, general, fc, remarks, (3 + 3 * n, steps))
 
         # the detection image: the deconvolved image (Detection image: deconvolved), or the raw image; with
         # "deconvolved, raw heights" the positions come from the filtered deconvolved image (Fd), the rest from raw

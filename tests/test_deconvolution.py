@@ -260,3 +260,25 @@ def test_cancel_stops_and_does_not_fall_back(monkeypatch):
     monkeypatch.setattr(deconvolution.core, "deconvolve", lambda *a, **k: pytest.fail("fell back to the processor"))
     with pytest.raises(Canceled):
         deconvolution.deconvolve(img, k, 50)
+
+
+def test_deconvolve_only_for_viewing():
+    """The Deconvolved view needs no cells or foci: only the deconvolution runs, and the analysis afterwards takes
+    it from the cache."""
+    from foci_analyzer import pipeline
+    from foci_analyzer.stages import StageCache
+    from test_analysis import settings
+    data, info, _ = _synthetic()
+    s = settings()
+    s.foci_general.dimension = "max projection"
+    s.foci_general.deconvolve, s.foci_general.microscope = True, "widefield"
+    cache = StageCache()
+    r = pipeline.analyze_frame(cache, "k", data, info, s, deconvolve_only=True)
+    assert set(cache.computed) == {"prepare", "deconvolve"}  # no segmentation, no foci
+    n = cache.computed.count("deconvolve")
+    assert r.key.endswith("|deconvolved") and r.labels.max() == 0 and len(r.foci) == 0
+    ch = r.channels[0]
+    assert ch.deconvolved is not None and ch.deconvolved_stack is not None and len(ch.height) == 0
+    assert ch.summary()["deconvolved"] is not None
+    pipeline.analyze_frame(cache, "k", data, info, s)
+    assert cache.computed.count("deconvolve") == n and "segment" in cache.computed

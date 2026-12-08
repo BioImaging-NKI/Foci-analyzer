@@ -84,9 +84,9 @@ def open_window(url: str) -> None:
         try:
             flags = (getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
                      if sys.platform == "win32" else 0)
-            # ?window: the page sizes the window itself (as high as the screen, the viewer square); a size
-            # given here is ignored when the browser remembers one for this window
-            subprocess.Popen([exe, f"--app={url}?window"], stdin=subprocess.DEVNULL,
+            # ?window: the page sizes the window itself (the starting window small, then as high as the screen
+            # with the viewer square); the size here is for the very first time, the browser remembers one later
+            subprocess.Popen([exe, f"--app={url}?window", "--window-size=760,500"], stdin=subprocess.DEVNULL,
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True,
                              creationflags=flags, start_new_session=sys.platform != "win32")
             return
@@ -94,31 +94,48 @@ def open_window(url: str) -> None:
             pass
     webbrowser.open(url)
 
+# The starting window: small, in the middle of the screen (the window is made full size once the program is
+# there): a picture of the analysis from left to right (raw, filtered, nuclei, foci; tools/splash), the logo, the
+# name and the step in the middle, a progress bar along the bottom. The label positions belong to the strips of that
+# picture.
 STARTING = """<!doctype html><html><head><meta charset="utf-8"><title>Foci Analyzer (starting)</title>
 <link rel="icon" href="/static/favicon.png"><style>
-body{margin:0;height:100vh;display:flex;align-items:center;justify-content:center;font:16px system-ui,sans-serif;
-background:#f4f5f7;color:#333}@media(prefers-color-scheme:dark){body{background:#1d1f23;color:#ddd}}
-div.box{text-align:center}.logo{position:relative;width:168px;height:168px;margin:0 auto}
-.logo img{position:absolute;left:27px;top:19px;width:128px;height:128px;animation:p 1.6s ease-in-out infinite}
-.logo svg{position:absolute;left:0;top:0;transform:rotate(-90deg)}
-.logo circle{fill:none;stroke-width:8}.logo .track{stroke:rgba(127,127,127,.18)}
-.logo .ring{stroke:#fff;stroke-linecap:round;transition:stroke-dashoffset .35s linear}
-.logo .grad{width:168px;height:168px;background:conic-gradient(from 87deg,#2f9463,#2f80c8 55%,#d81b7a 99%)}
-@media(prefers-color-scheme:dark){.logo .grad{background:conic-gradient(from 87deg,#4fb783,#6cb2ee 55%,#ff5ca8 99%)}}
-@keyframes p{50%{opacity:.45}}p{margin:14px 0 0}small{opacity:.7}</style></head>
-<body data-starting><div class="box"><div class="logo"><svg width="168" height="168"><circle class="track" cx="84" cy="84" r="79"/>
-<mask id="m"><circle class="ring" id="ring" cx="84" cy="84" r="79" stroke-dasharray="496.4" stroke-dashoffset="496.4"/></mask>
-<foreignObject width="168" height="168" mask="url(#m)"><div xmlns="http://www.w3.org/1999/xhtml" class="grad"></div></foreignObject></svg>
-<img src="/static/logo.png" alt=""></div><p>Starting Foci Analyzer&hellip;</p>
-<small id="step">The window opens here in a moment.</small></div><script>
+html,body{margin:0;height:100%;overflow:hidden;background:#06080c;color:#eef1f6;font:15px system-ui,sans-serif}
+.pic{position:absolute;left:50%;top:50%;width:max(100vw,165.2vh);aspect-ratio:1520/920;transform:translate(-50%,-50%);
+background:url(/static/splash.jpg) center/cover;animation:in .8s ease-out}
+.pic span{position:absolute;top:6%;transform:translate(-50%,-50%);font-size:10px;font-weight:500;letter-spacing:.1em;
+text-transform:uppercase;padding:2px 7px;border-radius:99px;background:rgba(6,8,12,.4);color:rgba(232,236,243,.62);white-space:nowrap}
+/* the logo large in the middle, on a dark arch (round above the logo, a rounded rectangle below) that fades out */
+.box{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
+padding-bottom:10px;text-align:center}
+.box::before{content:"";position:absolute;left:50%;top:50%;width:260px;height:300px;transform:translate(-50%,-168px);
+border-radius:130px 130px 40px 40px;background:rgba(6,8,12,.9);filter:blur(26px)}
+.box>img,.box>div:not(.track){position:relative}.box img{width:136px;height:136px}
+h1{margin:14px 0 0;font-size:26px;font-weight:600;letter-spacing:.01em}
+h1 small{font-size:12.5px;font-weight:400;opacity:.65;margin-left:4px}p{margin:3px 0 0;font-size:13px;opacity:.8;min-height:1.3em}
+/* how far the start is: along the bottom, the colors of the logo over the whole width */
+.track{position:absolute;left:0;right:0;bottom:0;height:5px;background:rgba(255,255,255,.1)}
+.fill{height:100%;width:2%;background:linear-gradient(90deg,#4fb783,#6cb2ee 55%,#ff5ca8) 0 0/100vw 100%;
+transition:width .35s linear}
+@keyframes in{from{opacity:0}}</style></head>
+<body data-starting><div class="pic"><span style="left:7.1%">Raw</span><span style="left:27.3%">Filtered</span>
+<span style="left:53.6%">Nuclei</span><span style="left:83.4%">Foci</span></div>
+<div class="box"><img src="/static/logo.png" alt=""><div><h1>Foci Analyzer<small>{version}</small></h1>
+<p id="step">Starting&hellip;</p></div><div class="track"><div class="fill" id="fill"></div></div></div><script>
+// opened as a window of its own (?window): small, in the middle of the screen; the window sizes itself later
+(function(){if(!/[?&]window/.test(location.search))return;try{
+var w=760+Math.max(0,outerWidth-innerWidth),h=460+Math.max(0,outerHeight-innerHeight);resizeTo(w,h);
+moveTo((screen.availLeft||0)+Math.round((screen.availWidth-w)/2),(screen.availTop||0)+Math.round((screen.availHeight-h)/2));
+}catch(e){}})();
 // reloads once the answer is no longer this page (the window, or the error); the page must not contain the
 // text it looks for, else it reloads itself all the time
 (function poll(){fetch("/",{cache:"no-store"}).then(r=>r.text()).then(t=>{
-if(t.indexOf("data-starting")<0)location.reload();else setTimeout(poll,400);})
+if(t.indexOf("data-starting")<0){document.getElementById("fill").style.width="100%";setTimeout(()=>location.reload(),350);}
+else setTimeout(poll,400);})
 .catch(()=>setTimeout(poll,1000));})();
-// the ring around the logo: how far the start is (the steps, timed as at the last start)
+// the progress bar: how far the start is (the steps, timed as at the last start)
 (function step(){fetch("/starting.json",{cache:"no-store"}).then(r=>r.json()).then(s=>{
-document.getElementById("ring").style.strokeDashoffset=String(496.4*(1-s.fraction));
+document.getElementById("fill").style.width=(100*s.fraction).toFixed(1)+"%";
 if(s.text)document.getElementById("step").textContent=s.text+"…";setTimeout(step,150);})
 .catch(()=>setTimeout(step,500));})();</script></body></html>"""
 
@@ -188,8 +205,9 @@ class StartingHandler(BaseHTTPRequestHandler):
             body = json.dumps({"fraction": round(st.fraction(), 3) if st else 0.02,
                                "text": st.text if st else ""}).encode()
             kind = "application/json"
-        elif self.path.startswith("/static/") and name in ("logo.png", "favicon.png"):
-            body, kind = (resources.files("foci_analyzer") / "static" / name).read_bytes(), "image/png"
+        elif self.path.startswith("/static/") and name in ("logo.png", "favicon.png", "splash.jpg"):
+            body = (resources.files("foci_analyzer") / "static" / name).read_bytes()
+            kind = "image/jpeg" if name.endswith(".jpg") else "image/png"
         elif self.path.startswith("/api/"):
             self.send_response(503)
             self.end_headers()
@@ -200,7 +218,8 @@ class StartingHandler(BaseHTTPRequestHandler):
                     f"<pre>{text}</pre>").encode()
             kind = "text/html; charset=utf-8"
         else:
-            body, kind = STARTING.encode(), "text/html; charset=utf-8"
+            body = STARTING.replace("{version}", __version__).encode()
+            kind = "text/html; charset=utf-8"
         self.send_response(200)
         self.send_header("Content-Type", kind)
         self.send_header("Cache-Control", "no-store")

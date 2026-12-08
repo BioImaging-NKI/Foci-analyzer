@@ -15,7 +15,7 @@ Mac; StarDist runs on the processor.
 Everything is on the [latest release](https://github.com/BioImaging-NKI/Foci-analyzer/releases/latest) page
 on GitHub. Under **Assets** at the bottom:
 
-- **Windows**: `FociAnalyzer-Setup-<version>.exe` (for example `FociAnalyzer-Setup-2.0.0b11.exe`).
+- **Windows**: `FociAnalyzer-Setup-<version>.exe` (for example `FociAnalyzer-Setup-2.0.0b12.exe`).
 - **macOS and Linux**: **Source code (zip)** or **Source code (tar.gz)**; unpack it.
 
 Older versions are under **Releases** on the [GitHub page](https://github.com/BioImaging-NKI/Foci-analyzer).
@@ -40,8 +40,8 @@ Once installed, Foci Analyzer looks for new versions itself: see [Updates](../gu
    then says that Foci Analyzer has stopped, and comes back by itself when Foci Analyzer starts again.
 
 Start Foci Analyzer from the start menu, or with `Foci Analyzer.exe` in the installation folder
-(`%LOCALAPPDATA%\FociAnalyzer`). It opens in your web browser: first a page with the logo while the program
-starts, then the window. Starting it a second time shows the window that is already open.
+(`%LOCALAPPDATA%\FociAnalyzer`). It opens in a window of your web browser: first a small starting window with the logo
+while the program starts, then the full window. Starting it a second time shows the window that is already open.
 
 Running the setup when Foci Analyzer is installed already offers **Update it, or add networks** (into the
 same folder; installed networks are ticked and stay) or **Remove it**. Networks that Foci Analyzer takes
