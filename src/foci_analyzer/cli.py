@@ -64,7 +64,7 @@ def _app_browser() -> str | None:
 
 
 # s: the program stops this long after its last window said goodbye on closing (a reload comes back in time)
-CLOSED_STOP = float(os.environ.get("FOCI_ANALYZER_CLOSED_STOP") or 30)
+CLOSED_STOP = float(os.environ.get("FOCI_ANALYZER_CLOSED_STOP") or 60)
 # s: and this long after the last word of any window when none said goodbye (the browser crashed). Not shorter:
 # a browser freezes a window that was long in the background (sleeping tabs), and then it asks nothing either
 UNUSED_STOP = float(os.environ.get("FOCI_ANALYZER_UNUSED_STOP") or 12 * 3600)

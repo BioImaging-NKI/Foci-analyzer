@@ -6,7 +6,7 @@ Every entry says whether results change.
 
 - Foci Analyzer stopped while its window was still open, hours after it was last used: the browser lets a window
   sleep that has long been in the background, and the sleeping window no longer said it was there. Now a window
-  says goodbye when it closes, and Foci Analyzer stops half a minute after that; without a goodbye (a crashed
+  says goodbye when it closes, and Foci Analyzer stops a minute after that; without a goodbye (a crashed
   browser) it waits 12 hours. Results do not change.
 
 ## 2.0.0b12 (2026-12-08)
