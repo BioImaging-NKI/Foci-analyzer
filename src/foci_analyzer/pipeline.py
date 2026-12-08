@@ -8,6 +8,7 @@ repeats the extents and measurements only.
 
 from __future__ import annotations
 
+import json
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field, replace
 from itertools import combinations
@@ -85,6 +86,9 @@ class FrameResult:
     removed: list[int] = field(default_factory=list)  # cells removed by hand: not in the tables (curation.py)
     grown: np.ndarray | None = None  # the labels grown by the cell border shift `grown_by` (µm), when foci were found
     grown_by: float | None = None
+    # the deconvolved foci channels by what they depend on (decon_id), with the remark where they were computed:
+    # a part inside this one cuts them from here instead of deconvolving again (server.App.frame)
+    decon: dict = field(default_factory=dict)
 
 
 def _prepare(data: np.ndarray, info: ImageInfo, s: Settings):
@@ -152,10 +156,17 @@ def _segment(data: np.ndarray, cal: an.Calibration, s: Settings, name: str,
     return an.filter_labels(labels, cal, seg.min_diameter, seg.max_diameter, seg.exclude_on_edges), notes
 
 
+def decon_id(channel: int, optics, its: int) -> str:
+    return json.dumps({"ch": channel, "optics": asdict(optics), "it": its}, sort_keys=True, default=str)
+
+
 def _deconvolved(cache: StageCache, k_prep: str, data: np.ndarray, info: ImageInfo, cal: an.Calibration, general,
-                 fc, remarks: list[str], step: tuple[int, int]) -> tuple[str | None, np.ndarray | None, str]:
+                 fc, remarks: list[str], step: tuple[int, int], known: dict | None = None,
+                 found: dict | None = None) -> tuple[str | None, np.ndarray | None, str]:
     """Foci channel `fc` deconvolved, when Deconvolve is on and the image allows it (else why not, in `remarks`):
-    the key of the stage, the deconvolved stack (or None), and the image to detect the foci in."""
+    the key of the stage, the deconvolved stack (or None), and the image to detect the foci in.
+    known: deconvolved stacks of this part cut from a larger part (by decon_id), used instead of deconvolving;
+    found: gets the deconvolved stack of this part."""
     if not general.deconvolve:
         return None, None, "raw"
     optics, notes = deconvolution.resolve(info, cal, general, fc)
@@ -169,13 +180,19 @@ def _deconvolved(cache: StageCache, k_prep: str, data: np.ndarray, info: ImageIn
         return None, None, on
     its = deconvolution.iterations_for(optics.modality, general.dimension, general.iterations, cal.pixel_size)
 
+    did = decon_id(fc.channel, optics, its)
+
     def run_decon(ch=fc.channel):
+        if known and did in known:
+            return known[did]
         k = deconvolution.psf(optics, cal.pixel_size, cal.z_spacing, data.shape[1])
         return deconvolution.deconvolve(data[ch - 1], k, its, stop=lambda: cache.canceled, progress=cache.report)
 
     k_dec, (dstack, where) = cache.run(
         "deconvolve", {"ch": fc.channel, "optics": asdict(optics), "it": its}, (k_prep,), run_decon,
         f"Deconvolving channel {fc.channel}", step)
+    if found is not None:
+        found[did] = (dstack, where)
     remarks.append(f"channel {fc.channel} deconvolved: {optics.describe()}, {its} iterations, on the "
                    f"{where}" + (f" ({'; '.join(notes)})" if notes else ""))
     return k_dec, dstack, on
@@ -183,14 +200,17 @@ def _deconvolved(cache: StageCache, k_prep: str, data: np.ndarray, info: ImageIn
 
 def analyze_frame(cache: StageCache, image_key: str, data: np.ndarray, info: ImageInfo, s: Settings,
                   only_candidates: bool = False, segment_only: bool = False,
-                  labels: np.ndarray | None = None, deconvolve_only: bool = False) -> FrameResult:
+                  labels: np.ndarray | None = None, deconvolve_only: bool = False,
+                  deconvolved: dict | None = None) -> FrameResult:
     """Analyze one frame (`data`: C, Z, Y, X). `image_key` names the pixels (path, change time and frame).
 
     segment_only: the cells only, without foci (channels and the table of foci empty). labels: the cells as an
     earlier segmentation found them (a part of it, in the coordinates of the prepared image), used instead of
     segmenting again. deconvolve_only: only the foci channels deconvolved, to look at (no cells, no foci); the
-    same stage as in the analysis, which then takes it from the cache."""
+    same stage as in the analysis, which then takes it from the cache. deconvolved: the deconvolved foci channels
+    as a deconvolution of a larger part found them (by decon_id, cut to this part), used instead of deconvolving."""
     remarks: list[str] = []
+    found: dict = {}
     if info.unit != "µm":
         remarks.append("no pixel size in the file: the sizes in µm in the settings are read as pixels")
     if info.slices > 1 and info.z_spacing is None and info.unit == "µm":
@@ -207,7 +227,8 @@ def analyze_frame(cache: StageCache, image_key: str, data: np.ndarray, info: Ima
         for n, fc in enumerate(s.foci):
             if fc.channel > data.shape[0]:
                 raise ValueError(f"the image has no channel {fc.channel}")
-            _, dstack, _ = _deconvolved(cache, k_prep, data, info, cal, s.foci_general, fc, remarks, (2 + n, steps))
+            _, dstack, _ = _deconvolved(cache, k_prep, data, info, cal, s.foci_general, fc, remarks, (2 + n, steps),
+                                        deconvolved, found)
             res = ChannelResult(fc.channel, fc.method, 0.0, 0.0, 0.0, "", np.zeros((0, 3), np.int64),
                                 np.zeros(0, np.float32), np.zeros(0, np.int64))
             res.raw = an.project(data[fc.channel - 1], s.foci_general.dimension)
@@ -218,7 +239,7 @@ def analyze_frame(cache: StageCache, image_key: str, data: np.ndarray, info: Ima
             channels.append(res)
         empty = pd.DataFrame()
         return FrameResult(f"{k_prep}|deconvolved", cal, s.image.xy_binning, border,
-                           np.zeros((1, *data.shape[-2:]), np.int32), channels, empty, empty, remarks)
+                           np.zeros((1, *data.shape[-2:]), np.int32), channels, empty, empty, remarks, decon=found)
     seg_params = asdict(s.segmentation) | {"n": s.image.nuclei_channel, "c": s.image.cell_channel}
     what = "cells" if s.image.cell_channel else "nuclei"
     known = labels
@@ -256,7 +277,8 @@ def analyze_frame(cache: StageCache, image_key: str, data: np.ndarray, info: Ima
         # deconvolution (an option): the foci are detected in the deconvolved image, or only their positions
         # (heights from the raw image), or in the raw image (Detection image). The intensities are always
         # measured in the raw image.
-        k_dec, dstack, on = _deconvolved(cache, k_prep, data, info, cal, general, fc, remarks, (3 + 3 * n, steps))
+        k_dec, dstack, on = _deconvolved(cache, k_prep, data, info, cal, general, fc, remarks, (3 + 3 * n, steps),
+                                         deconvolved, found)
 
         # the detection image: the deconvolved image (Detection image: deconvolved), or the raw image; with
         # "deconvolved, raw heights" the positions come from the filtered deconvolved image (Fd), the rest from raw
@@ -386,7 +408,7 @@ def analyze_frame(cache: StageCache, image_key: str, data: np.ndarray, info: Ima
     if only_candidates:
         empty = pd.DataFrame()
         return FrameResult("", cal, s.image.xy_binning, border, labels, channels, empty, empty, remarks,
-                           grown=grown, grown_by=out)
+                           grown=grown, grown_by=out, decon=found)
 
     pairs = [c.channel for c in channels] if s.colocalization.enabled else []
     _, base = cache.run("cells", {"pairs": pairs, "dim": general.dimension}, (k_seg,),
@@ -400,7 +422,7 @@ def analyze_frame(cache: StageCache, image_key: str, data: np.ndarray, info: Ima
                                   "Making the tables", (steps, steps))
     remarks = remarks + saturation_notes(foci, data.dtype)
     return FrameResult(key, cal, s.image.xy_binning, border, labels, channels, cells, foci, remarks,
-                       grown=grown, grown_by=out)
+                       grown=grown, grown_by=out, decon=found)
 
 
 def saturation_notes(foci: pd.DataFrame, dtype) -> list[str]:

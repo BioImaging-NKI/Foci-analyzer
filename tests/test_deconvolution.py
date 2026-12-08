@@ -282,3 +282,36 @@ def test_deconvolve_only_for_viewing():
     assert ch.summary()["deconvolved"] is not None
     pipeline.analyze_frame(cache, "k", data, info, s)
     assert cache.computed.count("deconvolve") == n and "segment" in cache.computed
+
+
+def test_part_inside_a_deconvolved_part_is_cut_out():
+    """Zoomed in after deconvolving (the visible part only): the part is cut from the deconvolution there was,
+    and an analysis of it does not deconvolve again."""
+    import threading
+    from collections import OrderedDict
+
+    from foci_analyzer import pipeline
+    from foci_analyzer.server import App
+    from foci_analyzer.stages import StageCache
+    from test_analysis import settings
+    data, info, _ = _synthetic()
+    s = settings()
+    s.foci_general.dimension = "max projection"
+    s.foci_general.deconvolve, s.foci_general.microscope = True, "widefield"
+    whole = pipeline.analyze_frame(StageCache(), "k", data, info, s, deconvolve_only=True)
+    assert len(whole.decon) == len(s.foci)
+    app = object.__new__(App)
+    app.lock, app._decs = threading.Lock(), OrderedDict()
+    key = ("img", 0, "settings")
+    app._decs[key + (0, 0)] = (whole.decon, whole.border)
+    x0, y0, x1, y1 = 11, 21, 101, 91
+    cut, corner = app._known_decon(key, x0, y0, x1, y1, s, moveable=True)
+    assert corner == (11, 21) and whole.border == 0 and cut.keys() == whole.decon.keys()
+    for d, (stack, _) in cut.items():
+        assert np.array_equal(stack, whole.decon[d][0][:, y0:y1, x0:x1])
+    cache = StageCache()
+    r = pipeline.analyze_frame(cache, "k|part", data[:, :, y0:y1, x0:x1], info, s, deconvolved=cut)
+    for d, (stack, _) in r.decon.items():
+        assert np.array_equal(stack, cut[d][0])  # taken, not deconvolved again
+    assert app._known_decon(key, 0, 0, 400, 400, s, moveable=True)[0] is None  # larger: deconvolve again
+    assert app._known_decon(("img", 0, "other"), x0, y0, x1, y1, s, moveable=True)[0] is None

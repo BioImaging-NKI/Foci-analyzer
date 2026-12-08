@@ -17,6 +17,11 @@ Every entry says whether results change.
   same major version), InstanSeg, Spotiflow, Trackastra, StarDist and PyTorch. An upgrade is checked on the
   computer and undone by itself when the networks do not work; **Back to the setup's versions** undoes it
   later. Results can differ slightly after an upgrade; without one they do not change.
+- Zoomed in with *Visible part only*, Filtered, Deconvolved or Analyze this image deconvolved the image again,
+  though a larger part (or the whole image) had been deconvolved already: the part is now cut from that
+  deconvolution (a 2048×2048×23 stack: 22 s instead of 38 s to analyze, a deconvolved view at once instead of
+  14 s). Results of a part can differ slightly near its edges: cut from a larger deconvolution they are
+  better there.
 
 ## 2.0.0b12 (2026-12-08)
 

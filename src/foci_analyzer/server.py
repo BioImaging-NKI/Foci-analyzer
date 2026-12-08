@@ -147,6 +147,9 @@ class App:
         self._contours: OrderedDict[tuple, bytes] = OrderedDict()
         # the cells of parts of images segmented before: (image, frame, settings, x, y) -> (labels, border, binning)
         self._segs: OrderedDict[tuple, tuple] = OrderedDict()
+        # deconvolutions of parts (or the whole image), for a part inside them: (image, t, settings, x, y) ->
+        # ({decon_id: (stack, where)}, border). Few: the stacks are large (they are in the stage cache as well)
+        self._decs: OrderedDict[tuple, tuple] = OrderedDict()
         self.install = {"network": "", "running": False, "lines": [], "ok": None}
         # newer versions for the environments installed with the program (install.py --check-upgrades)
         self.upgrades: dict = {"state": "idle", "envs": [], "gpu": None, "error": None}
@@ -602,12 +605,14 @@ class App:
         seg_key = (image_id, t, json.dumps(asdict(settings.segmentation) | asdict(settings.image), sort_keys=True,
                                            default=str))
         known, (x0, y0) = self._known_cells(seg_key, x0, y0, x1, y1, im.info, settings)
+        dec_key = (image_id, t, json.dumps(asdict(settings.image), sort_keys=True, default=str))
+        decons, (x0, y0) = self._known_decon(dec_key, x0, y0, x1, y1, settings, moveable=known is None)
         if (x0, y0, x1, y1) != (0, 0, im.info.width, im.info.height):
             data, key, offset = data[:, :, y0:y1, x0:x1], f"{key}|{x0},{y0},{x1},{y1}", (x0, y0)
         try:
             with self.compute_lock:
                 r = pipeline.analyze_frame(self.cache, key, data, im.info, settings, only_candidates, segment_only,
-                                           known, deconvolve_only)
+                                           known, deconvolve_only, decons)
         except ValueError as e:
             raise ApiError("stopped" if self.cache.canceled else str(e)) from e
         r.offset = offset
@@ -616,6 +621,11 @@ class App:
                 self._segs[seg_key + (x0, y0)] = (r.labels, r.border, r.binning)
                 while len(self._segs) > 8:
                     self._segs.popitem(last=False)
+        if r.decon and not decons:  # deconvolved here: parts inside this one take it from here
+            with self.lock:
+                self._decs[dec_key + (x0, y0)] = (r.decon, r.border)
+                while len(self._decs) > 2:
+                    self._decs.popitem(last=False)
         if not only_candidates:
             with self.lock:
                 self.last[(image_id, t)] = r
@@ -624,23 +634,47 @@ class App:
                     self.last.popitem(last=False)
         return r
 
+    @staticmethod
+    def _inside(sx: int, sy: int, sb: int, shape: tuple, x0: int, y0: int, x1: int, y1: int, s) -> tuple | None:
+        """Where the prepared image of the part (x0, y0, x1, y1) lies in that of a part prepared before (its corner
+        sx, sy, its border sb, the shape (Y, X) of its prepared image): (rows, columns, corner), with the corner
+        moved left and up by less than the binning so that the pixels line up; None when it is not inside."""
+        n, b = s.image.xy_binning, s.image.crop_border
+        px, py = sx + sb, sy + sb  # where the prepared image of that part starts
+        ax, ay = x0 - (x0 + b - px) % n, y0 - (y0 + b - py) % n
+        bb = b if b and min(x1 - ax, y1 - ay) > 2 * b + 8 else 0
+        if bb != b:
+            return None
+        w, h = (x1 - ax - 2 * b) // n, (y1 - ay - 2 * b) // n
+        i, j = (ay + b - py) // n, (ax + b - px) // n
+        if ax >= 0 and ay >= 0 and i >= 0 and j >= 0 and i + h <= shape[0] and j + w <= shape[1]:
+            return slice(i, i + h), slice(j, j + w), (ax, ay)
+        return None
+
     def _known_cells(self, seg_key: tuple, x0: int, y0: int, x1: int, y1: int, info, s) -> tuple:
         """The cells of the part (x0, y0, x1, y1) cut from a part segmented before with the same settings, and the
         corner of the part, moved left and up by less than the binning so that the pixels line up; or None and
         the corner unchanged."""
-        n, b = s.image.xy_binning, s.image.crop_border
         with self.lock:
             found = [(k[-2:], v) for k, v in self._segs.items() if k[:-2] == seg_key]
         for (sx, sy), (lab, sb, _) in reversed(found):
-            px, py = sx + sb, sy + sb  # where the prepared image of that part starts
-            ax, ay = x0 - (x0 + b - px) % n, y0 - (y0 + b - py) % n
-            bb = b if b and min(x1 - ax, y1 - ay) > 2 * b + 8 else 0
-            if bb != b:
-                continue
-            w, h = (x1 - ax - 2 * b) // n, (y1 - ay - 2 * b) // n
-            i, j = (ay + b - py) // n, (ax + b - px) // n
-            if ax >= 0 and ay >= 0 and i >= 0 and j >= 0 and i + h <= lab.shape[1] and j + w <= lab.shape[2]:
-                return lab[:, i:i + h, j:j + w].copy(), (ax, ay)
+            at = self._inside(sx, sy, sb, lab.shape[1:], x0, y0, x1, y1, s)
+            if at:
+                return lab[:, at[0], at[1]].copy(), at[2]
+        return None, (x0, y0)
+
+    def _known_decon(self, dec_key: tuple, x0: int, y0: int, x1: int, y1: int, s, moveable: bool) -> tuple:
+        """The deconvolved foci channels of the part (x0, y0, x1, y1) cut from a part deconvolved before (the
+        whole image, or a larger part), and the corner of the part (moved only when `moveable`: the cells may
+        have fixed it already); or None and the corner unchanged. Cut from a larger part, the deconvolution is
+        even better than of the part itself: no edge of the part to deconvolve at."""
+        with self.lock:
+            found = [(k[-2:], v) for k, v in self._decs.items() if k[:-2] == dec_key]
+        for (sx, sy), (stacks, sb) in reversed(found):
+            shape = next(iter(stacks.values()))[0].shape[1:]
+            at = self._inside(sx, sy, sb, shape, x0, y0, x1, y1, s)
+            if at and (moveable or at[2] == (x0, y0)):
+                return {d: (st[:, at[0], at[1]].copy(), where) for d, (st, where) in stacks.items()}, at[2]
         return None, (x0, y0)
 
     def shown(self, image_id: str, t: int) -> pipeline.FrameResult:
