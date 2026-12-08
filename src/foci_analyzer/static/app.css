@@ -187,8 +187,9 @@ button.small-btn:hover { background: var(--accent); color: #fff; }
 .seg.view button.later:not(.on) { color: var(--muted); font-style: italic; }
 #canvas-wrap { flex: 1; min-height: 0; position: relative; background: var(--canvas); border-radius: 10px; overflow: hidden; }
 #canvas, #markers { position: absolute; inset: 0; width: 100%; height: 100%; }
-#markers { cursor: grab; touch-action: none; }
-#markers.dragging { cursor: grabbing; }
+/* a white hand with a black edge: the system's hand is black, hardly seen on the dark image */
+#markers { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M8 11V5.5a1.5 1.5 0 0 1 3 0V10V4a1.5 1.5 0 0 1 3 0v6V5a1.5 1.5 0 0 1 3 0v6V7.5a1.5 1.5 0 0 1 3 0V15c0 4-2.5 7-6.5 7h-1c-2.5 0-4-1-5.5-3L3.6 14.6a1.6 1.6 0 0 1 2.4-2.1L8 14.5z' fill='white' stroke='black' stroke-width='1.3' stroke-linejoin='round'/%3E%3C/svg%3E") 12 12, grab; touch-action: none; }
+#markers.dragging { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M8 12V9.5a1.5 1.5 0 0 1 3 0V11V8.5a1.5 1.5 0 0 1 3 0V11V9a1.5 1.5 0 0 1 3 0v2.5V10.5a1.5 1.5 0 0 1 3 0V15c0 4-2.5 7-6.5 7h-1c-2.5 0-4-1-5.5-3L4.5 16a1.6 1.6 0 0 1 2-2.3L8 15z' fill='white' stroke='black' stroke-width='1.3' stroke-linejoin='round'/%3E%3C/svg%3E") 12 12, grabbing; }
 #markers.on-inset { cursor: pointer; }
 #viewer-empty { position: absolute; inset: 0; display: grid; place-items: center; color: #8a92a6; pointer-events: none; }
 #cell-info table { font-size: 12.5px; color: var(--text); }

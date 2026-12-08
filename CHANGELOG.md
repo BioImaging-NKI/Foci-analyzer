@@ -14,6 +14,7 @@ Results do not change: everything here is in the viewer and the starting window.
 - The bar above the viewer has two rows: the actions (image, Segment nuclei, Analyze this image, Visible part
   only, Live), then what the viewer shows, after one **View** label. Each row stays on one line.
 - A stack opens on its middle slice, not on the max projection.
+- The hand over the viewer is white with a black edge: the black hand could hardly be seen on the dark image.
 - An overview in the top right corner of the viewer when zoomed in: the whole image, the visible part outlined;
   click or drag in it to move there.
 - A starting window: small, in the middle of the screen, with a picture of the analysis (raw, filtered, nuclei,
