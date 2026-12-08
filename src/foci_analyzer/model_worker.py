@@ -88,8 +88,12 @@ def _version(name: str):
 
 def ping(arrays, p):
     out = {k: _version(k) for k in ("torch", "cellpose", "stardist", "instanseg-torch", "spotiflow", "trackastra")}
+    out["tensorflow"] = next(filter(None, map(_version, ("tensorflow", "tensorflow-cpu", "tensorflow-intel"))), None)
+    out["python_version"] = sys.version.split()[0]
     try:
         out["device"] = _device()
+        import torch
+        out["cuda"] = torch.version.cuda  # the CUDA PyTorch was built for; None: a build for the processor only
         if out["device"] == "cuda":
             import torch
             out["gpu"] = torch.cuda.get_device_name(0)

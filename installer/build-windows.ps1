@@ -17,7 +17,7 @@ $commit = try { (git -C $root rev-parse --short HEAD 2>$null) } catch { "" }
 $stamp = "built $(Get-Date -Format 'yyyy-MM-dd')" + $(if ($commit) { ", commit $commit" } else { "" })
 Set-Content -Encoding utf8 -Path (Join-Path $payload "src\foci_analyzer\BUILD.txt") -Value $stamp
 foreach ($f in "pyproject.toml", "uv.lock", "README.md", "CHANGELOG.md") { Copy-Item (Join-Path $root $f) $payload }
-foreach ($f in "install.py", "check.py", "run-install.cmd", "FociAnalyzer.ico", "FociAnalyzer.icns", "logo-512.png") { Copy-Item (Join-Path $here $f) (Join-Path $payload "installer") }
+foreach ($f in "install.py", "versions.py", "check.py", "run-install.cmd", "FociAnalyzer.ico", "FociAnalyzer.icns", "logo-512.png") { Copy-Item (Join-Path $here $f) (Join-Path $payload "installer") }
 
 $uv = if ($env:UV_EXE) { $env:UV_EXE } else { (Get-Command uv).Source }
 Copy-Item $uv (Join-Path $build "uv.exe")

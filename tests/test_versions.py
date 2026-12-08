@@ -1,0 +1,52 @@
+"""The choice of PyTorch build for the graphics card (installer/versions.py), without the internet."""
+import importlib.util
+import sys
+from pathlib import Path
+
+import pytest
+
+spec = importlib.util.spec_from_file_location("versions", Path(__file__).parents[1] / "installer" / "versions.py")
+versions = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(versions)
+
+PLAT = "win_amd64" if sys.platform == "win32" else "manylinux_2_28_x86_64"
+TORCH = "\n".join(f'<a href="x">torch-{v}+{t}-cp312-cp312-{PLAT}.whl</a>' for v, t in [
+    ("2.5.1", "cu124"), ("2.6.0", "cu124"), ("2.6.0", "cu118"), ("2.6.0", "cpu"), ("2.9.1", "cu126"), ("2.9.1", "cu128"),
+    ("2.9.1", "cu130"), ("2.15.0", "cu132"), ("2.15.0", "cpu")])
+VISION = "\n".join(f'<a href="x">torchvision-{v}+{t}-cp312-cp312-{PLAT}.whl</a>' for v, t in [
+    ("0.21.0", "cu124"), ("0.24.0", "cu128"), ("0.24.1", "cu128"), ("0.24.1", "cu126")])
+
+
+def card(driver, cc):
+    return {"driver": driver, "cc": cc, "name": "test card"}
+
+
+@pytest.mark.skipif(sys.platform == "darwin", reason="no CUDA builds on a Mac")
+@pytest.mark.parametrize(("gpu", "best"), [
+    (card((551, 78), (8, 6)), ("2.9.1", "cu128")),   # an RTX 3060 with a driver of early 2024: CUDA 12, not 13
+    (card((590, 0), (8, 6)), ("2.15.0", "cu132")),   # the same card with a new driver
+    (card((590, 0), (6, 1)), ("2.9.1", "cu126")),    # Pascal: not CUDA 13, not PyTorch's CUDA 12.8 builds
+    (card((575, 0), (12, 0)), ("2.9.1", "cu128")),   # an RTX 50: from CUDA 12.8 on
+    (card((520, 0), (7, 5)), ("2.6.0", "cu118")),    # a driver too old for CUDA 12; never older than 2.6
+    (card((551, 0), None), ("2.9.1", "cu128")),      # an old nvidia-smi without compute_cap: not CUDA 13
+    (None, ("2.15.0", "cpu")),                       # no NVIDIA card
+])
+def test_the_newest_build_that_fits(gpu, best):
+    found = versions.torch_candidates("3.12", gpu, listing=TORCH)
+    assert found[0] == best
+    assert all(versions._version(v)[:2] >= (2, 6) for v, _ in found)
+
+
+def test_torchvision_belongs_to_torch():
+    assert versions.torchvision_for("2.9.1", "cu128", "3.12", VISION) == "0.24.1"
+    assert versions.torchvision_for("2.6.0", "cu124", "3.12", VISION) == "0.21.0"
+    assert versions.torchvision_for("2.15.0", "cu132", "3.12", VISION) is None
+
+
+def test_build_of_an_installed_torch():
+    if sys.platform == "darwin":
+        assert versions.tag_of("2.6.0") is None
+    else:
+        assert versions.tag_of("2.6.0+cu124") == "cu124" and versions.tag_of("2.6.0") == "cpu"
+    assert versions.cuda_of("cu128") == (12, 8) and versions.cuda_of("cu130") == (13, 0) and versions.cuda_of("cpu") is None
+    assert versions.frozen("torch==2.6.0+cu124\ncellpose==4.2.1.1\n") == {"torch": "2.6.0+cu124", "cellpose": "4.2.1.1"}

@@ -8,6 +8,15 @@ Every entry says whether results change.
   sleep that has long been in the background, and the sleeping window no longer said it was there. Now a window
   says goodbye when it closes, and Foci Analyzer stops a minute after that; without a goodbye (a crashed
   browser) it waits 12 hours. Results do not change.
+- The Settings page shows per network what it is built with: the PyTorch version and the CUDA version it was
+  made for (or processor only), TensorFlow for StarDist, and the Python version when hovering over the Python.
+- The setup installs the newest PyTorch that fits the graphics card (driver version and generation of the
+  card), checks it with a test on the card, and falls back to the tested PyTorch 2.6 when that fails; it was
+  always PyTorch 2.6 for CUDA 12.4, which does not run on the newest cards (RTX 50).
+- Newer versions from the Settings page, for the environments installed with Foci Analyzer: Cellpose (of the
+  same major version), InstanSeg, Spotiflow, Trackastra, StarDist and PyTorch. An upgrade is checked on the
+  computer and undone by itself when the networks do not work; **Back to the setup's versions** undoes it
+  later. Results can differ slightly after an upgrade; without one they do not change.
 
 ## 2.0.0b12 (2026-12-08)
 

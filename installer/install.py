@@ -25,12 +25,15 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import versions  # next to this script (the setup copies it along)
+
 SOURCE = HERE.parent  # the program: pyproject.toml, uv.lock, src
 NETWORKS = ("stardist", "cellpose", "cellpose4", "instanseg", "spotiflow", "trackastra")
 TORCH_NETWORKS = ("cellpose", "instanseg", "spotiflow", "trackastra")
 WINDOWS, MAC = sys.platform == "win32", sys.platform == "darwin"
-# versions tested together; a newer TensorFlow is a hundred times slower on Windows
-TORCH = ["torch==2.6.0", "torchvision==0.21.0"]
+# versions tested together; a newer TensorFlow is a hundred times slower on Windows. PyTorch: the newest that
+# fits the graphics card (versions.py); the networks can be upgraded later from the Settings page
 PACKAGES = {"cellpose": ["cellpose==3.1.1.3"], "instanseg": ["instanseg-torch==0.1.2"],
             "spotiflow": ["spotiflow==0.6.5", "csbdeep"], "trackastra": ["trackastra==0.5.6"]}
 CELLPOSE4 = ["cellpose==4.2.1.1"]  # its own environment: Cellpose 3 and 4 cannot be installed together
@@ -521,6 +524,60 @@ def finish_update(target: Path, ok: bool) -> None:
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
+def change_env(args, target: Path, env: dict) -> None:
+    """--upgrade ENV: the newest networks (of the same major version) and PyTorch, checked afterwards; when they
+    do not work, the versions from before come back. --back ENV: the versions of the setup again."""
+    name = args.upgrade or args.back
+    if name not in versions.ENVS:
+        raise SystemExit(f"no such environment: {name} (one of {', '.join(versions.ENVS)})")
+    envdir, spec, full = target / name, versions.ENVS[name], {**os.environ, **env}
+    for broken in versions.clean_broken(envdir):
+        say(f"Removed the broken record {broken} (an earlier installation stopped halfway)")
+    what = versions.upgrade_of(envdir)
+    if what is None:
+        raise SystemExit(f"{envdir} holds none of its networks")
+    nets, specs, moving, now = what
+    py = str(python_of(envdir))
+    cuda = spec["torch"] and versions.tag_of(now.get("torch")) not in ("cpu", None)
+    versions.record_setup(args.uv, envdir, full)  # an installation of before this version: what is there now
+
+    def restore(record: Path) -> None:
+        text = record.read_text(encoding="utf-8")
+        run(args.uv, "pip", "sync", "--python", py, str(record),
+            *versions.index_args(versions.tag_of(versions.frozen(text).get("torch"))), env=env)
+
+    if args.back:  # the setup's versions of what an upgrade moves; networks added since then stay as they are
+        say(f"{spec['label']}: back to the versions of the setup")
+        setup = versions.frozen((envdir / versions.SETUP_RECORD).read_text(encoding="utf-8"))
+        pins = [f"{k}=={setup[k]}" for k in [*moving, "torch", "torchvision"] if k in setup]
+        run(args.uv, "pip", "install", "--python", py, *pins, *versions.index_args(versions.tag_of(setup.get("torch"))),
+            env=env)
+    else:
+        say(f"{spec['label']}: upgrading")
+        (envdir / versions.BEFORE_RECORD).write_text(versions.freeze(args.uv, py, full), encoding="utf-8")
+        if spec["torch"]:
+            card = None if args.device == "cpu" else versions.gpu()
+            reqs, index, _ = versions.choose_torch(args.uv, py, specs, full, card, cpu=not cuda, upgrade=moving)
+        else:
+            reqs, index = specs, []
+        try:
+            run(args.uv, "pip", "install", "--python", py, *reqs, *index,
+                *[a for p in moving for a in ("--upgrade-package", p)], env=env)
+        except SystemExit:  # half done (a file in use, the internet gone): what was there before, as far as it goes
+            say("The upgrade stopped halfway: the versions from before are put back")
+            restore(envdir / versions.BEFORE_RECORD)
+            raise
+    problem = versions.verify(py, [IMPORTS[n] for n in nets], cuda, full)
+    if problem and args.upgrade:
+        say(f"The networks do not work with the new versions ({problem}): the versions from before are put back")
+        restore(envdir / versions.BEFORE_RECORD)
+        raise SystemExit("The upgrade did not work; the versions from before are back.")
+    if problem:
+        raise SystemExit(f"The check afterwards failed: {problem}")
+    got = versions.installed(py, [*moving, "torch"])
+    say("Ready: " + ", ".join(f"{p} {v}" for p, v in got.items()))
+
+
 def main(argv: list[str] | None = None) -> None:
     global LOG, PROGRESS
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
@@ -536,13 +593,18 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--shortcut", action="store_true", help="add the program to the start menu / Applications")
     p.add_argument("--desktop", action="store_true", help="also put a shortcut on the desktop (Windows)")
     p.add_argument("--progress", help="a file in which the Windows setup follows the installation")
+    p.add_argument("--check-upgrades", action="store_true",
+                   help="print (JSON) per network environment in --target what an upgrade would install")
+    p.add_argument("--upgrade", metavar="ENV", help="upgrade the networks and PyTorch of this environment in --target "
+                   f"({', '.join(versions.ENVS)}); back to the versions before when they do not work")
+    p.add_argument("--back", metavar="ENV", help="put the versions of the setup back in this environment")
     p.add_argument("--update", action="store_true", help="update the installation in --target to this version "
                    "(started by the program: copies this program folder there, then starts the new version)")
     p.add_argument("--wait", type=int, help="with --update: the process id of the Foci Analyzer to wait for")
     p.add_argument("--serve", type=int, help="with --update: show the progress on this port (the window's)")
     args = p.parse_args(argv)
     if args.networks is None:
-        if sys.stdin.isatty():
+        if sys.stdin.isatty() and not (args.check_upgrades or args.upgrade or args.back):
             ask(args)
         else:
             args.networks = "none"
@@ -565,7 +627,17 @@ def main(argv: list[str] | None = None) -> None:
     # (The cache costs little extra disk space: uv links the files from it into the environments.)
     env = {"UV_PYTHON_INSTALL_DIR": str(target / "python"), "UV_CACHE_DIR": str(target / "cache"),
            "UV_PYTHON_PREFERENCE": "only-managed"}
+    if args.check_upgrades:
+        card = None if args.device == "cpu" else versions.gpu()
+        plans = [versions.plan(args.uv, target / name, {**os.environ, **env}, cpu=args.device == "cpu", card=card)
+                 for name in versions.ENVS]
+        print(json.dumps({"envs": [x for x in plans if x], "gpu": card and card["name"]}))
+        return
+    if args.upgrade or args.back:
+        change_env(args, target, env)
+        return
     gpu = nvidia() if args.device == "auto" else args.device == "gpu"
+    card = versions.gpu() if gpu else None
     torch_size = SIZE_TORCH["gpu" if gpu else "cpu"]
     torch_nets = sorted(wanted & set(TORCH_NETWORKS))
     weights = ([] if args.networks_only else [SIZE_PROGRAM]) + (
@@ -617,25 +689,46 @@ def main(argv: list[str] | None = None) -> None:
             raise
         for name in aside:  # the new version works: the old one can go
             shutil.rmtree(target / f"{name}.old", ignore_errors=True)
-    index = [] if MAC else ["--index-url", "https://download.pytorch.org/whl/" + ("cu124" if gpu else "cpu"),
-                            "--extra-index-url", "https://pypi.org/simple", "--index-strategy", "unsafe-best-match"]
+
+    def torch_env(envdir: Path, specs: list[str], nets: list[str]) -> None:
+        """An environment with PyTorch (the newest that fits the card) and these networks, checked on the card."""
+        venv(args.uv, envdir, "3.12", env)
+        py, full = str(python_of(envdir)), {**os.environ, **env}
+        for name in versions.clean_broken(envdir):
+            say(f"  Removed the broken record {name} (an earlier installation stopped halfway)")
+        there = versions.installed(py, ["torch", "torchvision"])
+        if "torch" in there and "torchvision" in there:  # another network next to those there: their PyTorch stays
+            reqs = [f"torch=={there['torch']}", f"torchvision=={there['torchvision']}", *specs]
+            index = versions.index_args(versions.tag_of(there["torch"]))
+        elif gpu and not card and not MAC:  # the card asked for, but nvidia-smi does not answer: the tested build
+            reqs, index, _ = versions.tested_torch({"driver": (0,), "cc": None, "name": ""}, False, specs)
+        else:
+            say("  Looking for the newest PyTorch that fits " + (f"the {card['name']}" if card else "this computer"))
+            reqs, index, _ = versions.choose_torch(args.uv, py, specs, full, card, cpu=not gpu)
+        say(f"  {reqs[0]}")
+        run(args.uv, "pip", "install", "--python", py, *reqs, *index, env=env)
+        cuda = gpu and versions.tag_of(versions.installed(py, ["torch"]).get("torch")) not in ("cpu", None)
+        problem = versions.verify(py, [IMPORTS[n] for n in nets], cuda, full)
+        tested = versions.tested_torch(card or {"driver": (0,), "cc": None, "name": ""}, not gpu, specs)
+        if problem and reqs[0] != tested[0][0]:
+            say(f"  This PyTorch does not work here ({problem}); the tested version instead")
+            run(args.uv, "pip", "install", "--python", py, *tested[0], *tested[1], env=env)
+            problem = versions.verify(py, [IMPORTS[n] for n in nets], cuda, full)
+        if problem:
+            say(f"  Warning: the check after installing failed ({problem}); the networks may not work"
+                + (" on the graphics card" if cuda else ""))
+        versions.record_setup(args.uv, envdir, full)
 
     if torch_nets:
         where = ("the Apple graphics chip (MPS) where it can" if MAC else
                  "the NVIDIA graphics card" if gpu else "the processor (no NVIDIA graphics card found)")
         next_step(f"PyTorch networks ({', '.join(torch_nets)}), running on {where}; this takes a while",
                   "PyTorch and " + ", ".join(n.capitalize() for n in torch_nets))
-        menv = target / "models-env"
-        venv(args.uv, menv, "3.12", env)
-        run(args.uv, "pip", "install", "--python", str(python_of(menv)), *TORCH, *index, env=env)
-        run(args.uv, "pip", "install", "--python", str(python_of(menv)), *TORCH,
-            *[pkg for n in torch_nets for pkg in PACKAGES[n]], *index, env=env)
+        torch_env(target / "models-env", [pkg for n in torch_nets for pkg in PACKAGES[n]], torch_nets)
 
     if "cellpose4" in wanted:
         next_step("Cellpose 4 (its own environment); this takes a while", "Cellpose 4 (with its own PyTorch)")
-        cenv = target / "cellpose4-env"
-        venv(args.uv, cenv, "3.12", env)
-        run(args.uv, "pip", "install", "--python", str(python_of(cenv)), *TORCH, *CELLPOSE4, *index, env=env)
+        torch_env(target / "cellpose4-env", CELLPOSE4, ["cellpose4"])
 
     if "stardist" in wanted:
         gpu_tf = not WINDOWS and not MAC and nvidia() and args.device != "cpu"
@@ -644,6 +737,7 @@ def main(argv: list[str] | None = None) -> None:
         venv(args.uv, senv, "3.11", env)
         tf = "tensorflow[and-cuda]==2.15.1" if gpu_tf else "tensorflow==2.15.1"
         run(args.uv, "pip", "install", "--python", str(python_of(senv)), tf, *STARDIST, env=env)
+        versions.record_setup(args.uv, senv, {**os.environ, **env})
 
     if own:
         next_step("Your own environments", "Your own environments")

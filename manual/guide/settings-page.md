@@ -7,8 +7,10 @@ analysis settings.
 
 ## Neural networks
 
-The table lists every network with its version, whether it runs on the graphics card or the processor, and
-which Python environment runs it. Opening the page asks the networks themselves, which takes a few seconds.
+The table lists every network with its version, whether it runs on the graphics card or the processor, what
+it is built with (the PyTorch version and the CUDA version it was made for, or *processor only*; for StarDist
+the TensorFlow version), and which Python environment runs it (hover over it for the Python version).
+Opening the page asks the networks themselves, which takes a few seconds.
 
 - **Install**: a network that is not installed has this button instead of a version. It downloads the
   network into the folder of Foci Analyzer (a few GB; minutes). The messages of the installer appear under
@@ -19,6 +21,14 @@ which Python environment runs it. Opening the page asks the networks themselves,
   `Scripts\python.exe` on Windows, `bin/python` on macOS and Linux); giving the Python itself works too.
 - **Environment of the networks**: the same for all networks at once. Empty: the environments installed
   with Foci Analyzer.
+- **Newer versions**: for the environments installed with Foci Analyzer, the page looks (once per start,
+  or again with **Look again**) for newer versions: of the same Cellpose (3 stays 3, 4 stays 4), of
+  InstanSeg, Spotiflow, Trackastra and StarDist, and the newest PyTorch that fits the graphics card.
+  **Upgrade** installs them (PyTorch is a few GB) and checks them on this computer: when the networks do not
+  work with them, the versions from before come back by themselves. Cellpose 3, InstanSeg, Spotiflow and
+  Trackastra share one environment, so they move together. **Back to the setup's versions** undoes upgrades.
+  TensorFlow (StarDist) stays at the setup's version: newer ones are much slower on Windows. Results can
+  differ slightly with other versions of a network.
 - **Find environments** looks on this computer for environments that have networks: those of other Foci
   Analyzer installations (of other users, in Program Files or ProgramData, or in a folder such as
   `D:\FociAnalyzer` on a disk) and conda environments. **Look in a folder…** looks in a folder you choose

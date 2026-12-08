@@ -8,7 +8,12 @@ foci with the watershed method. With them it finds nuclei and cells far more rel
 Spotiflow and Trackastra share one PyTorch (4.4 GB with an NVIDIA graphics card, 1 GB without); StarDist
 takes 1.6 GB and Cellpose 4, with a PyTorch of its own, 4.5 GB. The setup shows the total for your choice.
 The PyTorch networks use an NVIDIA graphics card when there is one, or the graphics chip of an Apple Silicon
-Mac; StarDist runs on the processor.
+Mac; StarDist runs on the processor. The setup installs the newest PyTorch that fits the NVIDIA card: it reads
+the driver version and the generation of the card, chooses the build for the newest CUDA that the driver runs
+(CUDA 12 needs a driver of version 528 or newer, CUDA 13 version 580), and then runs a test on the card. When
+that fails it installs the tested PyTorch 2.6 (CUDA 12.4) instead. Without an NVIDIA card it installs PyTorch
+for the processor. The networks themselves come in tested versions. The
+[Settings page](../guide/settings-page.md) shows what each network uses, and can upgrade them later.
 
 ## Download
 

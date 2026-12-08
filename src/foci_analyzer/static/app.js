@@ -1207,6 +1207,9 @@ async function loadProgram(change) {
         title: "Download and install this network into the folder of Foci Analyzer (a few GB; takes minutes)", onclick: () => installNetwork(n.name, n.label) });
     const device = (n) => n.error ? n.error : !n.version ? "–" : n.name === "stardist" ? "processor (TensorFlow)"
       : n.device === "cuda" ? `graphics card: ${n.gpu}${n.gpu_memory ? `, ${n.gpu_memory} GB` : ""}` : n.device === "cpu" ? "processor (no usable graphics card)" : "–";
+    /* what the network runs with: PyTorch and the CUDA it was built for (StarDist: TensorFlow), and the Python */
+    const framework = (n) => !n.version ? "–" : n.name === "stardist" ? (n.tensorflow ? `TensorFlow ${n.tensorflow}` : "TensorFlow")
+      : !n.torch ? "–" : `PyTorch ${n.torch.split("+")[0]} · ${n.cuda ? `CUDA ${n.cuda}` : "processor only"}`;
     const general = el("input", { type: "text", value: p.python, placeholder: p.default_python || "no networks installed", "aria-label": "Python of the networks" });
     const apply = () => loadProgram({ python: general.value, pythons: Object.fromEntries(Object.entries(inputs).map(([k, i]) => [k, i.value])) });
     // Browse: the folder of an environment (its python is found in it), then applied
@@ -1218,12 +1221,14 @@ async function loadProgram(change) {
         } catch (e) { status(e.message, true); }
       } });
     $("program").replaceChildren(
-      el("table", {}, el("thead", {}, el("tr", {}, ["Network", "Version", "Runs on", "Python used", "Own Python for this network"].map((h) => el("th", { textContent: h })))),
+      el("table", {}, el("thead", {}, el("tr", {}, ["Network", "Version", "Runs on", "Built with", "Python used", "Own Python for this network"].map((h) => el("th", { textContent: h })))),
         el("tbody", {}, p.networks.map((n) => el("tr", {},
           el("td", { textContent: n.label || n.name }), el("td", {}, version(n)),
-          el("td", { class: n.error ? "bad" : "", textContent: device(n) }), el("td", { class: "path", textContent: n.python, title: n.python }),
+          el("td", { class: n.error ? "bad" : "", textContent: device(n) }), el("td", { textContent: framework(n) }),
+          el("td", { class: "path", textContent: n.python, title: n.python + (n.python_version ? `\nPython ${n.python_version}` : "") }),
           el("td", { class: "own" }, inputs[n.name] = el("input", { type: "text", value: p.pythons[n.name] || "", placeholder: "the same as the others", "aria-label": `Environment for ${n.name}`,
             onchange: apply }), browse(inputs[n.name])))))),
+      upgradesBox(p),
       el("pre", { id: "program-log", hidden: !(p.install.running || p.install.ok === false) || !p.install.lines.length, textContent: p.install.lines.join("\n") }),
       el("div", { class: "row" }, el("label", { textContent: "Environment of the networks" }), helpIcon("The folder of the Python environment that holds the networks, for example C:/PythonProjects/Cellpose4/.venv or D:/FociAnalyzer/models-env (its python.exe is found in it; giving the python.exe works too). Empty = the environment installed with Foci Analyzer. A conda environment works too (…/envs/name). A network can have its own in the table above."),
         el("div", { style: "flex:1" }, general), browse(general), el("button", { class: "primary", textContent: "Apply", onclick: apply })),
@@ -1273,8 +1278,62 @@ function envFinder(p, inputs, apply) {
       el("tbody", {}, ...rows)) : envFound ? el("div", { class: "muted", textContent: `No environments with networks found${envFound.folder ? ` in ${envFound.folder}` : " on this computer"}.` }) : "");
 }
 
-async function installNetwork(name, label) {
-  try { await api("/api/program/install", { network: name }); } catch (e) { status(e.message, true); return; }
+// ---- newer networks and PyTorch for the environments installed with the program (install.py --check-upgrades)
+const PKG_LABEL = { cellpose: "Cellpose", "instanseg-torch": "InstanSeg", spotiflow: "Spotiflow", trackastra: "Trackastra",
+  stardist: "StarDist", csbdeep: "CSBDeep", torch: "PyTorch" };
+const pkgText = (pkg, v) => pkg !== "torch" ? `${PKG_LABEL[pkg] || pkg} ${v}`
+  : `PyTorch ${v.split("+")[0]}${/\+cu(\d+)(\d)$/.test(v) ? ` (CUDA ${v.replace(/.*\+cu(\d+)(\d)$/, "$1.$2")})` : v.includes("+cpu") ? " (processor)" : ""}`;
+const pkgList = (versions) => Object.entries(versions).map(([k, v]) => pkgText(k, v)).join(", ");
+let upgradeWait = null;
+function upgradesBox(p) {
+  const u = p.upgrades;
+  if (!p.can_install || !u) return el("div", { id: "upgrades", hidden: true });
+  if (u.state === "idle" && !p.install.running) api("/api/program/upgrades", {}).then(() => watchUpgrades()).catch(() => {});
+  else if (u.state === "checking") watchUpgrades();
+  const again = el("button", { class: "link", textContent: "Look again", onclick: async () => {
+    try { await api("/api/program/upgrades", { again: true }); watchUpgrades(); } catch (e) { status(e.message, true); } } });
+  const box = el("div", { id: "upgrades" }, el("h3", { textContent: "Newer versions" }));
+  if (u.state === "idle" || u.state === "checking") {
+    box.append(el("p", { class: "muted", textContent: "Looking for newer versions of the networks and PyTorch…" }));
+    return box;
+  }
+  if (u.state === "done" && !u.envs.length) return el("div", { id: "upgrades", hidden: true });  /* none installed with the program */
+  if (u.state === "error") { box.append(el("p", { class: "muted" }, `Could not look for newer versions (${u.error}). `, again)); return box; }
+  const rows = u.envs.filter((e) => Object.keys(e.upgrade).length || Object.keys(e.setup).length);
+  if (!rows.length) {
+    box.append(el("p", { class: "muted" }, `The networks and PyTorch are the newest that fit ${u.gpu ? `the ${u.gpu}` : "this computer"}. `, again));
+    return box;
+  }
+  const busy = p.install.running;
+  box.append(el("table", { class: "env-table" }, el("tbody", {}, rows.map((e) => el("tr", {},
+    el("td", { textContent: e.label }),
+    el("td", { textContent: Object.keys(e.upgrade).length ? `${pkgList(e.upgrade)} (now ${pkgList(Object.fromEntries(Object.keys(e.upgrade).map((k) => [k, e.now[k]])))})` : "up to date" }),
+    el("td", {}, Object.keys(e.upgrade).length ? el("button", { textContent: "Upgrade", disabled: busy,
+      title: "Download and install the newer versions (a few GB for PyTorch). They are checked on this computer; when the networks do not work with them, the versions from before come back.",
+      onclick: () => {
+        const shared = e.env === "models-env" ? "\n\nCellpose 3, InstanSeg, Spotiflow and Trackastra share this environment: all of them get the newer PyTorch." : "";
+        if (window.confirm(`Upgrade ${e.label} to ${pkgList(e.upgrade)}?${shared}\n\nResults can differ slightly with other versions.`))
+          installNetwork(e.env, e.label, { action: "upgrade", env: e.env });
+      } }) : "",
+    Object.keys(e.setup).length ? el("button", { textContent: "Back to the setup's versions", disabled: busy, title: pkgList(e.setup),
+      onclick: () => { if (window.confirm(`Put back ${pkgList(e.setup)} for ${e.label}?`)) installNetwork(e.env, e.label, { action: "back", env: e.env }); } }) : ""))))),
+    el("p", { class: "muted" }, "Newer versions of the same Cellpose (3 or 4); PyTorch the newest that fits ", u.gpu ? `the ${u.gpu}` : "this computer",
+      ". TensorFlow (StarDist) stays: newer ones are much slower on Windows. ", again));
+  return box;
+}
+function watchUpgrades() {
+  clearTimeout(upgradeWait);
+  upgradeWait = setTimeout(async () => {
+    try {
+      const p = await (await api("/api/program")).json();
+      if (p.upgrades.state === "checking") { watchUpgrades(); return; }
+      $("upgrades")?.replaceWith(upgradesBox(p));
+    } catch { /* the page shows the last state */ }
+  }, 2000);
+}
+
+async function installNetwork(name, label, body = { network: name }) {
+  try { await api("/api/program/install", body); } catch (e) { status(e.message, true); return; }
   const poll = async () => {
     try {
       const st = await (await api("/api/program/install")).json();

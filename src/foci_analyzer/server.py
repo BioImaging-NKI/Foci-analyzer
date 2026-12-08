@@ -148,6 +148,8 @@ class App:
         # the cells of parts of images segmented before: (image, frame, settings, x, y) -> (labels, border, binning)
         self._segs: OrderedDict[tuple, tuple] = OrderedDict()
         self.install = {"network": "", "running": False, "lines": [], "ok": None}
+        # newer versions for the environments installed with the program (install.py --check-upgrades)
+        self.upgrades: dict = {"state": "idle", "envs": [], "gpu": None, "error": None}
         self.updates = updates.Preferences(home() / "updates.json")
         self.updating = {"state": "", "done": 0, "total": 0, "error": ""}  # "", downloading, restarting, failed
         self.last_seen: float | None = None  # the last request of a window (time.monotonic), for stopping unused
@@ -235,6 +237,8 @@ class App:
             elif version and op == "cellpose" and int(version.split(".")[0]) >= 4:
                 version += " (Cellpose 4: automatic uses cpsam; nuclei, cyto3 and tissuenet_cp3 need Cellpose 3)"
             rows.append({"name": op, "label": LABELS.get(op, op), "python": py, "version": version, "torch": info.get("torch"),
+                         "cuda": info.get("cuda"), "tensorflow": info.get("tensorflow"),
+                         "python_version": info.get("python_version"),
                          "device": info.get("device"), "gpu": info.get("gpu"), "gpu_memory": info.get("gpu_memory"),
                          "error": error})
         if busy:
@@ -242,7 +246,7 @@ class App:
         self._rows = rows
         return {"version": __version__, "build": build(), "app_python": sys.version.split()[0], "home": str(home()),
                 "default_python": models.default_python(), **self.program, "networks": rows, "installed": models.installed(), "gpu_ready": models.gpu_ready(),
-                "can_install": bool(self._installer()), "install": self.install,
+                "can_install": bool(self._installer()), "install": self.install, "upgrades": self.upgrades,
                 "bioformats": {"installed": bioformats.installed(), "python": bioformats.python(),
                                "version": None if busy else bioformats.version()}}
 
@@ -257,9 +261,42 @@ class App:
                                    Path(__file__).resolve().parents[2] / "installer" / "install.py") if p.is_file()), None)
         return (uv, str(script), str(target)) if uv and script else None
 
+    def check_upgrades(self, body: dict) -> dict:
+        """Look (in the background) for newer networks and PyTorch for the environments of the program: once per
+        start of the program, or again when asked."""
+        found = self._installer()
+        if not found or self.install["running"] or self.upgrades["state"] == "checking":
+            return self.upgrades
+        if self.upgrades["state"] == "done" and not body.get("again"):
+            return self.upgrades
+        uv, script, target = found
+        self.upgrades = {"state": "checking", "envs": [], "gpu": None, "error": None}
+
+        def go():
+            try:
+                r = subprocess.run([uv, "run", "--no-project", "--python", "3.12", script, "--target", target, "--uv", uv,
+                                    "--check-upgrades"], check=False, capture_output=True, text=True, encoding="utf-8",
+                                   errors="replace", timeout=900, env={**os.environ, "NO_COLOR": "1"},
+                                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                lines = [s for s in r.stdout.strip().splitlines() if s.startswith("{")]
+                got = json.loads(lines[-1]) if r.returncode == 0 and lines else None
+                tail = (r.stderr.strip().splitlines() or ["no answer"])[-1]
+                self.upgrades = ({"state": "done", "envs": got["envs"], "gpu": got.get("gpu"), "error": None} if got else
+                                 {"state": "error", "envs": [], "gpu": None, "error": tail})
+            except (OSError, ValueError, subprocess.TimeoutExpired) as e:
+                self.upgrades = {"state": "error", "envs": [], "gpu": None, "error": str(e)}
+
+        threading.Thread(target=go, daemon=True).start()
+        return self.upgrades
+
     def install_network(self, body: dict) -> dict:
         net = str(body.get("network", ""))
-        if net not in models.NETWORKS and net != "bioformats":
+        action, env_name = body.get("action"), str(body.get("env", ""))
+        if action in ("upgrade", "back"):
+            if not re.fullmatch(r"[a-z0-9]+-env", env_name):
+                raise ApiError("no such environment")
+            net = env_name
+        elif net not in models.NETWORKS and net != "bioformats":
             raise ApiError("no such network")
         if self.install["running"]:
             raise ApiError(f"{self.install['network']} is being installed")
@@ -287,6 +324,8 @@ class App:
             return self.install
         cmd = [uv, "run", "--no-project", "--python", "3.12", script, "--target", target, "--uv", uv,
                "--networks", net, "--networks-only", "--device", "auto" if self.program.get("gpu", True) else "cpu"]
+        if action in ("upgrade", "back"):  # the build of PyTorch follows the one there (card or processor)
+            cmd = [*cmd[:10], f"--{action}", env_name, "--device", "auto"]  # up to and with --uv uv
 
         def go():
             try:
@@ -305,6 +344,7 @@ class App:
                 self.install["lines"].append("If a file was in use: close other Foci Analyzer windows and try again.")
             models.stop_all()  # the next use starts the network from its new environment
             self._warming.clear()
+            self.upgrades = {"state": "idle", "envs": [], "gpu": None, "error": None}  # look again
             self.install["running"] = False
 
         threading.Thread(target=go, daemon=True).start()
@@ -1247,6 +1287,7 @@ def make_handler(app: App):
                 "/api/cancel": app.cancel,
                 "/api/program": lambda: app.set_program(body),
                 "/api/program/install": lambda: app.install_network(body),
+                "/api/program/upgrades": lambda: app.check_upgrades(body),
                 "/api/program/search": lambda: app.search_envs(body),
                 "/api/experiment/find": lambda: finder.existing(body.get("paths") or []) if body.get("paths")
                 else finder.find(body.get("files") or [], body.get("hints") or [], home()),
