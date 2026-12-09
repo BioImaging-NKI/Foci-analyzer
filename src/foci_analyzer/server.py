@@ -40,6 +40,7 @@ from . import (
     finder,
     models,
     pipeline,
+    report,
     stats,
     updates,
 )
@@ -1578,8 +1579,11 @@ def make_handler(app: App):
             try:
                 call()
             except ApiError as e:
+                report.note(f"{self.path.split('?')[0]}: {e}")
                 self._json({"error": str(e)}, e.status)
             except Exception as e:  # noqa: BLE001  a bug: report it in the window, not as a broken connection
+                import traceback
+                report.note(f"{self.path.split('?')[0]}: {type(e).__name__}: {e}\n{traceback.format_exc()}")
                 self._json({"error": f"{type(e).__name__}: {e}"}, 500)
 
         def _binary(self, result):
@@ -1618,6 +1622,7 @@ def make_handler(app: App):
                 "/api/analyzed": lambda: self._json(app.analyzed()),
                 "/api/program/install": lambda: self._json(app.install),
                 "/api/program": lambda: self._json(app.program_info()),
+                "/api/report": lambda: self._send(200, report.build(app, home()).encode("utf-8"), "text/plain; charset=utf-8"),
                 "/api/update": lambda: (app.check_updates_soon(), self._json(app.update_info()))[1],
                 "/api/activity": lambda: self._json(app.activity()),
                 "/api/batch": lambda: self._json(app.progress.to_dict()),

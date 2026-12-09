@@ -81,3 +81,29 @@ a link instead; update it with `git pull`.
 
 Under the buttons are links to Foci Analyzer on GitHub (releases, and where to report problems or ask
 questions) and to this manual.
+
+## Problem report
+
+When something does not work, **Save report…** saves one text file (`foci-analyzer-report-<date>.txt`, in
+your downloads folder) with what is needed to find out why:
+
+- the version of Foci Analyzer and its Python;
+- the computer: system, processor, memory, free disk space, and the graphics card with its driver, memory and
+  the CUDA version the driver supports;
+- per network: its version, whether it runs on the graphics card, the PyTorch (or TensorFlow) and CUDA it is
+  built with, its Python, and the error when it does not work;
+- Bio-Formats, and the upgrades offered;
+- how many conditions and images, of which file types, and the images that failed in *Analyze all images*;
+- the analysis settings;
+- the end of the program log, and of the logs of the network processes and of the installation.
+
+Your name is left out of the paths (your home folder becomes `~`), and the names of images and folders are not
+in it. Read it before you send it. Nothing is sent by itself.
+
+**Copy** puts the same text on the clipboard, for an e-mail or an AI assistant: tell it what you did and what
+went wrong along with the report. **Report on GitHub** opens a new issue (with a GitHub account); drag the
+saved report into it.
+
+The **program log** is `foci-analyzer.log` in the settings folder (`.foci_analyzer` in your home folder). It
+holds everything Foci Analyzer reports while it runs, with the time, and every error the window showed, also
+from earlier days: it is kept across starts and cut back to its last half at 1 MB.

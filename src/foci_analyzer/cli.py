@@ -262,6 +262,8 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         print(f"Port {args.port} cannot be used ({e}). Try another one with --port.")
         return 1
+    from . import report
+    report.start_log(Path(os.environ.get("FOCI_ANALYZER_HOME") or Path.home() / ".foci_analyzer"))
     serving = threading.Thread(target=httpd.serve_forever, daemon=True)
     serving.start()
     if not args.no_browser and not args.after_update:

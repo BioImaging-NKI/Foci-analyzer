@@ -1658,6 +1658,31 @@ $("upd-check").onclick = async () => {
   } catch (e) { status(e.message, true); }
 };
 
+// ---------------------------------------------------------------- the problem report (Settings page)
+async function problemReport() {
+  status("Collecting the problem report (asks the networks and the graphics card)…", false, -1);
+  const text = await (await api("/api/report")).text();
+  status("");
+  return text;
+}
+$("report-save").onclick = async () => {
+  try {
+    const text = await problemReport(), name = `foci-analyzer-report-${new Date().toISOString().slice(0, 16).replace(/[T:]/g, "-")}.txt`;
+    const a = el("a", { href: URL.createObjectURL(new Blob([text], { type: "text/plain" })), download: name });
+    document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    status(`Saved ${name} in your downloads folder: read it, then send it to whoever helps you`);
+  } catch (e) { status(e.message, true); }
+};
+$("report-copy").onclick = async () => {
+  try { await navigator.clipboard.writeText(await problemReport()); status("The problem report is on the clipboard: paste it into an e-mail, an issue or an AI assistant"); }
+  catch (e) { status(e.message, true); }
+};
+$("report-issue").onclick = () => {
+  const body = "**What did you do, and what went wrong?**\n\n\n**What did you expect?**\n\n\n"
+    + "**Problem report**: please save it (Settings > Problem report > Save report…) and drag the file into this box.\n";
+  window.open(`https://github.com/${(U && U.repository) || "BioImaging-NKI/Foci-analyzer"}/issues/new?body=${encodeURIComponent(body)}`, "_blank", "noopener");
+};
+
 // ---------------------------------------------------------------- start
 /* Opened as a window of its own (?window, from the program): as high as the screen and as wide as makes the
    viewer square, in the middle. Once: the browser would otherwise keep the size it remembered. */

@@ -285,3 +285,8 @@ dialog.ask::backdrop { background: rgba(0, 0, 0, .45); }
 dialog.ask p { margin: 0 0 10px; white-space: pre-line; }
 dialog.ask .ask-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
 button.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+/* the networks table: the network and where it runs keep their room; the long path of the Python gives way */
+#program th:nth-child(1), #program td:nth-child(1), #program td:nth-child(2) { white-space: nowrap; }
+#program td:nth-child(3) { min-width: 15em; }
+#program td:nth-child(4) { min-width: 9em; }
+#program td.path { max-width: 30vw; }

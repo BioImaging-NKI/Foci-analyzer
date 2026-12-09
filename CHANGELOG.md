@@ -4,6 +4,13 @@ Every entry says whether results change.
 
 ## Next
 
+- **Problem report** on the Settings page: one text file with the version, the computer (processor, memory,
+  graphics card and driver), the networks and what they run with, the settings, and the end of the logs, to send
+  to whoever helps (or to an AI assistant), or to attach to an issue on GitHub. Your name is left out of the
+  paths; image names are not in it. Foci Analyzer now keeps a log (`foci-analyzer.log` in the settings folder)
+  with what it reports and the errors the window showed. Results do not change.
+- The table of neural networks on the Settings page keeps the network names on one line and gives *Runs on*
+  more room; the path of the Python gives way.
 - Questions (upgrade a network, analyze despite warnings, remove all conditions, quit during an analysis) appear in the window of Foci Analyzer, in its theme, with buttons that say what they do, instead of the browser's box with "127.0.0.1:8770 says". Results do not change.
 
 ## 2.0.0b14 (2026-12-09)

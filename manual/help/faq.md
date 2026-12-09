@@ -1,5 +1,9 @@
 # Questions and problems
 
+Something else, or none of this helps? Save a problem report (Settings page,
+[Problem report](../guide/settings-page.md#problem-report)) and send it to whoever helps you, or attach it
+to an issue on GitHub.
+
 ## Foci Analyzer does not open in the browser
 
 Open `http://127.0.0.1:8770/` yourself. **Quit** at the top right stops Foci Analyzer. When you close its window
