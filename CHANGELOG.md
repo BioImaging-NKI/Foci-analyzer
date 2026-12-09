@@ -2,6 +2,10 @@
 
 Every entry says whether results change.
 
+## Next
+
+- Questions (upgrade a network, analyze despite warnings, remove all conditions, quit during an analysis) appear in the window of Foci Analyzer, in its theme, with buttons that say what they do, instead of the browser's box with "127.0.0.1:8770 says". Results do not change.
+
 ## 2.0.0b14 (2026-12-09)
 
 - **Estimate** next to *Iterations* (Foci, Advanced, Deconvolution) finds the number of deconvolution

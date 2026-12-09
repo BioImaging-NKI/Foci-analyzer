@@ -114,3 +114,21 @@ export function store(key, value) {
   } catch { /* private window: nothing is remembered */ }
   return null;
 }
+
+// A question in the window itself, instead of the browser's confirm() (which says "127.0.0.1:8770 says" above it).
+// Resolves to true for the OK button, false for Cancel, Escape or a click beside the box. Paragraphs: an empty line.
+export function ask(text, { ok = "OK", cancel = "Cancel", title = "", danger = false } = {}) {
+  return new Promise((resolve) => {
+    const yes = el("button", { class: danger ? "danger" : "primary", textContent: ok });
+    const no = el("button", { textContent: cancel });
+    const box = el("dialog", { class: "ask" },
+      title ? el("h2", { textContent: title }) : null,
+      ...text.split("\n\n").map((t) => el("p", { textContent: t })),
+      el("div", { class: "ask-buttons" }, no, yes));
+    const done = (v) => { box.close(); box.remove(); resolve(v); };
+    yes.onclick = () => done(true); no.onclick = () => done(false);
+    box.oncancel = (e) => { e.preventDefault(); done(false); };  // Escape
+    box.onclick = (e) => { if (e.target === box) done(false); };  // the backdrop
+    document.body.append(box); box.showModal(); yes.focus();
+  });
+}

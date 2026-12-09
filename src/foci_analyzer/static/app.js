@@ -1,7 +1,7 @@
 // Foci Analyzer window: pages, the experiment, the settings form (drawn from the schema), the viewer with
 // the live preview, and the batch run. The Results page is in results.js, the viewer in viewer.js.
 
-import { $, el, api, status, fmt, helpIcon, store, reloadOnce, condColor, condDot } from "./util.js";
+import { $, el, api, status, fmt, helpIcon, store, reloadOnce, condColor, condDot, ask } from "./util.js";
 import { Viewer, parsePolys, inside } from "./viewer.js";
 import { initResults, loadResults } from "./results.js";
 
@@ -171,9 +171,9 @@ async function scan() {
 }
 $("add-condition").onclick = () => { S.conditions.push({ name: `Condition ${S.conditions.length + 1}`, folders: [], pattern: "*", recursive: false }); renderConditions(); };
 $("scan").onclick = scan;
-$("clear-all").onclick = () => {
+$("clear-all").onclick = async () => {
   if (!S.conditions.length) return;
-  if (!window.confirm("Remove all conditions and images from the experiment? Nothing is deleted from the disk.")) return;
+  if (!await ask("Remove all conditions and images from the experiment? Nothing is deleted from the disk.", { ok: "Remove all", danger: true })) return;
   S.conditions = []; renderConditions(); scan();
 };
 $("output").onchange = scan;
@@ -1252,7 +1252,7 @@ async function run(images) {
     status("");
     if (c.warnings.length) {
       const checked = c.checked < c.of ? `\n\n(Checked ${c.checked === 1 ? "the first image" : `the first image of each condition, ${c.checked} images`}; the others were not read.)` : "";
-      if (!window.confirm(`Before analyzing ${images ? "this image" : "all images"}:\n\n• ${c.warnings.join("\n• ")}${checked}\n\nAnalyze anyway?`)) return;
+      if (!await ask(`• ${c.warnings.join("\n• ")}${checked}\n\nAnalyze anyway?`, { title: `Before analyzing ${images ? "this image" : "all images"}`, ok: "Analyze anyway" })) return;
     }
   } catch (e) { status(e.message, true); return; }
   try { showProgress(await (await api("/api/batch/start", { settings: S.settings, images, labels: $("save-labels").checked, images_overlay: $("save-images").checked, color_mode: colorMode() })).json()); poll(); }
@@ -1476,13 +1476,13 @@ function upgradesBox(p) {
     el("td", { textContent: Object.keys(e.upgrade).length ? `${pkgList(e.upgrade)} (now ${pkgList(Object.fromEntries(Object.keys(e.upgrade).map((k) => [k, e.now[k]])))})` : "up to date" }),
     el("td", {}, Object.keys(e.upgrade).length ? el("button", { textContent: "Upgrade", disabled: busy,
       title: "Download and install the newer versions (a few GB for PyTorch). They are checked on this computer; when the networks do not work with them, the versions from before come back.",
-      onclick: () => {
+      onclick: async () => {
         const shared = e.env === "models-env" ? "\n\nCellpose 3, InstanSeg, Spotiflow and Trackastra share this environment: all of them get the newer PyTorch." : "";
-        if (window.confirm(`Upgrade ${e.label} to ${pkgList(e.upgrade)}?${shared}\n\nResults can differ slightly with other versions.`))
+        if (await ask(`Upgrade ${e.label} to ${pkgList(e.upgrade)}?${shared}\n\nResults can differ slightly with other versions.`, { ok: "Upgrade" }))
           installNetwork(e.env, e.label, { action: "upgrade", env: e.env });
       } }) : "",
     Object.keys(e.setup).length ? el("button", { textContent: "Back to the setup's versions", disabled: busy, title: pkgList(e.setup),
-      onclick: () => { if (window.confirm(`Put back ${pkgList(e.setup)} for ${e.label}?`)) installNetwork(e.env, e.label, { action: "back", env: e.env }); } }) : ""))))),
+      onclick: async () => { if (await ask(`Put back ${pkgList(e.setup)} for ${e.label}?`, { ok: "Put back" })) installNetwork(e.env, e.label, { action: "back", env: e.env }); } }) : ""))))),
     el("p", { class: "muted" }, "Newer versions of the same Cellpose (3 or 4); PyTorch the newest that fits ", u.gpu ? `the ${u.gpu}` : "this computer",
       ". TensorFlow (StarDist) stays: newer ones are much slower on Windows. ", again));
   return box;
@@ -1564,7 +1564,7 @@ document.addEventListener("keydown", (e) => {
 });
 
 $("quit").onclick = async () => {
-  if (S.batch.running && !window.confirm("An analysis is running. Stop Foci Analyzer anyway?")) return;
+  if (S.batch.running && !await ask("An analysis is running. Stop Foci Analyzer anyway?", { ok: "Stop", danger: true })) return;
   leaving = true;
   try { await api("/api/quit", {}); } catch { /* it is stopping */ }
   document.body.replaceChildren(el("p", { style: "margin:60px auto;font-size:16px", textContent: "Foci Analyzer has stopped. You can close this tab." }));

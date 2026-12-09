@@ -278,3 +278,10 @@ details.advanced .subhead { margin: 10px 0 2px; padding-top: 6px; border-top: 1p
 .env-table { margin-top: 8px; }
 .env-table td { vertical-align: middle; }
 button.chip { padding: 1px 8px; margin: 1px 4px 1px 0; border-radius: 999px; font-size: 12px; }
+/* a question in the window (util.js ask) */
+dialog.ask { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 10px;
+  padding: 18px 20px 14px; max-width: 520px; box-shadow: 0 12px 40px rgba(0, 0, 0, .35); }
+dialog.ask::backdrop { background: rgba(0, 0, 0, .45); }
+dialog.ask p { margin: 0 0 10px; white-space: pre-line; }
+dialog.ask .ask-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+button.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
