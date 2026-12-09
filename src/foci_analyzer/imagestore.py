@@ -72,6 +72,10 @@ class ImageStore:
         self._open: OrderedDict[str, OpenImage] = OrderedDict()
         self._lock = threading.Lock()
 
+    def has(self, key: str) -> bool:
+        with self._lock:
+            return key in self._open
+
     def get(self, key: str, path: str, series: int = 0) -> OpenImage:
         with self._lock:
             if key in self._open:

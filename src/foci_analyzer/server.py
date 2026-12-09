@@ -24,6 +24,7 @@ from importlib import resources
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 
 from . import (
     __version__,
@@ -32,6 +33,7 @@ from . import (
     build,
     config,
     curation,
+    deconvolution,
     envs,
     experiment,
     export,
@@ -43,6 +45,7 @@ from . import (
 )
 from . import analysis as an
 from .imagestore import ImageStore
+from .io import read_image
 from .stages import StageCache
 
 _PICK = """
@@ -134,6 +137,7 @@ class App:
         self.remarks: list[str] = []
         self.output = ""
         self.results = batch.Results()
+        self.other: batch.Results | None = None  # an earlier run shown next to the last one on the Results page
         self.progress = batch.Progress()
         self._planes: OrderedDict[tuple, np.ndarray] = OrderedDict()
         self.last: OrderedDict[tuple, pipeline.FrameResult] = OrderedDict()  # what the viewer shows, per image and frame
@@ -346,6 +350,7 @@ class App:
             if not self.install["ok"]:
                 self.install["lines"].append("If a file was in use: close other Foci Analyzer windows and try again.")
             models.stop_all()  # the next use starts the network from its new environment
+            models._asked.clear()  # and has other versions
             self._warming.clear()
             self.upgrades = {"state": "idle", "envs": [], "gpu": None, "error": None}  # look again
             self.install["running"] = False
@@ -495,8 +500,14 @@ class App:
             raise ApiError(str(e)) from e
         images, remarks = experiment.scan(conditions)
         with self.lock:
+            before = self.results_folder() if self.images else None
             self.conditions, self.images, self.remarks = conditions, images, remarks
             self.output = str(output or "").strip().strip('"')
+        if save and self.results_folder() != before and not self.progress.running:
+            # another results folder: the Results page and the viewer show its last run (or nothing)
+            self.results, self.other = batch.Results(), None
+            if self.results_folder():
+                self.results.load(self.results_folder())
         if save:
             home().mkdir(parents=True, exist_ok=True)
             (home() / "last_experiment.json").write_text(
@@ -520,7 +531,8 @@ class App:
     def analyzed(self) -> dict:
         """The images of the last batch run, and whether it used the current settings."""
         meta = self.results.meta or {}
-        return {"ids": list(meta.get("images", {})), "current": bool(meta) and meta.get("settings") == config.to_dict(self.settings)}
+        return {"ids": list(meta.get("images", {})), "current": bool(meta) and meta.get("settings") == config.to_dict(self.settings),
+                "settings": meta.get("settings"), "when": meta.get("when")}
 
     def state(self) -> dict:
         return {"version": __version__, "schema": config.schema(), "settings": config.to_dict(self.settings),
@@ -777,6 +789,37 @@ class App:
         except ValueError as e:
             raise ApiError(f"no estimate: {e}") from e
 
+    def estimate_iterations(self, body: dict) -> dict:
+        """The number of deconvolution iterations for the shown frame: per foci channel on its brightest part
+        (deconvolution.estimate_iterations), and one number for all (the mean, in steps of 5). The image itself is
+        not deconvolved."""
+        image_id, t = body.get("path", ""), int(body.get("t", 0))
+        if not image_id:
+            raise ApiError("open an image first")
+        with self.lock:
+            s = self.settings
+        im = self.image(image_id)
+        if im.info.slices <= 1:
+            raise ApiError("deconvolution needs a stack: this image has one plane")
+        prepared, cal, _ = pipeline._prepare(im.data[min(t, im.info.frames - 1)], im.info, s)
+        channels, notes = [], []
+        for fc in s.foci:
+            optics, why = deconvolution.resolve(im.info, cal, s.foci_general, fc)
+            if optics is None:
+                notes.append(f"channel {fc.channel}: " + "; ".join(why))
+                continue
+            k = deconvolution.psf(optics, cal.pixel_size, cal.z_spacing, prepared.shape[1])
+            try:
+                r = deconvolution.estimate_iterations(prepared[fc.channel - 1], k)
+            except ValueError as e:
+                notes.append(f"channel {fc.channel}: no estimate ({e})")
+                continue
+            channels.append({"channel": fc.channel, **r})
+        if not channels:
+            raise ApiError("no estimate: " + "; ".join(notes))
+        mean = sum(c["best"] for c in channels) / len(channels)
+        return {"iterations": max(5, min(200, int(5 * round(mean / 5)))), "channels": channels, "notes": notes}
+
     def unused_for(self) -> float:
         """Seconds since the last request of a window: 0 while there has never been one (started without a window,
         so nobody can close it), while Analyze all images runs, and during an update."""
@@ -807,7 +850,7 @@ class App:
         cells = c[(c["path"] == image_id) & (c["frame"] == t + 1)] if len(c) else c
         foci = f[(f["image"] == e.name) & (f["folder"] == e.folder) & (f["frame"] == t + 1)] if len(f) else f
         try:
-            r = export.load_store(export.store_path(meta.get("folder", ""), image_id), t, cells, foci)
+            r = export.load_store(export.store_path(self.results.folder or meta.get("folder", ""), image_id), t, cells, foci)
         except (OSError, ValueError, KeyError):
             return None
         return curation.apply(r, curation.points(self.removed_table(), image_id, t))
@@ -1046,17 +1089,237 @@ class App:
             (body.get("color_mode") or "image") if body.get("images_overlay") else False)).start()
         return self.progress.to_dict()
 
+    CHECK_SECONDS = 20.0  # reading images to check them before a run stops after this long
+
+    def check_batch(self, body: dict) -> dict:
+        """What would make a run of all images useless, said before it starts: settings that cannot work, and
+        what images say about themselves (the first image of every condition, read for this)."""
+        if "settings" in body:
+            self.set_settings(body["settings"])
+        s = self.settings
+        wanted = set(body.get("images") or [])
+        images = [i for i in self.images if not wanted or i.id in wanted]
+        warnings: list[str] = []
+        have = models.installed()
+        seg = s.segmentation
+        nuclei = s.image.cell_channel or s.image.nuclei_channel
+        if nuclei and seg.method in ("cellpose", "stardist", "instanseg"):
+            op = models.network_of(seg.method, seg.model)
+            if not have.get(op):
+                warnings.append(f"{seg.method.capitalize() if seg.method != 'stardist' else 'StarDist'} is not installed "
+                                "(Settings page): the nuclei or cells cannot be found")
+        if nuclei and seg.method == "labels from file" and not (seg.labels_folder and Path(seg.labels_folder).is_dir()):
+            warnings.append("Segmentation 'labels from file': the labels folder is not set or does not exist")
+        if any(f.method == "spotiflow" for f in s.foci) and not have.get("spotiflow"):
+            warnings.append("Spotiflow is not installed (Settings page): its foci channels cannot be analyzed")
+        if s.timelapse.tracking == "trackastra" and not have.get("trackastra"):
+            warnings.append("Trackastra is not installed (Settings page): the cells cannot be tracked with it")
+        chans = [f.channel for f in s.foci]
+        for c in sorted({c for c in chans if chans.count(c) > 1}):
+            warnings.append(f"channel {c} is analyzed for foci more than once")
+        for c in sorted(set(chans) & {s.image.nuclei_channel, s.image.cell_channel} - {0}):
+            warnings.append(f"channel {c} is both a foci channel and the {'nuclei' if c == s.image.nuclei_channel else 'cell'} channel")
+        folder = self.results_folder()
+        try:
+            Path(folder).mkdir(parents=True, exist_ok=True)
+            probe = Path(folder) / ".write-test"
+            probe.write_text("", encoding="utf-8")
+            probe.unlink()
+        except OSError as e:
+            warnings.append(f"the results cannot be written to {folder}: {e.strerror or e}")
+
+        # the images: the first of every condition, as long as reading them takes
+        sample, seen = [], set()
+        for e in images:
+            if e.condition not in seen:
+                seen.add(e.condition)
+                sample.append(e)
+        found: dict[str, list[str]] = {}
+        checked, start = 0, time.time()
+        for e in sample:
+            if time.time() - start > self.CHECK_SECONDS:
+                break
+            try:
+                info = self.store.get(e.id, e.path, e.series).info if self.store.has(e.id) else read_image(e.path, e.series)[1]
+            except (OSError, ValueError) as err:
+                found.setdefault(f"cannot be read ({err})", []).append(e.name)
+                continue
+            checked += 1
+            need = max([*chans, s.image.nuclei_channel, s.image.cell_channel])
+            if need > info.channels:
+                found.setdefault(f"has {info.channels} channel{'s' if info.channels > 1 else ''}, the settings use "
+                                 f"channel {need}", []).append(e.name)
+            if info.unit != "µm":
+                found.setdefault("has no pixel size: the sizes in µm in the settings are read as pixels",
+                                 []).append(e.name)
+            if s.foci_general.deconvolve:
+                px = (info.pixel_size or 1.0) * s.image.xy_binning
+                cal = an.Calibration(px, info.z_spacing or px, info.unit)
+                for fc in s.foci:
+                    if fc.channel <= info.channels:
+                        optics, why = deconvolution.resolve(info, cal, s.foci_general, fc)
+                        if optics is None:
+                            found.setdefault(f"cannot be deconvolved ({why[0].removeprefix('no deconvolution: ')})",
+                                             []).append(e.name)
+                            break
+        for what, names in found.items():
+            names = sorted(set(names))
+            who = (names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}" if len(names) <= 3
+                   else f"{', '.join(names[:2])} and {len(names) - 2} more")
+            warnings.append(f"{who} {what.replace('has ', 'have ', 1) if len(names) > 1 and what.startswith('has ') else what}")
+        return {"warnings": warnings, "checked": checked, "of": len(images), "sample": len(sample)}
+
+    def _other_suffix(self) -> str:
+        return f" · {self.other.meta.get('label', 'other run')}" if self.other else ""
+
+    def _tables(self):
+        """The cells and foci of the last run, with those of the other run (when comparing) after them; the
+        conditions of the other run get its name: "Control · run of 3 Dec"."""
+        r, o = self.results, self.other
+        if o is None or not len(r.cells):
+            return r.cells, r.foci
+        out = []
+        for mine, theirs in ((r.cells, o.cells), (r.foci, o.foci)):
+            theirs = theirs.copy()
+            if "condition" in theirs:
+                theirs["condition"] = theirs["condition"].astype(str) + self._other_suffix()
+            out.append(pd.concat([mine, theirs], ignore_index=True) if len(theirs) else mine)
+        return out[0], out[1]
+
+    @staticmethod
+    def settings_differences(a: dict, b: dict) -> list[str]:
+        """The settings that differ between two runs, as "Foci channel 1 · sensitivity: 8 → 12"."""
+        out = []
+        for sec in sorted(set(a) | set(b)):
+            x, y = a.get(sec), b.get(sec)
+            if isinstance(x, list) or isinstance(y, list):
+                x, y = x or [], y or []
+                for i in range(max(len(x), len(y))):
+                    gx, gy = (x[i] if i < len(x) else {}), (y[i] if i < len(y) else {})
+                    out += [f"{sec} {i + 1} · {k}: {gy.get(k, '—')} → {gx.get(k, '—')}".replace("_", " ")
+                            for k in sorted(set(gx) | set(gy)) if gx.get(k) != gy.get(k)]
+            elif isinstance(x, dict) or isinstance(y, dict):
+                x, y = x or {}, y or {}
+                out += [f"{sec} · {k}: {y.get(k, '—')} → {x.get(k, '—')}".replace("_", " ")
+                        for k in sorted(set(x) | set(y)) if x.get(k) != y.get(k)]
+        return out
+
+    def _run_label(self, folder: str | Path) -> str:
+        """A short name of an analysis (after its conditions when compared): "9 Dec 14:30" for a previous analysis,
+        "latest" for the latest one in the results folder, else the name of its folder."""
+        folder = Path(folder)
+        if folder.parent.name == batch.EARLIER:
+            import datetime
+            stem, _, extra = folder.name.partition(" (")
+            try:
+                when = datetime.datetime.strptime(stem, "%Y-%m-%d %H.%M")
+                stem = f"{when.day} {when:%b %H:%M}" if when.year == datetime.date.today().year else f"{when.day} {when:%b %Y %H:%M}"
+            except ValueError:
+                pass
+            return stem + (f" ({extra}" if extra else "")
+        if folder.resolve() == Path(self.results_folder() or ".").resolve():
+            return "latest"
+        return folder.name
+
+    def _run_name(self, folder: str | Path) -> str:
+        """The name of an analysis in a sentence: "previous analysis of 9 Dec 14:30", "latest analysis", or
+        "analysis in <folder>"."""
+        label, folder = self._run_label(folder), Path(folder)
+        if folder.parent.name == batch.EARLIER:
+            return f"previous analysis of {label}"
+        return "latest analysis" if label == "latest" else f"analysis in {label}"
+
+    def runs(self) -> dict:
+        """The runs of the results folder (the last one and the earlier ones), with the settings in which each differs
+        from the last run, and which one the Results page shows."""
+        found = batch.runs(self.results_folder()) if self.results_folder() else []
+        last = found[0]["settings"] if found and found[0]["last"] else None
+        shown = str(Path(self.results.folder).resolve()) if self.results.folder else ""
+        for r in found:
+            r["differences"] = [] if r["last"] or last is None else self.settings_differences(last, r["settings"])
+            r["shown"] = str(Path(r["path"]).resolve()) == shown
+            r["compared"] = bool(self.other) and str(Path(r["path"]).resolve()) == str(Path(self.other.folder).resolve())
+            r["name"] = self._run_name(r["path"])
+            del r["settings"]
+        return {"runs": found, "shown_elsewhere": bool(shown) and not any(r["shown"] for r in found),
+                "shown": self._run_name(self.results.folder) if self.results.folder else None}
+
+    def open_run(self, body: dict) -> dict:
+        """Show another run on the Results page (and in the viewer): one of the results folder, or of a folder chosen
+        (browse). settings: also take over its settings, so the viewer shows its stored outlines."""
+        if body.get("browse"):
+            start = str(Path(self.results_folder() or ".").parent)
+            folder = next(iter(pick("folder", start)), "")
+            if not folder:
+                return {"canceled": True}
+        else:
+            folder = body.get("path") or self.results_folder()
+        if self.progress.running:
+            raise ApiError("Analyze all images is running: open another analysis when it is done")
+        r = batch.Results()
+        if not r.load(folder):
+            raise ApiError(f"{folder} holds no results of Foci Analyzer (cells.tsv and run.json)")
+        self.results = r
+        if self.other is not None and Path(self.other.folder).resolve() == Path(folder).resolve():
+            self.other = None
+        out = {"name": self._run_name(folder), "when": r.meta.get("when")}
+        if body.get("settings"):
+            out["settings"] = self.set_settings(r.meta.get("settings") or {})
+        return out
+
+    def use_run_settings(self, body: dict) -> dict:
+        """The settings of the run on the Results page become the current settings."""
+        if not self.results.meta.get("settings"):
+            raise ApiError("there is no analysis with settings")
+        return self.set_settings(self.results.meta["settings"])
+
+    def compare_with(self, body: dict) -> dict:
+        """Show an earlier run (its results folder) next to the last one on the Results page; clear: stop that."""
+        if body.get("clear"):
+            self.other = None
+            return {"other": None}
+        start = str(Path(self.results_folder() or ".").parent)
+        folder = body.get("path") or next(iter(pick("folder", start)), "")
+        if not folder:
+            return {"canceled": True}
+        if not len(self.results.cells):
+            raise ApiError("there is no analysis shown yet to compare with")
+        if Path(folder).resolve() == Path(self.results.folder or self.results_folder()).resolve():
+            raise ApiError("that is the analysis shown itself: choose another one")
+        other = batch.Results()
+        if not other.load(folder):
+            raise ApiError(f"{folder} holds no results of Foci Analyzer (cells.tsv and run.json)")
+        other.meta["label"] = self._run_label(folder)
+        other.meta["name"] = self._run_name(folder)
+        other.meta["folder"] = str(folder)
+        self.other = other
+        return {"other": other.meta["name"]}
+
     def results_json(self) -> bytes:
         r = self.results
         meta = dict(r.meta)
         meta["current"] = bool(r.meta) and r.meta.get("settings") == config.to_dict(self.settings)
-        meta["conditions"] = [c.name for c in self.conditions]
-        return (f'{{"cells":{r.cells.to_json(orient="split", index=False) if len(r.cells) else "null"},'
-                f'"foci":{r.foci.to_json(orient="split", index=False) if len(r.foci) else "null"},'
+        if r.folder:
+            meta["run"] = {"name": self._run_name(r.folder), "path": r.folder,
+                           "last": Path(r.folder).resolve() == Path(self.results_folder() or ".").resolve()}
+        names = [c.name for c in self.conditions]
+        cells, foci = self._tables()
+        if self.other is not None and len(r.cells):
+            o = self.other.meta
+            suffix = self._other_suffix()
+            meta["conditions"] = [n for c in names for n in (c, c + suffix)]
+            meta["other"] = {"label": o.get("label"), "name": o.get("name"), "folder": o.get("folder"), "when": o.get("when"),
+                             "suffix": suffix, "version": o.get("version"),
+                             "differences": self.settings_differences(r.meta.get("settings") or {}, o.get("settings") or {})}
+        else:
+            meta["conditions"] = names
+        return (f'{{"cells":{cells.to_json(orient="split", index=False) if len(cells) else "null"},'
+                f'"foci":{foci.to_json(orient="split", index=False) if len(foci) else "null"},'
                 f'"meta":{json.dumps(meta)}}}').encode()
 
     def compare(self, body: dict) -> dict:
-        df = self.results.foci if body.get("table") == "foci" else self.results.cells
+        cells, foci = self._tables()
+        df = foci if body.get("table") == "foci" else cells
         if not len(df):
             raise ApiError("there are no results yet")
         if body.get("table") == "foci" and "folder" not in df:
@@ -1103,6 +1366,82 @@ class App:
             path, k = folder / f"{stem}_{k}{ext}", k + 1
         return path
 
+    def _overlays(self, r, o: dict, display: list, z, H: int, W: int) -> list[dict]:
+        """The outlines the viewer shows (o: cells, foci channels, coloc) as overlays at full resolution."""
+        overlays: list[dict] = []
+        if r is None:
+            return overlays
+        zi = z if isinstance(z, int) else None
+        if o.get("cells"):
+            overlays.append({"labels": export.full_plane(r, r.labels, zi, H, W), "color": (255, 255, 255)})
+        for ch in r.channels:
+            if ch.channel in (o.get("foci") or []) and ch.labels is not None:
+                overlays.append({"labels": export.full_plane(r, ch.labels, zi, H, W), "fill": 0.35, "halo": True,
+                                 "color": export.foci_color(display[ch.channel - 1].get("color") or (255, 255, 255))})
+        if o.get("coloc"):
+            lab = self._overlay_labels(r, "coloc", {})
+            overlays.append({"labels": export.full_plane(r, lab, zi, H, W), "color": (255, 255, 255), "halo": True})
+        return overlays
+
+    def save_figure(self, body: dict) -> dict:
+        """A figure panel of what the viewer shows: the image, the deconvolved foci channels (when deconvolved),
+        and the image with the outlines and foci; side by side, each with a scale bar, as PNG and as SVG (whose
+        titles and scale bar can be edited). Of the selected cell (with a margin around it), else of the visible
+        part (box: x0, y0, x1, y1 in image pixels)."""
+        image_id = body.get("path", "")
+        im = self.image(image_id)
+        t, z, _ = self._plane_args({"t": body.get("t", 0), "z": body.get("z", "mip")}, im.info)
+        display = body.get("display") or []
+        if len(display) != im.info.channels:
+            raise ApiError("the display settings do not match the image")
+        H, W = im.info.height, im.info.width
+        r = self.last_result(image_id, t)
+        cell = int(body.get("cell") or 0)
+        if cell and r is not None:  # the cell, with a margin of a quarter of its size around it
+            lab = export.full_plane(r, r.labels, None, H, W)
+            ys, xs = np.nonzero(lab == cell)
+            if not len(ys):
+                raise ApiError(f"cell {cell} is not in the analysis")
+            m = max(8, (ys.max() - ys.min() + xs.max() - xs.min()) // 8)
+            box = [xs.min() - m, ys.min() - m, xs.max() + 1 + m, ys.max() + 1 + m]
+        else:
+            box = body.get("box") or [0, 0, W, H]
+        try:
+            x0, y0, x1, y1 = (round(float(v)) for v in box)
+        except (TypeError, ValueError) as e:
+            raise ApiError("box must be four numbers") from e
+        x0, y0, x1, y1 = max(0, x0), max(0, y0), min(W, x1), min(H, y1)
+        if x1 - x0 < 4 or y1 - y0 < 4:
+            raise ApiError("the part to save is too small")
+        if (x1 - x0) * (y1 - y0) > 4096 * 4096:
+            raise ApiError("the part is too large for a figure: zoom in, or use Save the full image")
+        planes = [im.plane(t, c, z, 0) for c in range(im.info.channels)]
+        crop = (slice(y0, y1), slice(x0, x1))
+        panels = [("Image", export.render_rgb([p[crop] for p in planes], display, []))]
+        if r is not None:
+            for ch in r.channels:  # the deconvolved foci channels, in their color, with their own contrast
+                if ch.deconvolved is None or not display[ch.channel - 1].get("on", True):
+                    continue
+                small = self._overlay_labels(r, "deconvolved", {"ch": str(ch.channel), "fit": "clip"}, z)
+                plane = export.full_plane(r, small, z if isinstance(z, int) else None, H, W)[crop].astype(np.float32)
+                inside = plane[plane > 0]
+                lo, hi = (np.percentile(inside, [0.5, 99.8]) if inside.size else (0.0, 1.0))
+                d = {"lo": float(lo), "hi": float(max(hi, lo + 1)), "color": display[ch.channel - 1].get("color") or [255, 255, 255]}
+                panels.append((f"Deconvolved, channel {ch.channel}", export.render_rgb([plane], [d], [])))
+            overlays = self._overlays(r, body.get("overlays") or {}, display, z, H, W)
+            if overlays:
+                for o in overlays:
+                    o["labels"] = o["labels"][crop]
+                panels.append(("Cells and foci", export.render_rgb([p[crop] for p in planes], display, overlays)))
+        png, svg = export.figure(panels, im.info.pixel_size if im.info.unit == "µm" else None)
+        e = self.entry(image_id)
+        name = export.safe_name(f"{e.name}" + (f"_t{t + 1}" if im.info.frames > 1 else "")
+                                + (f"_cell{cell}" if cell else "") + "_figure")
+        path = self._free(self.output_folder("pictures"), name, ".png")
+        path.write_bytes(png)
+        path.with_suffix(".svg").write_text(svg, encoding="utf-8")
+        return {"path": str(path), "panels": [p[0] for p in panels]}
+
     def save_rgb(self, body: dict) -> dict:
         """The whole image (one plane) as RGB at full resolution, with the overlays the viewer shows."""
         image_id = body.get("path", "")
@@ -1112,21 +1451,8 @@ class App:
         if len(display) != im.info.channels:
             raise ApiError("the display settings do not match the image")
         planes = [im.plane(t, c, z, 0) for c in range(im.info.channels)]
-        overlays = []
         r = self.last_result(image_id, t)
-        o = body.get("overlays") or {}
-        if r is not None:
-            zi = z if isinstance(z, int) else None
-            H, W = im.info.height, im.info.width
-            if o.get("cells"):
-                overlays.append({"labels": export.full_plane(r, r.labels, zi, H, W), "color": (255, 255, 255)})
-            for ch in r.channels:
-                if ch.channel in (o.get("foci") or []) and ch.labels is not None:
-                    overlays.append({"labels": export.full_plane(r, ch.labels, zi, H, W), "fill": 0.35, "halo": True,
-                                     "color": export.foci_color(display[ch.channel - 1].get("color") or (255, 255, 255))})
-            if o.get("coloc"):
-                lab = self._overlay_labels(r, "coloc", {})
-                overlays.append({"labels": export.full_plane(r, lab, zi, H, W), "color": (255, 255, 255), "halo": True})
+        overlays = self._overlays(r, body.get("overlays") or {}, display, z, im.info.height, im.info.width)
         rgb = export.render_rgb(planes, display, overlays)
         name = export.safe_name(f"{self.entry(image_id).name}" + (f"_t{t + 1}" if im.info.frames > 1 else "")
                                 + ("" if z is None else f"_{z}" if isinstance(z, str) else f"_z{z + 1}"))
@@ -1296,6 +1622,7 @@ def make_handler(app: App):
                 "/api/activity": lambda: self._json(app.activity()),
                 "/api/batch": lambda: self._json(app.progress.to_dict()),
                 "/api/results": lambda: self._send(200, app.results_json(), "application/json"),
+                "/api/runs": lambda: self._json(app.runs()),
             }
             if url.path in gets:
                 return self._api(gets[url.path])
@@ -1331,13 +1658,19 @@ def make_handler(app: App):
                 "/api/cells/toggle": lambda: app.toggle_cell(body),
                 "/api/cells/set": lambda: app.set_cells(body),
                 "/api/estimate": lambda: app.estimate(body),
+                "/api/estimate/iterations": lambda: app.estimate_iterations(body),
                 "/api/batch/start": lambda: app.start_batch(body),
+                "/api/batch/check": lambda: app.check_batch(body),
                 "/api/batch/stop": stop,
                 "/api/stats": lambda: app.compare(body),
+                "/api/results/other": lambda: app.compare_with(body),
+                "/api/results/run": lambda: app.open_run(body),
+                "/api/results/use-settings": lambda: app.use_run_settings(body),
                 "/api/results/open": lambda: app.open_results_folder(body),
                 "/api/results/save": lambda: app.save_text(body),
                 "/api/export/view": lambda: app.save_view(body),
                 "/api/export/rgb": lambda: app.save_rgb(body),
+                "/api/export/figure": lambda: app.save_figure(body),
                 "/api/export/imagej": lambda: app.save_imagej(body),
                 "/api/settings/load": lambda: app.load_settings(body),
                 "/api/settings/save": lambda: app.save_settings(body),

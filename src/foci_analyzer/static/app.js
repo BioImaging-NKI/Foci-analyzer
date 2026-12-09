@@ -155,7 +155,11 @@ function analyzedTitle(id) {
     old: "Analyzed with other settings than the current ones", "": "" }[analyzedMark(id)];
 }
 async function refreshAnalyzed() {
-  try { S.analyzed = await (await api("/api/analyzed")).json(); renderImages(); } catch { /* not important */ }
+  try {
+    const before = JSON.stringify(S.analyzed.settings || null);
+    S.analyzed = await (await api("/api/analyzed")).json(); renderImages();
+    if (JSON.stringify(S.analyzed.settings || null) !== before) renderSettings();  // other marks: a new run
+  } catch { /* not important */ }
 }
 async function scan() {
   try {
@@ -217,12 +221,47 @@ function settingsChanged(delay = 300, full = false) {
     catch (e) { status(e.message, true); }
   }, delay);
 }
+// Marks before a setting that differs from its default (blue) or from the last Analyze all images (orange);
+// a click sets it back. fields: the setting, or the two ends of a range.
+function valueText(f, v) {
+  if (f.type === "bool") return v ? "on" : "off";
+  if (f.zero && v === 0) return f.zero;
+  if (v === "") return "(empty)";
+  return `${v}${f.unit ? ` ${f.unit}` : ""}`;
+}
+function changeMarks(fields, group, sectionKey, index) {
+  const box = el("span", { class: "marks" });
+  box.reset = el("span", { class: "reset-slot" });  // after the name: ↺ to the default, shown while the mouse is on the setting
+  const lastGroup = () => {
+    const run = S.analyzed && S.analyzed.settings;
+    if (!run || !run[sectionKey]) return null;
+    return Array.isArray(run[sectionKey]) ? run[sectionKey][index] || null : run[sectionKey];
+  };
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const text = (pick) => fields.map((f) => valueText(f, pick(f))).join(" – ");
+  const back = (pick) => { for (const f of fields) group[f.key] = pick(f); renderSettings(); settingsChanged(); };
+  box.refresh = () => {
+    box.replaceChildren(); box.reset.replaceChildren();
+    const run = lastGroup();
+    // (the channel of a foci channel has no default that means anything: every channel has its own)
+    if (!(sectionKey === "foci" && fields[0].key === "channel") && fields.some((f) => !same(group[f.key], f.default)))
+      box.reset.append(el("button", { type: "button", class: "reset-default", textContent: "↺", "aria-label": "Set back to the default",
+        title: `Default: ${text((f) => f.default)}. Click to set it back.`, onclick: () => back((f) => f.default) }));
+    if (run && fields.every((f) => f.key in run) && fields.some((f) => !same(group[f.key], run[f.key])))
+      box.append(el("button", { type: "button", class: "mark run", "aria-label": "Set back to the value of the analysis on the Results page",
+        title: `Changed since the analysis${S.analyzed.when ? ` of ${S.analyzed.when}` : ""} shown on the Results page, which used ${text((f) => run[f.key])}. Click to set it back.`,
+        onclick: () => back((f) => run[f.key]) }));
+  };
+  box.refresh();
+  return box;
+}
 const installed = (net) => !S.installed || !!S.installed[net];
 const OWN = "\u0001own";
-function modelControl(f, group, id) {
+function modelControl(f, group, id, sectionKey, index) {
   const net = group.method && S.catalog.models[group.method] ? group.method : "spotiflow", v = group[f.key];
   const list = S.catalog.models[net] || [], known = list.some((m) => m.name === v);
-  const save = (value) => { group[f.key] = value; settingsChanged(); };
+  const marks = changeMarks([f], group, sectionKey, index);
+  const save = (value) => { group[f.key] = value; marks.refresh(); settingsChanged(); };
   const path = el("input", { type: "text", value: known ? "" : v, placeholder: "The folder or file of your model", "aria-label": "Path of your own model", onchange: (e) => save(e.target.value.trim()) });
   const browse = el("button", { textContent: "Browse…", onclick: async () => {
     const p = await pick(net === "cellpose" || net === "instanseg" ? "files" : "folder");
@@ -236,17 +275,18 @@ function modelControl(f, group, id) {
       : m.network === "cellpose3" && installed("cellpose") ? " · needs Cellpose 3" : " · not installed (Settings page)") })),
   el("option", { value: OWN, textContent: "Own model…" }));
   sel.value = known ? v : OWN;
-  return el("div", { class: "field" }, el("label", { htmlFor: id, textContent: f.label }), helpIcon(f.help, S.catalog.docs[net]),
+  return el("div", { class: "field" }, el("label", { htmlFor: id }, marks, f.label, marks.reset), helpIcon(f.help, S.catalog.docs[net]),
     el("div", { class: "control" }, sel), own);
 }
 function control(f, group, sectionKey, index) {
+  const marks = changeMarks([f], group, sectionKey, index);
   const set = (v, delay) => {
-    group[f.key] = v;
+    group[f.key] = v; marks.refresh();
     if (sectionKey === "segmentation" && f.key === "dimension" && v === "3D") S.settings.foci_general.dimension = "3D";
     settingsChanged(delay); if (f.type === "choice" || f.type === "bool") renderSettings();
   };
   const id = `f${Math.random().toString(36).slice(2)}`, v = group[f.key];
-  if (f.catalog) return modelControl(f, group, id);
+  if (f.catalog) return modelControl(f, group, id, sectionKey, index);
   // cells in 3D: the foci are found in 3D too (a projected focus has no slice to belong to)
   const lock3d = sectionKey === "foci_general" && f.key === "dimension" && S.settings.segmentation.dimension === "3D";
   const number = (e) => { const n = f.type === "int" ? parseInt(e.target.value, 10) : parseFloat(e.target.value); return Number.isFinite(n) ? n : null; };
@@ -274,23 +314,27 @@ function control(f, group, sectionKey, index) {
       oninput: (e) => { const n = number(e); input.value = n; liveThreshold(sectionKey, index, f.key, n); set(n, 120); } });
   }
   if (off) { input.disabled = true; if (range) range.disabled = true; }
+  const iters = sectionKey === "foci_general" && f.key === "iterations";
   return el("div", { class: `field${f.type === "bool" ? " check" : ""}${range ? " slider" : ""}${off ? " off" : ""}` },
-    el("label", { htmlFor: id, textContent: f.label }), helpIcon(f.help),
-    el("div", { class: "control" }, input, f.unit ? el("span", { class: "unit", textContent: f.unit }) : null), range,
-    lock3d ? el("div", { class: "sub", textContent: "The cells are segmented in 3D, so the foci are detected in 3D too. Set 'Segment in' to 2D to use a projection." }) : null);
+    el("label", { htmlFor: id }, marks, f.label, marks.reset), helpIcon(f.help),
+    el("div", { class: "control" }, input, f.unit ? el("span", { class: "unit", textContent: f.unit }) : null,
+      iters ? el("button", { class: "small-btn", textContent: "Estimate", title: ITER_HELP, onclick: estimateIterations }) : null), range,
+    lock3d ? el("div", { class: "sub", textContent: "The cells are segmented in 3D, so the foci are detected in 3D too. Set 'Segment in' to 2D to use a projection." }) : null,
+    iters && iterEstimate && iterEstimate.value === v ? el("div", { class: "sub", textContent: iterEstimate.text }) : null);
 }
 // Two settings that are the ends of one range (`range_of` in config.py), for example the smallest and largest foci
 // size: two numbers and one slider with two ends, on a logarithmic scale.
 const RANGE_LO = Math.log(0.1), RANGE_HI = Math.log(5);
 const rangePos = (v) => Math.round(1000 * (Math.log(Math.min(5, Math.max(0.1, v))) - RANGE_LO) / (RANGE_HI - RANGE_LO));
 const rangeValue = (p) => Math.max(0.05, +(Math.round(Math.exp(RANGE_LO + (p / 1000) * (RANGE_HI - RANGE_LO)) / 0.05) * 0.05).toFixed(2));
-function rangeControl(f, g, group) {
+function rangeControl(f, g, group, sectionKey, index) {
+  const marks = changeMarks([f, g], group, sectionKey, index);
   const id = `f${Math.random().toString(36).slice(2)}`, fill = el("div", { class: "fill" });
   const show = () => {
     lo.value = rangePos(group[f.key]); hi.value = rangePos(group[g.key]);
     fill.style.left = `${lo.value / 10}%`; fill.style.right = `${100 - hi.value / 10}%`;
   };
-  const set = (key, v, delay) => { group[key] = v; show(); settingsChanged(delay); };
+  const set = (key, v, delay) => { group[key] = v; show(); marks.refresh(); settingsChanged(delay); };
   const number = (key, isLow) => el("input", { id: isLow ? id : undefined, type: "number", value: group[key], min: f.min ?? "", max: f.max ?? "", step: f.step ?? "any",
     "aria-label": isLow ? f.label : g.label,
     onchange: (e) => {
@@ -305,7 +349,7 @@ function rangeControl(f, g, group) {
   const hi = el("input", { type: "range", min: 0, max: 1000, step: 1, "aria-label": g.label,
     oninput: (e) => { const v = Math.max(rangeValue(+e.target.value), group[f.key]); b.value = v; set(g.key, v, 250); } });
   show();
-  return el("div", { class: "field slider range" }, el("label", { htmlFor: id, textContent: `${f.label} range` }),
+  return el("div", { class: "field slider range" }, el("label", { htmlFor: id }, marks, `${f.label} range`, marks.reset),
     helpIcon(`From the smallest to the largest foci size. ${g.help}`),
     el("div", { class: "control" }, a, el("span", { class: "unit", textContent: "–" }), b, f.unit ? el("span", { class: "unit", textContent: f.unit }) : null),
     el("div", { class: "dual" }, el("div", { class: "track" }), fill, lo, hi));
@@ -314,7 +358,7 @@ function fieldsOf(section, group, index) {
   const shown = section.fields.filter((f) => (!f.when || Object.entries(f.when).every(([k, values]) => values.includes(group[k])))
     && (f.group !== "Deconvolution" || f.key === "deconvolve" || S.settings.foci_general?.deconvolve));  // e.g. the emission of a foci channel
   const upper = (f) => shown.find((g) => g.range_of === f.key);  // f is the lower end of a range that is shown
-  const one = (f) => (upper(f) ? rangeControl(f, upper(f), group) : control(f, group, section.key, index));
+  const one = (f) => (upper(f) ? rangeControl(f, upper(f), group, section.key, index) : control(f, group, section.key, index));
   const basic = shown.filter((f) => !f.advanced && !f.range_of), adv = shown.filter((f) => f.advanced && !f.range_of);
   const open = store(`fa.adv.${section.key}`);
   // advanced settings of one topic (f.group, such as deconvolution) come last, under a subheading of their own
@@ -326,6 +370,25 @@ function fieldsOf(section, group, index) {
       // a closed Advanced still tells that the foci channels are deconvolved
       el("summary", { textContent: section.key === "foci_general" && group.deconvolve ? "Advanced · deconvolution on" : "Advanced" }),
       advanced) : null];
+}
+// The number of deconvolution iterations, estimated on a part of the shown image (the image is not deconvolved)
+const ITER_HELP = "Estimate the number of iterations from the image in the viewer: a tenth of the photons is set aside, "
+  + "the rest of a small, bright part of the image is deconvolved, and the number is where the result predicts the set-aside "
+  + "photons best (more iterations then only add noise). A few seconds on the graphics card, about a minute on the "
+  + "processor; the image itself is not deconvolved.";
+let iterEstimate = null;
+async function estimateIterations() {
+  if (!V.id) { status("Open an image first: the estimate uses the image in the viewer", true); return; }
+  status("Estimating the number of iterations on a part of the image…", false, -1);
+  try {
+    const r = await (await api("/api/estimate/iterations", { path: V.id, t: V.t })).json();
+    const per = r.channels.map((c) => `channel ${c.channel}: ${c.best === c.stopped_at ? `${c.best} or more` : c.best}`).join(", ");
+    iterEstimate = { value: r.iterations, text: `Estimated: ${r.iterations} iterations (${per}; on the ${r.channels[0].where}).`
+      + `${r.notes.length ? ` ${r.notes.join("; ")}.` : ""} Use the same number for all images of an experiment.` };
+    S.settings.foci_general.iterations = r.iterations;
+    renderSettings(); settingsChanged(0, true);
+    status(iterEstimate.text);
+  } catch (e) { status(e.message, true); }
 }
 const ESTIMATE_HELP = "Estimate the foci size and threshold of this channel from the shown image (after Analyze this image), "
   + "as a starting point. Threshold: the number "
@@ -489,7 +552,7 @@ async function loadStored() {
     if (id !== V.id || t !== V.t || V.preview) return;
     V.preview = r; V.cand = cand; followDetection(r);
     if (V.filtered) renderChannels(); renderCellColor(); syncMode(); syncLayers(); previewInfo();
-    status(`From the last run of Analyze all images (same settings) · ${r.cells} cells`);
+    status(`From the analysis on the Results page (same settings) · ${r.cells} cells`);
     return true;
   } catch { return false; /* nothing stored: the image waits for Analyze this image */ }
 }
@@ -696,7 +759,7 @@ function previewInfo() {
       ...p.remarks.map((r) => el("div", { textContent: r })));
     return;
   }
-  const lines = [p.stored ? el("div", { class: "sub", style: "margin-left:0", textContent: "From the last run of Analyze all images:" }) : null,
+  const lines = [p.stored ? el("div", { class: "sub", style: "margin-left:0", textContent: "From the analysis on the Results page:" }) : null,
     p.part ? el("div", { class: "sub", style: "margin-left:0", textContent: "Of the part inside the dashed frame only:" }) : null, el("div", {}, el("b", { textContent: `${p.cells} ${p.cells === 1 ? "cell" : "cells"}` }))];
   p.channels.forEach((ch, i) => {
     const live = ch.live !== undefined, n = live ? liveCount(V.cand[i], ch.live, new Set(p.removed || [])) : ch.foci;
@@ -852,7 +915,9 @@ async function toggleCell() {
     const removed = new Set(V.preview.removed || []), ids = [...V.multi.keys()], back = ids.every((id) => removed.has(id));
     const z = V.mode === "slice" ? V.z : -1;
     try {
-      const r = await (await api("/api/cells/set", { path: V.id, t: V.t, remove: !back, points: [...V.multi.values()].map(([x, y]) => [x, y, z]) })).json();
+      const points = [...V.multi.values()].map(([x, y]) => [x, y, z]);
+      const r = await (await api("/api/cells/set", { path: V.id, t: V.t, remove: !back, points })).json();
+      remember({ id: V.id, t: V.t, points, remove: !back, n: r.changed });
       V.preview = r; V.multi.clear(); renderCellColor(); syncLayers(); previewInfo(); selectCell(0, null);
       status(back ? `${r.changed} cells are back in the analysis`
         : `${r.changed} cells removed from the analysis; remembered in the results folder (Analyze all images again to update its tables)`);
@@ -862,13 +927,55 @@ async function toggleCell() {
   if (!V.sel || !V.selPt || !V.preview) return;
   const cell = V.sel;
   try {
-    const r = await (await api("/api/cells/toggle", { path: V.id, t: V.t, x: V.selPt[0], y: V.selPt[1], z: V.mode === "slice" ? V.z : -1 })).json();
+    const z = V.mode === "slice" ? V.z : -1;
+    const r = await (await api("/api/cells/toggle", { path: V.id, t: V.t, x: V.selPt[0], y: V.selPt[1], z })).json();
+    remember({ id: V.id, t: V.t, points: [[V.selPt[0], V.selPt[1], z]], remove: r.toggled === "removed", n: 1, cell });
     V.preview = r; renderCellColor(); syncLayers(); previewInfo(); selectCell(cell, V.selPt);
     status(r.toggled === "removed" ? `Cell ${cell} removed from the analysis; remembered in the results folder (Analyze all images again to update its tables)`
       : `Cell ${cell} is back in the analysis`);
   } catch (e) { status(e.message, true); }
 }
 $("toggle-cell").onclick = toggleCell;
+// Ctrl+Z undoes the last removal (or putting back) of cells, Ctrl+Y (Ctrl+Shift+Z) does it again
+const UNDO = { back: [], forth: [] };
+function remember(step) { UNDO.back.push(step); UNDO.back.splice(0, UNDO.back.length - 50); UNDO.forth = []; syncUndo(); }
+function stepText(step, redo) {
+  const what = step.n === 1 ? (step.cell ? `cell ${step.cell}` : "1 cell") : `${step.n} cells`;
+  return (redo ? step.remove : !step.remove) ? `remove ${what} from the analysis again` : `put ${what} back in the analysis`;
+}
+function syncUndo() {
+  const back = UNDO.back.at(-1), forth = UNDO.forth.at(-1);
+  $("undo-cells").disabled = !back; $("redo-cells").disabled = !forth;
+  $("undo-cells").title = back ? `Undo: ${stepText(back, false)} (Ctrl+Z)` : "Nothing to undo (Ctrl+Z)";
+  $("redo-cells").title = forth ? `Redo: ${stepText(forth, true)} (Ctrl+Y)` : "Nothing to redo (Ctrl+Y)";
+}
+$("undo-cells").onclick = () => undoCells(false);
+$("redo-cells").onclick = () => undoCells(true);
+async function undoCells(redo) {
+  const from = redo ? UNDO.forth : UNDO.back, to = redo ? UNDO.back : UNDO.forth;
+  const step = from.at(-1);
+  if (!step) return status(redo ? "Nothing to do again" : "Nothing to undo: no cells were removed or put back");
+  if (step.id !== V.id) return status("That was in another image: open it to undo", true);
+  if (step.t !== V.t) return status(`That was in frame ${step.t + 1}: go there to undo`, true);
+  const remove = redo ? step.remove : !step.remove;
+  try {
+    const r = await (await api("/api/cells/set", { path: step.id, t: step.t, remove, points: step.points })).json();
+    from.pop(); to.push(step); syncUndo();
+    V.preview = r; V.multi.clear(); renderCellColor(); syncLayers(); previewInfo(); selectCell(0, null);
+    const what = step.n === 1 ? (step.cell ? `Cell ${step.cell}` : "1 cell") : `${step.n} cells`;
+    status(`${redo ? "Done again" : "Undone"}: ${what} ${remove ? (step.n === 1 ? "is" : "are") + " removed from" : (step.n === 1 ? "is" : "are") + " back in"} the analysis`);
+  } catch (e) { status(e.message, true); }
+}
+document.addEventListener("keydown", (e) => {
+  if (otherTab || $("page-analyze").hidden || !(e.ctrlKey || e.metaKey) || e.altKey) return;
+  const tag = e.target.tagName;
+  if (tag === "TEXTAREA" || (tag === "INPUT" && !["checkbox", "range", "color"].includes(e.target.type))) return;
+  const k = e.key.toLowerCase();
+  if (k === "z" && !e.shiftKey) undoCells(false);
+  else if (k === "y" || (k === "z" && e.shiftKey)) undoCells(true);
+  else return;
+  e.preventDefault();
+});
 
 function syncMode() {
   const i = V.info, stack = !!i && i.slices > 1, det = S.settings.foci_general && DET[S.settings.foci_general.dimension];
@@ -1080,28 +1187,74 @@ document.addEventListener("keydown", (e) => {
 
 // ---------------------------------------------------------------- batch
 let pollTimer = 0;
+// the time left, from the images analyzed so far (the server estimates it)
+function timeLeft(sec) {
+  if (sec == null) return "";
+  if (sec < 60) return "less than a minute left";
+  const min = Math.round(sec / 60);
+  return min < 60 ? `about ${min} min left` : `about ${Math.floor(min / 60)} h ${min % 60} min left`;
+}
 function showProgress(b) {
   S.batch = b;
   $("progress").hidden = !b.running; $("run").disabled = $("run-one").disabled = b.running;
   $("progress-bar").style.width = `${b.total ? 100 * b.done / b.total : 0}%`;
-  if (b.running) status(`Analyzing all images: ${b.done} of ${b.total}${b.current ? ` · ${b.current}` : ""}`, false, b.total ? b.done / b.total : -1, true);
-  $("progress-text").textContent = b.running ? `${b.done} of ${b.total} images${b.current ? ` · ${b.current}` : ""}`
+  const parts = [b.current, b.reused ? `${b.reused} from before` : "", timeLeft(b.left)].filter(Boolean).join(" · ");
+  if (b.running) status(`Analyzing all images: ${b.done} of ${b.total}${parts ? ` · ${parts}` : ""}`, false, b.total ? b.done / b.total : -1, true);
+  $("progress-text").textContent = b.running ? `${b.done} of ${b.total} images${parts ? ` · ${parts}` : ""}`
     : b.errors && b.errors.length ? b.errors.join("\n") : "";
 }
 async function poll() {
   clearTimeout(pollTimer);
   try {
     const b = await (await api("/api/batch")).json(); showProgress(b);
-    if (b.running) pollTimer = setTimeout(poll, 600);
-    else if (b.stop) status("Stopped");
+    if (b.running) { S.batchRunning = true; pollTimer = setTimeout(poll, 600); return; }
+    const ended = S.batchRunning; S.batchRunning = false;
+    if (b.stop) status("Stopped");
     else if (b.total) {
-      status(`Analyzed ${b.done - (b.errors || []).length} of ${b.total} images`, !!(b.errors || []).length);
+      const failed = (b.errors || []).length, analyzed = b.done - failed - (b.reused || 0);
+      const text = !b.reused ? `Analyzed ${analyzed} of ${b.total} images`
+        : !analyzed && !failed ? `All ${b.total} images were analyzed with these settings before: their tables are taken over`
+        : `Analyzed ${analyzed} of ${b.total} images; the other ${b.reused} were analyzed with these settings before, and are taken over`;
+      status(text, !!failed);
+      if (ended) tellDone(failed ? "Analyze all images is done, with errors" : "Analyze all images is done", text);
       refreshAnalyzed();
-      if (!(b.errors || []).length) showPage("results");
+      if (!failed) showPage("results");
     }
   } catch (e) { status(e.message, true); }
 }
+// a long task is done: a notice of the system and a short sound, when the window is not in front
+function askToTell() {
+  if ("Notification" in window && Notification.permission === "default") Notification.requestPermission().catch(() => {});
+}
+function tellDone(title, body) {
+  if (!document.hidden && document.hasFocus()) return;
+  try {
+    if ("Notification" in window && Notification.permission === "granted") {
+      const n = new Notification(title, { body, icon: "/static/favicon.png" });
+      n.onclick = () => { window.focus(); n.close(); };
+    }
+  } catch { /* no notices in this browser */ }
+  try {
+    const ac = new AudioContext(), o = ac.createOscillator(), g = ac.createGain();
+    o.frequency.value = 880; g.gain.setValueAtTime(0.0001, ac.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.15, ac.currentTime + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + 0.5);
+    o.connect(g).connect(ac.destination); o.start(); o.stop(ac.currentTime + 0.5);
+    o.onended = () => ac.close();
+  } catch { /* no sound */ }
+}
 async function run(images) {
+  askToTell();
+  // first what would make the run useless: settings that cannot work, images that do not fit them
+  try {
+    status("Checking the settings and the images…", false, -1);
+    const c = await (await api("/api/batch/check", { settings: S.settings, images })).json();
+    status("");
+    if (c.warnings.length) {
+      const checked = c.checked < c.of ? `\n\n(Checked ${c.checked === 1 ? "the first image" : `the first image of each condition, ${c.checked} images`}; the others were not read.)` : "";
+      if (!window.confirm(`Before analyzing ${images ? "this image" : "all images"}:\n\n• ${c.warnings.join("\n• ")}${checked}\n\nAnalyze anyway?`)) return;
+    }
+  } catch (e) { status(e.message, true); return; }
   try { showProgress(await (await api("/api/batch/start", { settings: S.settings, images, labels: $("save-labels").checked, images_overlay: $("save-images").checked, color_mode: colorMode() })).json()); poll(); }
   catch (e) { status(e.message, true); }
 }
@@ -1151,13 +1304,26 @@ $("save-view").onclick = () => {
   const name = `${S.images.find((im) => im.id === V.id)?.name || "view"}_view`;
   return saved("the view", () => api("/api/export/view", { png: viewer.snapshot(), name }), $("save-view"));
 };
+// what the viewer shows, for the pictures made by the server: the outlines that are on, the channels in their contrast
+function shownOverlays() {
+  const p = V.preview;
+  return p ? { cells: $("show-cells").checked, coloc: $("show-coloc").checked && (p.coloc || []).length > 0,
+    foci: $("show-foci").checked ? p.channels.map((c) => c.channel).filter((c) => V.fociOn[c] !== false) : [] } : {};
+}
+const displayForServer = () => V.ch.map((c) => ({ on: c.on, lo: c.lo, hi: c.hi, color: c.color.map((v) => Math.round(255 * v)) }));
 $("save-rgb").onclick = () => {
   if (!V.info) return status("Choose an image first", true);
-  const p = V.preview;
-  const overlays = p ? { cells: $("show-cells").checked, coloc: $("show-coloc").checked && (p.coloc || []).length > 0,
-    foci: $("show-foci").checked ? p.channels.map((c) => c.channel).filter((c) => V.fociOn[c] !== false) : [] } : {};
-  const display = V.ch.map((c) => ({ on: c.on, lo: c.lo, hi: c.hi, color: c.color.map((v) => Math.round(255 * v)) }));
+  const overlays = shownOverlays(), display = displayForServer();
   return saved("the full image", () => api("/api/export/rgb", { path: V.id, t: V.t, z: shownZ(), display, overlays }), $("save-rgb"));
+};
+$("save-figure").onclick = () => {
+  if (!V.info) return status("Choose an image first", true);
+  const overlays = shownOverlays(), display = displayForServer();
+  const { s, tx, ty } = viewer.view, [w, h] = viewer.size();
+  const box = [-tx / s, -ty / s, (w - tx) / s, (h - ty) / s];
+  const cell = V.sel && !V.multi.size ? V.sel : 0;
+  return saved(cell ? `a figure of cell ${cell}` : "a figure of the visible part",
+    () => api("/api/export/figure", { path: V.id, t: V.t, z: shownZ(), display, overlays, box, cell }), $("save-figure"));
 };
 $("save-imagej").onclick = () => {
   if (!V.info) return status("Choose an image first", true);
@@ -1333,6 +1499,7 @@ function watchUpgrades() {
 }
 
 async function installNetwork(name, label, body = { network: name }) {
+  askToTell();
   try { await api("/api/program/install", body); } catch (e) { status(e.message, true); return; }
   const poll = async () => {
     try {
@@ -1341,6 +1508,7 @@ async function installNetwork(name, label, body = { network: name }) {
       if (log) { log.hidden = false; log.textContent = st.lines.join("\n"); log.scrollTop = log.scrollHeight; }
       if (st.running) { status(`Installing ${label}… ${st.lines.at(-1) || ""}`, false, -1); setTimeout(poll, 1500); return; }
       status(st.ok ? `${label} is installed` : `Installing ${label} failed: see the messages on the Settings page`, !st.ok);
+      tellDone(st.ok ? `${label} is installed` : `Installing ${label} failed`, st.ok ? "Foci Analyzer can use it now." : "See the messages on the Settings page.");
       loadProgram();
       if (st.ok && name === "bioformats") scan();  // the files that needed it are images now
     } catch (e) { status(e.message, true); }
@@ -1521,12 +1689,22 @@ fitWindow();
 
 window.FA = { viewer, V, S };  // for looking at the state from the browser console
 initResults({
-  openCell: async (id, frame, x, y, width) => {  // from a clicked point on the Results page
+  openCell: async (id, frame, x, y, width, z) => {  // from a clicked point on the Results page
     showPage("analyze");
     if (V.id !== id) await openImage(id);
     if (frame) setT(frame - 1);
+    if (typeof z === "number" && V.info.slices > 1) {  // a focus found in 3D: its slice (z is in µm)
+      V.mode = "slice"; setZ(Math.round(z / (V.info.z_spacing || V.info.pixel_size || 1)));
+    }
     if (x !== undefined) viewer.centerOn(x, y, width);
     if (!V.preview) runPreview();  // after centring: of a large image only the part around the cell is analyzed
+  },
+  // another run on the Results page: the marks in the settings and the checks in the image list follow it
+  runChanged: () => refreshAnalyzed(),
+  // its settings: the viewer shows what that run found in the image
+  useSettings: (settings) => {
+    S.settings = settings; renderSettings(); updateChannelColors(); segmentLabel(); refreshAnalyzed();
+    V.preview = null; V.cand = []; renderCellColor(); syncMode(); syncLayers(); previewInfo(); loadStored();
   },
 });
 (async () => {

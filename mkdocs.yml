@@ -42,7 +42,7 @@ nav:
       - Your first analysis: start/first-analysis.md
   - User guide:
       - The Experiment page: guide/experiment.md
-      - Settings and runs: guide/analyze.md
+      - Settings and analyzing: guide/analyze.md
       - Foci detection: guide/foci.md
       - The viewer: guide/viewer.md
       - The Results page: guide/results.md

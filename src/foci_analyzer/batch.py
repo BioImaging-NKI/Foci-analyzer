@@ -3,10 +3,22 @@
 The results folder holds `cells.csv` (one row per cell and frame), `foci.csv` (one row per focus),
 `settings.toml` and `run.json`. Files are written under a temporary name and then renamed, so an interrupted
 run never leaves a half-written table.
+
+Per image, the results folder also keeps
+- `.parts`: its tables, with what they depend on (the settings, the image file, the cells removed by hand, the
+  version). A run takes over an image whose tables still fit, so a run that was stopped or crashed continues where
+  it was, and a run with the same settings again is done at once.
+- `.segmentation`: its nuclei or cells, with what they depend on (the image file and the settings of Image and
+  Segmentation). A run with other foci settings uses them instead of segmenting again.
+
+An analysis (a run) with other settings than the analysis in the folder first moves that one to
+`previous analyses/<date time>`: its tables, settings, run.json and its `.viewer` store, so it can still be
+opened, compared and shown in the viewer.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import multiprocessing
 import os
@@ -16,9 +28,10 @@ from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_compl
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
-from . import __version__, config, curation, export, pipeline, tracking
+from . import __version__, config, curation, export, models, pipeline, tracking
 from .experiment import ImageEntry
 from .io import read_image
 from .stages import StageCache
@@ -35,16 +48,133 @@ class Progress:
     errors: list[str] = field(default_factory=list)
     stop: bool = False
     finished: float = 0.0
+    reused: int = 0  # images whose tables of an earlier run still fit (taken over, not analyzed)
+    started: float = 0.0
+
+    def left(self) -> float | None:
+        """Seconds until the run is done, from the time the analyzed images took so far (None before the first)."""
+        new = self.done - self.reused
+        if not self.running or new < 1 or not self.started:
+            return None
+        return (time.time() - self.started) / new * (self.total - self.done)
 
     def to_dict(self) -> dict:
         return {"running": self.running, "done": self.done, "total": self.total, "current": self.current,
-                "errors": self.errors, "finished": self.finished}
+                "errors": self.errors, "finished": self.finished, "reused": self.reused, "left": self.left()}
 
 
 def _replace(path: Path, write) -> None:
     tmp = path.with_name(path.name + ".tmp")
     write(tmp)
     os.replace(tmp, path)
+
+
+def _hash(text: str) -> str:
+    return hashlib.sha1(text.encode()).hexdigest()[:16]
+
+
+def _file(entry: ImageEntry) -> list:
+    """What says the image file is the same one: path, series, size and change time."""
+    try:
+        st = os.stat(entry.path)
+    except OSError:
+        return [entry.path, entry.series, None]
+    return [entry.path, entry.series, st.st_size, st.st_mtime_ns]
+
+
+def _fingerprint(*parts) -> str:
+    return _hash(json.dumps([__version__, *parts], sort_keys=True, default=str))
+
+
+def part_fingerprint(entry: ImageEntry, s: config.Settings, removed: pd.DataFrame, labels: bool, images) -> str:
+    """What the tables of an image depend on: when it is the same, an earlier analysis of the image still holds."""
+    mine = removed[removed["image"] == entry.id][curation.COLUMNS[1:]].astype(float).to_numpy().tolist()
+    return _fingerprint(config.to_dict(s), _file(entry), mine, bool(labels), images or False)
+
+
+def segmentation_fingerprint(entry: ImageEntry, s: config.Settings) -> str | None:
+    """What the nuclei or cells of an image depend on (None: not kept, as labels from files are read anyway)."""
+    if s.segmentation.method == "labels from file" or not (s.image.cell_channel or s.image.nuclei_channel):
+        return None
+    return _fingerprint(config.to_dict(s)["image"], config.to_dict(s)["segmentation"], _file(entry), _network(s))
+
+
+def _network(s: config.Settings) -> list:
+    """The network that segments, with its versions (an upgrade from the Settings page can change the result)."""
+    method = s.segmentation.method
+    if method not in ("cellpose", "stardist", "instanseg"):
+        return []
+    try:
+        op = models.network_of(method, s.segmentation.model)
+        py = models.python_for(op)
+        return [op, py, models._versions_in(py) if py else {}, models.USE_GPU]
+    except OSError:
+        return [method]
+
+
+def _part_paths(folder: str | Path, image_id: str) -> tuple[Path, Path, Path]:
+    base = Path(folder) / ".parts" / _hash(image_id)
+    return base.with_suffix(".json"), base.with_suffix(".cells.tsv"), base.with_suffix(".foci.tsv")
+
+
+def load_part(folder: str | Path, entry: ImageEntry, fingerprint: str):
+    """The tables of an earlier analysis of the image when they still fit (else None)."""
+    head, cells_p, foci_p = _part_paths(folder, entry.id)
+    try:
+        info = json.loads(head.read_text(encoding="utf-8"))
+        if info.get("fingerprint") != fingerprint or not export.store_path(folder, entry.id).is_file():
+            return None
+        cells = pd.read_csv(cells_p, sep="\t")
+        try:
+            foci = pd.read_csv(foci_p, sep="\t")
+        except pd.errors.EmptyDataError:
+            foci = pd.DataFrame()
+    except (OSError, ValueError, KeyError):
+        return None
+    for df in (cells, foci):  # the condition may have another name now
+        for col, value in (("condition", entry.condition), ("image", entry.name), ("folder", entry.folder)):
+            if col in df:
+                df[col] = value
+    if "path" in cells:
+        cells["path"] = entry.id
+    return cells, foci, info["meta"]
+
+
+def save_part(folder: str | Path, entry: ImageEntry, fingerprint: str, cells, foci, meta) -> None:
+    head, cells_p, foci_p = _part_paths(folder, entry.id)
+    head.parent.mkdir(parents=True, exist_ok=True)
+    _replace(cells_p, lambda p: cells.to_csv(p, sep="\t", index=False))
+    _replace(foci_p, lambda p: foci.to_csv(p, sep="\t", index=False))
+    # the head last: it says the tables are complete
+    _replace(head, lambda p: p.write_text(json.dumps({"fingerprint": fingerprint, "image": entry.id, "meta": meta}),
+                                          encoding="utf-8"))
+
+
+def _seg_path(folder: str | Path, image_id: str) -> Path:
+    return Path(folder) / ".segmentation" / (_hash(image_id) + ".npz")
+
+
+def load_segmentation(folder: str | Path, image_id: str, fingerprint: str) -> tuple[list, list] | None:
+    """The labels per frame and the notes of an earlier segmentation of the image, when it still fits."""
+    try:
+        with np.load(_seg_path(folder, image_id)) as f:
+            meta = json.loads(bytes(f["meta"]).decode())
+            if meta["fingerprint"] != fingerprint:
+                return None
+            return [f[f"f{t}"].astype(np.int32) for t in range(meta["frames"])], meta["notes"]
+    except (OSError, ValueError, KeyError):
+        return None
+
+
+def save_segmentation(folder: str | Path, image_id: str, fingerprint: str, labels: list, notes: list) -> None:
+    path = _seg_path(folder, image_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    arrays = {f"f{t}": export._small(lab) for t, lab in enumerate(labels)}
+    arrays["meta"] = np.frombuffer(json.dumps({"fingerprint": fingerprint, "frames": len(labels),
+                                               "notes": notes}).encode(), np.uint8)
+    tmp = path.with_suffix(".tmp.npz")
+    np.savez_compressed(tmp, **arrays)
+    tmp.replace(path)
 
 
 def analyze_image(entry: ImageEntry, s: config.Settings, compute_lock: threading.Lock | None = None,
@@ -61,12 +191,23 @@ def analyze_image(entry: ImageEntry, s: config.Settings, compute_lock: threading
     ch = s.image.cell_channel or s.image.nuclei_channel
     remark = ""
     removed = curation.load(folder)  # cells removed by hand in the viewer
+    seg_print = segmentation_fingerprint(entry, s) if folder else None
+    known = load_segmentation(folder, entry.id, seg_print) if seg_print else None
+    if known and len(known[0]) != info.frames:
+        known = None
+    segs, seg_notes = [], []
     for t in range(info.frames):
+        lab = known[0][t] if known else None
         if compute_lock:
             with compute_lock:
-                r = pipeline.analyze_frame(cache, f"{entry.path}|{t}", data[t], info, s)
+                r = pipeline.analyze_frame(cache, f"{entry.path}|{t}", data[t], info, s, labels=lab)
         else:
-            r = pipeline.analyze_frame(cache, f"{entry.path}|{t}", data[t], info, s)
+            r = pipeline.analyze_frame(cache, f"{entry.path}|{t}", data[t], info, s, labels=lab)
+        if known:  # what the segmentation said about itself (the diameter Cellpose found)
+            r.remarks[:0] = [n for n in known[1][t] if n not in r.remarks]
+        else:
+            segs.append(r.labels)
+            seg_notes.append([n for n in r.remarks if n.startswith(("nuclei: ", "cells: "))])
         r = curation.apply(r, curation.points(removed, entry.id, t))
         for df, out in ((r.cells, cells), (r.foci, foci)):
             df = df.copy()
@@ -87,6 +228,11 @@ def analyze_image(entry: ImageEntry, s: config.Settings, compute_lock: threading
             df.insert(i, col, value)
     cells["path"] = entry.id
     if folder:
+        if seg_print and not known:
+            try:
+                save_segmentation(folder, entry.id, seg_print, segs, seg_notes)
+            except OSError:
+                pass  # only a help for the next run
         export.save_store(export.store_path(folder, entry.id), results)
         base = export.safe_name(f"{entry.condition}_{entry.name}")
         if labels:
@@ -107,11 +253,52 @@ def analyze_image(entry: ImageEntry, s: config.Settings, compute_lock: threading
     return cells, foci, meta
 
 
+EARLIER = "previous analyses"
+RUN_FILES = ("cells.tsv", "foci.tsv", "cells.csv", "foci.csv", "settings.toml", "run.json", ".viewer")
+
+
+def archive_previous(folder: str | Path, s: config.Settings) -> Path | None:
+    """Move the run in `folder` to `earlier runs/<date time>` when it used other settings than `s` (a run with the
+    same settings continues it instead). Returns where it went, or None."""
+    folder = Path(folder)
+    try:
+        meta = json.loads((folder / "run.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if meta.get("settings") == config.to_dict(s):
+        return None
+    stem = str(meta.get("when") or time.strftime("%Y-%m-%d %H:%M")).replace(":", ".")
+    dest, k = folder / EARLIER / stem, 2
+    while dest.exists():
+        dest, k = folder / EARLIER / f"{stem} ({k})", k + 1
+    dest.mkdir(parents=True)
+    for name in RUN_FILES:
+        if (folder / name).exists():
+            os.replace(folder / name, dest / name)
+    return dest
+
+
+def runs(folder: str | Path) -> list[dict]:
+    """The run in the results folder and its earlier runs, newest first: path, when, version, images, settings."""
+    folder = Path(folder)
+    out = []
+    for path in [folder, *sorted((folder / EARLIER).glob("*"), reverse=True)]:
+        try:
+            meta = json.loads((path / "run.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        out.append({"path": str(path), "last": path == folder, "when": meta.get("when"), "version": meta.get("version"),
+                    "images": len(meta.get("images") or {}), "settings": meta.get("settings") or {},
+                    "errors": len(meta.get("errors") or [])})
+    return out
+
+
 class Results:
-    """The tables of the last run, in memory and in the results folder."""
+    """The tables of a run (the last one, or one opened on the Results page), in memory and in its folder."""
 
     def __init__(self):
         self.cells, self.foci, self.meta = pd.DataFrame(), pd.DataFrame(), {}
+        self.folder: str = ""  # where the tables were read from (an earlier run: its folder in `earlier runs`)
 
     def load(self, folder: str | Path) -> bool:
         folder = Path(folder)
@@ -119,13 +306,14 @@ class Results:
             self.meta = json.loads((folder / "run.json").read_text(encoding="utf-8"))
             ext, sep = (".tsv", "\t") if (folder / "cells.tsv").is_file() else (".csv", ",")
             self.cells = pd.read_csv(folder / f"cells{ext}", sep=sep, keep_default_na=True)
-            self.cells["check"] = self.cells["check"].fillna("") if "check" in self.cells else ""
+            self.cells["check"] = self.cells["check"].astype(object).fillna("") if "check" in self.cells else ""
             try:
                 self.foci = pd.read_csv(folder / f"foci{ext}", sep=sep)
             except pd.errors.EmptyDataError:
                 self.foci = pd.DataFrame()
         except (OSError, ValueError, KeyError):
             return False
+        self.folder = str(folder)
         return True
 
     def save(self, folder: str | Path, s: config.Settings) -> None:
@@ -141,25 +329,46 @@ def run(images: list[ImageEntry], s: config.Settings, folder: str, results: Resu
         compute_lock: threading.Lock, labels: bool = False, save_images: bool | str = False) -> None:
     """Analyze the images one after another (meant for a thread); an image that fails is reported and skipped."""
     progress.running, progress.done, progress.total, progress.errors, progress.stop = True, 0, len(images), [], False
+    progress.reused, progress.started = 0, time.time()
     cells, foci, per_image = [], [], {}
     try:
+        try:
+            archive_previous(folder, s)
+        except OSError as e:
+            progress.errors.append(f"the previous analysis could not be moved to '{EARLIER}' (it is replaced): {e}")
+        # images whose tables of an earlier run (stopped, or with the same settings) still fit are taken over
+        done: dict[int, tuple] = {}
+        removed = curation.load(folder)
+        prints = {i: part_fingerprint(e, s, removed, labels, save_images) for i, e in enumerate(images)}
+        for i, entry in enumerate(images):
+            part = load_part(folder, entry, prints[i])
+            if part is not None:
+                done[i] = part
+        progress.done = progress.reused = len(done)
+        todo = [(i, e) for i, e in enumerate(images) if i not in done]
+        progress.started = time.time()
         # Without networks: processes side by side. With networks: threads in this process, so the one model
         # process (and its GPU) is used by one image at a time while the other images read and do their foci.
         # (deconvolution too: it runs in the model process, on the graphics card)
         networks = s.segmentation.method in ("cellpose", "stardist", "instanseg") or any(
             f.method == "spotiflow" for f in s.foci) or s.foci_general.deconvolve
-        workers = min(len(images), WORKERS or (3 if networks else min(max(1, (os.cpu_count() or 2) // 2), 6)))
-        done: dict[int, tuple] = {}
+        workers = min(len(todo), WORKERS or (3 if networks else min(max(1, (os.cpu_count() or 2) // 2), 6)))
 
         def finished(i, entry, get):
             try:
                 done[i] = get()
+                try:
+                    save_part(folder, entry, prints[i], *done[i])
+                except OSError:
+                    pass  # only needed to continue a stopped run
             except Exception as e:  # noqa: BLE001  one unreadable image must not stop the run
                 progress.errors.append(f"{entry.name}: {e}")
             progress.done += 1
 
-        if workers <= 1:
-            for i, entry in enumerate(images):
+        if not todo:
+            pass
+        elif workers <= 1:
+            for i, entry in todo:
                 if progress.stop:
                     break
                 progress.current = entry.name
@@ -171,14 +380,15 @@ def run(images: list[ImageEntry], s: config.Settings, folder: str, results: Resu
             pool = (ThreadPoolExecutor(workers) if networks
                     else ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("spawn")))
             with pool:
-                futures = {pool.submit(analyze_image, entry, s, None, folder, labels, save_images): (i, entry) for i, entry in enumerate(images)}
+                futures = {pool.submit(analyze_image, entry, s, None, folder, labels, save_images): (i, entry) for i, entry in todo}
                 for fut in as_completed(futures):
                     finished(*futures[fut], fut.result)
                     if progress.stop:
                         pool.shutdown(wait=False, cancel_futures=True)
                         break
         if progress.stop:
-            progress.errors.append("stopped before all images were analyzed")
+            progress.errors.append("stopped before all images were analyzed: Analyze all images with the same settings "
+                                   "continues with the images that are not done")
         for i in sorted(done):
             cells.append(done[i][0])
             foci.append(done[i][1])
@@ -189,9 +399,10 @@ def run(images: list[ImageEntry], s: config.Settings, folder: str, results: Resu
             units = {m["unit"] for m in per_image.values()}
             results.meta = {"version": __version__, "when": time.strftime("%Y-%m-%d %H:%M"), "folder": str(folder),
                             "settings": config.to_dict(s), "unit": units.pop() if len(units) == 1 else "mixed",
-                            "images": per_image, "errors": progress.errors}
+                            "images": per_image, "errors": progress.errors, "reused": progress.reused}
             try:
                 results.save(folder, s)
+                results.load(folder)  # as read back later: the tables taken over and the new ones alike
             except OSError as e:
                 progress.errors.append(f"the results could not be saved in {folder}: {e}")
     finally:

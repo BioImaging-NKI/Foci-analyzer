@@ -97,7 +97,7 @@ array = [
 
 [[package]]
 name = "foci-analyzer"
-version = "2.0.0b12"
+version = "2.0.0b13"
 source = { editable = "." }
 dependencies = [
     { name = "h5py" },

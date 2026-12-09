@@ -44,8 +44,9 @@ of focus, which takes every pixel from the slice where it is sharpest):
    acceleration (as in DeconWolf; Wernersson et al., 2024), with free boundaries (light from outside the
    field of view and the stack is allowed for) and a constant background (the 1st percentile). The PSF is a
    vectorial (Richards-Wolf) widefield PSF, integrated over the pixel; for a confocal, the excitation PSF
-   times the emission PSF blurred by the pinhole. Widefield 40 iterations for a projection, 20 for 3D;
-   confocal 5. With *Detection image* `deconvolved` (the default), the (projected) deconvolved
+   times the emission PSF blurred by the pinhole. Widefield 40 iterations for a projection, 20 for 3D (40 with
+   pixels of 0.11 µm or less); confocal 5; or *Iterations* (see [The number of
+   iterations](#the-number-of-iterations)). With *Detect foci on image* `deconvolved` (the default), the (projected) deconvolved
    stack is the image of steps 1 to 5. With `deconvolved, raw heights`, the candidates are the local maxima of
    the filtered deconvolved image, and each gets as height the highest value of the filtered raw image within
    one voxel; steps 4 and 5 use the raw image. With `raw`, the deconvolved image is not used for the
@@ -104,3 +105,57 @@ With *Track cells* `overlap`, a cell is linked to the cell of the previous frame
 
 Cells removed in the viewer are left out of the tables, with their foci, after the analysis. They are
 stored as points, so a new segmentation removes the cell that is at that point.
+
+## The number of iterations
+
+Richardson-Lucy sharpens the image with every iteration, until it starts to fit the noise: then it turns
+noise into small spikes. Where that happens depends on the image (more photons, more useful iterations), so
+the fixed numbers above are a compromise. **Estimate** (next to *Iterations*) measures it for the image in
+the viewer, per foci channel:
+
+1. **A part of the image.** The 384 × 384 pixels (256 × 256 on the processor) of the prepared stack with the
+   most signal in the maximum projection, all slices, with the PSF of that channel.
+2. **Photons.** A camera image is counts = gain × photons + offset, with Poisson noise in the photons, so the
+   variance of the noise grows in a straight line with the signal: variance = gain × (mean − offset). The
+   noise is measured in a Laplacian of the image (which removes the smooth signal; 1.4826 × the median absolute
+   deviation, so foci edges hardly count) and the local mean in 5 × 5 pixels, in 40 bins of the mean; the line
+   through them gives the gain (its slope) and the offset. The image is then converted to photons. When the
+   noise does not grow with the signal (an image that was already processed, or not from a camera), there is
+   no estimate for that channel.
+3. **Two images of the same object.** Every photon is put at random in one of two parts: 90 % and 10 %
+   (binomial thinning). For Poisson noise these are two independent images of the same object, one 9 times
+   brighter than the other: the second can test what was learned from the first (as in data fission; Leiner
+   et al., 2023).
+4. **Held-out likelihood.** The 90 % part is deconvolved (the same Richardson-Lucy as in the analysis).
+   After every iteration the estimate is blurred again with the PSF and scaled to the 10 % part, and the
+   Poisson likelihood of the 10 % part under that prediction is computed. It improves while the iterations
+   recover real structure and gets worse once they fit the noise of the 90 % part, which the 10 % part does
+   not share. The best iteration is where it is highest; the computation stops 30 iterations later, or at 200
+   (the note then says "200 or more").
+5. **One number.** The mean over the foci channels, rounded to 5, fills *Iterations*.
+
+The 90 % part has a little less signal than the whole image, so the best number for the whole image is, if
+anything, slightly higher. On test images the best number ranged from about 30 (dim DeltaVision stacks) to
+about 50 to 70 (40× widefield) and 130 to 150 (bright 63× widefield stacks); some channels had no clear best
+below 400 (the curve stays flat: more iterations neither help nor harm there). Use one number for all images
+of an experiment, so the conditions are deconvolved alike.
+
+## Work that is kept and used again
+
+Foci Analyzer avoids doing the same work twice, but only when the result would be exactly the same:
+
+- **In the viewer**, every step (preparation, deconvolution, segmentation, filtering, foci) is kept with what
+  it depends on, so changing a foci setting repeats only the foci steps. When you zoom in on a large image
+  after the whole image (or a larger part) was deconvolved, the part in view is cut from that deconvolution
+  instead of deconvolving again. Inside the part it is the same; near its edges it is better, because the
+  light from just outside the part was deconvolved too.
+- **Per image in the results folder** (`.parts`), the tables are stored with a fingerprint: the version of
+  Foci Analyzer, all settings, the size and change time of the image file, the cells removed by hand, and
+  whether label images or images with overlays were asked for. A stopped analysis continues with the images
+  whose fingerprint still fits; anything else is analyzed again.
+- **The nuclei or cells** (`.segmentation`) are stored with a fingerprint of the image, the segmentation
+  settings, and the versions of the neural networks. An analysis with other foci settings uses them instead of
+  segmenting again, which is most of the time with a neural network on the processor.
+- **A previous analysis** with other settings is moved to `previous analyses` before a new one starts, with
+  its settings and what the viewer needs to show it, so it can be opened, compared with, or have its settings
+  used again on the Results page.

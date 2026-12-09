@@ -275,12 +275,12 @@ def analyze_frame(cache: StageCache, image_key: str, data: np.ndarray, info: Ima
         multi = fc.method == "multi-scale"
 
         # deconvolution (an option): the foci are detected in the deconvolved image, or only their positions
-        # (heights from the raw image), or in the raw image (Detection image). The intensities are always
+        # (heights from the raw image), or in the raw image (Detect foci on image: raw). The intensities are always
         # measured in the raw image.
         k_dec, dstack, on = _deconvolved(cache, k_prep, data, info, cal, general, fc, remarks, (3 + 3 * n, steps),
                                          deconvolved, found)
 
-        # the detection image: the deconvolved image (Detection image: deconvolved), or the raw image; with
+        # the detection image: the deconvolved image (Detect foci on image: deconvolved), or the raw image; with
         # "deconvolved, raw heights" the positions come from the filtered deconvolved image (Fd), the rest from raw
         if dstack is None:
             on = "raw"

@@ -1,4 +1,4 @@
-# Settings and runs
+# Settings and analyzing
 
 The left side of the **Analyze** page holds the analysis settings and the buttons that run the analysis on
 all images. The middle is the [viewer](viewer.md); the right side its display and the result of the shown
@@ -30,6 +30,11 @@ Some things to know:
   probability*, **Estimate** and the advanced settings do, and how to tune them: [Foci detection](foci.md).
 - **Foci channels**: **Add** adds a foci channel, **Remove** takes one away. Each foci channel has its own
   color in the panel and in the viewer.
+
+An orange dot before a setting says it was changed since the analysis that the Results page shows (usually the
+latest **Analyze all images**): its results no longer fit these settings. Hover over the dot to see the value
+in that analysis; a click sets the setting back to it. With the mouse on a setting that differs from its default, ↺ appears
+after its name: hover over it to see the default, click it to set the setting back to the default.
 
 The settings are remembered when you close the window.
 
@@ -66,15 +71,37 @@ edge of the new part are left out, as with *Remove objects on the image edge*). 
 those of the whole image, because the noise is estimated in that part only. **Analyze all images** always
 uses whole images.
 
+Before it starts, **Analyze all images** checks for what would make the analysis useless, and asks whether to go on
+when it finds something: a network that is not installed, a labels folder that is not set, a results folder that
+cannot be written, a channel used twice, and, in the first image of every condition, a channel the image does not
+have, a missing pixel size, or deconvolution that is not possible (for example a TIFF that does not say whether
+the microscope is widefield or confocal).
+
 **Analyze all images** analyzes several images side by side (fewer when a neural network is used; see
-[The Settings page](settings-page.md)). A progress bar shows how far it is; **Cancel** in the status bar
-stops it. Two options write more files:
+[The Settings page](settings-page.md)). A progress bar shows how far it is and about how long it will still take
+(from the images done so far); **Cancel** in the status bar stops it. When it is done while the window is not in
+front, a short sound and a notice of the system say so (the browser asks once whether Foci Analyzer may show
+notices); the same after installing or upgrading a network.
+
+An analysis that is stopped, or that ends because the computer or the program stopped, continues where it was:
+**Analyze all images** again with the same settings takes over the images that were done, and analyzes the
+rest. The same with an unchanged experiment and settings: the analysis is done at once. An image is analyzed again
+when its file, the settings, the version of Foci Analyzer or the cells removed by hand in it have changed.
+
+With other foci settings (or Colocalization, Time-lapse), the nuclei or cells found by the previous analysis are used
+again instead of segmenting again: that is where most of the time goes with Cellpose or StarDist. They are
+found again when the file, the settings of Image or Nuclei / cells, or the network (an upgrade) change. The
+deconvolution is not kept (it takes much space), so it is done again.
+
+Two options write more files:
 
 - **Also save label images**: the outlines of the cells and foci as label images (TIFF), for Fiji or napari.
 - **Also save images with overlays (Fiji)**: every image as a TIFF that opens in Fiji with the outlines of
   the cells and foci as overlay.
 
-After a run, opening an image shows its stored result at once, as long as the settings are unchanged.
+After **Analyze all images**, opening an image shows its stored result at once, as long as the settings are
+unchanged. An analysis with other settings does not replace the one before: that one is kept as a previous
+analysis, which the [Results page](results.md#previous-analyses) can show again.
 
 ## The status bar
 

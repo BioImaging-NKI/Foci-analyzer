@@ -1,17 +1,19 @@
 // The Results page: graphs of the tables of the last analysis, tests between conditions, a list per image
 // and the cells to check. A click on a point or a row opens that cell or image in the viewer.
 
-import { $, el, api, status, fmt, pvalue, helpIcon, isDark, store, condColor, condDot } from "./util.js";
+import { $, el, api, status, fmt, pvalue, helpIcon, isDark, store, condColor } from "./util.js";
 
 const SKIP = new Set(["cell", "frame", "focus", "channel", "x", "y", "z", "track", "parent", "voxels"]);
 const HELP = {
+  run: "Which analysis the page shows: every Analyze all images (or This image only) is one, with its date and time. An analysis with other settings first moves the analysis before it to the folder 'previous analyses' in the results folder, with its tables, settings and outlines, so it can be shown again here. Other folder…: an analysis in another results folder. Use the settings of this analysis (in the banner, when the current settings differ) makes the viewer show its outlines and foci again.",
+  compare: "Another analysis next to the one shown: its conditions get its date (Control · 9 Dec 14:30) and a paler color, in the graphs and the tests. The banner lists the settings that differ. The p-value between a condition and the same condition of the other analysis treats them as independent, while they are the same images analyzed twice.",
   table: "Per cell: one value per nucleus or cell (for example the number of foci). Per focus: one value per focus (for example its size).",
   measure: "What is shown. foci chN = number of foci of channel N in the cell; total and mean intensity are above the local background; fraction chA with chB = share of the A foci that colocalize with a B focus; pearson and manders are intensity-based colocalization inside the cell; height = peak of the focus in threshold units.",
   coloc: "Per pair of foci channels: the share of the foci of one channel that colocalize with a focus of the other, per cell (boxes) with the mean per image (dots). Gray: the share expected when the foci of the other channel lay at random places in the same cell (the chance control). A share clearly above the gray box means real colocalization.",
   plot: "Points and box: every cell is a point, the box shows median and quartiles, the large dots are the means per image. Histogram: the distribution per condition. Scatter: two measures against each other. Over time: the mean per frame of a time-lapse. Tracks: one line per tracked cell over time (needs tracking to be on), with the mean per condition as a thick line.",
   unit: "What counts as one independent value in the test. Cells of one image are not independent of each other, so a test per cell easily gives very small p-values. Per image or per folder (one folder = one experiment) tests the means, which is the careful choice. Per cell uses Mann-Whitney, means use the Welch t-test; all pairwise p-values are Holm-corrected.",
 };
-const R = { cells: null, foci: null, meta: {}, loaded: false };
+const R = { cells: null, foci: null, meta: {}, loaded: false, runs: [] };
 const C = Object.assign({ table: "cells", measure: "", plot: "points", x: "", unit: "image", channel: 0, log: false, off: [] }, store("fa.results") || {});
 let hooks = {};
 const put = (node, ...kids) => node.replaceChildren(...kids.flat().filter((k) => k !== null && k !== undefined));
@@ -26,6 +28,20 @@ const nice = (name) => name.replaceAll("_", " ").replace(/\bch(\d)/g, "ch $1");
 function table() { return C.table === "foci" ? R.foci : R.cells; }
 function measures(t) { return Object.keys(t).filter((k) => k !== "n" && !SKIP.has(k) && t[k].some((v) => typeof v === "number")); }
 function conditions() { return (R.meta.conditions || []).filter((c) => R.cells.condition.includes(c)).concat([...new Set(R.cells.condition)].filter((c) => !(R.meta.conditions || []).includes(c))); }
+// comparing with another run: its conditions are named "<condition><suffix>" and drawn in a paler color of the same
+const other = () => R.meta.other || null;
+const isOther = (c) => !!other() && String(c).endsWith(other().suffix);
+const baseOf = (c) => (isOther(c) ? String(c).slice(0, -other().suffix.length) : c);
+function paler(hex) {
+  const n = parseInt(hex.slice(1), 16), to = isDark() ? 0x1c : 0xff, f = 0.5;
+  const ch = (v) => Math.round(v + (to - v) * f).toString(16).padStart(2, "0");
+  return `#${ch(n >> 16)}${ch((n >> 8) & 255)}${ch(n & 255)}`;
+}
+function colorOf(c) {
+  const bases = [...new Set(conditions().map(baseOf))], col = condColor(bases.indexOf(baseOf(c)));
+  return isOther(c) ? paler(col) : col;
+}
+const dotOf = (c) => el("span", { class: "cond-dot", style: `--g: ${colorOf(c)}` });
 function rows(t) {  // indices of the rows that are shown
   const out = [];
   for (let i = 0; i < t.n; i++) if (!C.off.includes(t.condition[i]) && (C.table !== "foci" || !C.channel || t.channel[i] === C.channel)) out.push(i);
@@ -36,23 +52,82 @@ export function initResults(h) { hooks = h; document.addEventListener("themechan
 
 export async function loadResults() {
   try {
-    const r = await (await api("/api/results")).json();
-    R.cells = columns(r.cells); R.foci = columns(r.foci); R.meta = r.meta || {}; R.loaded = true;
+    const [r, runs] = await Promise.all([(await api("/api/results")).json(), api("/api/runs").then((x) => x.json()).catch(() => ({ runs: [] }))]);
+    R.cells = columns(r.cells); R.foci = columns(r.foci); R.meta = r.meta || {}; R.loaded = true; R.runs = runs.runs || [];
     render();
+  } catch (e) { status(e.message, true); }
+}
+
+// the analyses of the results folder: the latest one and the previous ones (moved to "previous analyses" by an
+// analysis with other settings)
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+function shortWhen(when) {  // "2026-12-09 14:30" → "9 Dec 14:30" (with the year when it is not this year)
+  const m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}:\d{2})/.exec(when || "");
+  if (!m) return when || "?";
+  return `${+m[3]} ${MONTHS[+m[2] - 1]}${+m[1] !== new Date().getFullYear() ? ` ${m[1]}` : ""} ${m[4]}`;
+}
+const runText = (r) => `${shortWhen(r.when)}${r.last ? " · latest" : ""}`;
+const runTitle = (r) => `${r.last ? "The latest analysis" : "A previous analysis"} in the results folder, ${r.when || ""}, ${r.images} image${r.images === 1 ? "" : "s"}`
+  + (r.differences && r.differences.length ? `. Its settings → those of the latest: ${r.differences.join("; ")}` : r.last ? "" : ". The same settings as the latest analysis");
+function runField() {
+  const OTHER = "\u0001other";
+  const s = el("select", { "aria-label": "Analysis", onchange: (e) => openRun(e.target.value === OTHER ? { browse: true } : { path: e.target.value }) },
+    R.runs.map((r) => el("option", { value: r.path, textContent: runText(r), title: runTitle(r) })),
+    el("option", { value: OTHER, textContent: "Other folder…" }));
+  const shown = R.runs.find((r) => r.shown);
+  if (shown) s.value = shown.path;
+  else s.prepend(el("option", { value: "", textContent: R.meta.run ? R.meta.run.name : "—", selected: true, disabled: true }));
+  return s;
+}
+function compareField() {
+  const OTHER = "\u0001other";
+  const s = el("select", { "aria-label": "Compare with", onchange: (e) => compareWith(!e.target.value ? { clear: true } : e.target.value === OTHER ? {} : { path: e.target.value }) },
+    el("option", { value: "", textContent: "—" }),
+    R.runs.filter((r) => !r.shown).map((r) => el("option", { value: r.path, textContent: runText(r), title: runTitle(r) })),
+    el("option", { value: OTHER, textContent: "Other folder…" }));
+  const cmp = R.runs.find((r) => r.compared);
+  if (cmp) s.value = cmp.path;
+  else if (other()) s.prepend(el("option", { value: "\u0002", textContent: other().label, selected: true }));
+  return s;
+}
+async function openRun(body) {
+  try {
+    const r = await (await api("/api/results/run", body)).json();
+    if (r.canceled) { render(); return; }
+    await loadResults(); hooks.runChanged && hooks.runChanged();
+    status(`Shown: the ${r.name}${r.name === "latest analysis" && r.when ? ` (${r.when})` : ""}`);
+  } catch (e) { status(e.message, true); render(); }
+}
+async function useRunSettings() {
+  try {
+    const s = await (await api("/api/results/use-settings", {})).json();
+    hooks.useSettings && hooks.useSettings(s);
+    await loadResults();
+    status("The settings of this analysis are now the current settings: the viewer shows its outlines and foci for the images it analyzed");
   } catch (e) { status(e.message, true); }
 }
 
 function render() {
   const side = $("results-side"), banner = $("results-banner");
   if (!R.cells) {
-    side.replaceChildren(el("h2", { textContent: "Results" }), el("p", { class: "hint", textContent: "There are no results yet. Choose 'Analyze all images' on the Analyze page." }));
+    side.replaceChildren(el("h2", { textContent: "Results" }), el("p", { class: "hint", textContent: "There are no results yet. Choose 'Analyze all images' on the Analyze page." }),
+      R.runs.length ? el("div", { class: "field" }, el("label", { textContent: "Analysis" }), helpIcon(HELP.run), el("div", { class: "control" }, runField())) : null);
     for (const id of ["plot", "stats-card", "images-card", "check-card"]) $(id).replaceChildren();
     banner.hidden = true; return;
   }
   const notes = [];
-  if (!R.meta.current) notes.push("The settings have changed since this analysis: the results below belong to the earlier settings.");
+  if (R.meta.run && !R.meta.run.last) notes.push(`This is the ${R.meta.run.name}, not the latest analysis in the results folder.`);
+  if (!R.meta.current) notes.push(R.meta.run && !R.meta.run.last ? "The current settings are not those of this analysis."
+    : "The settings have changed since this analysis: the results below belong to the earlier settings.");
+  if (other()) {
+    const d = other().differences || [];
+    notes.push(`Compared with the ${other().name || other().label} (${other().folder}${other().when ? `, ${other().when}` : ""}): its conditions end in "${other().suffix.trim()}" and are paler. `
+      + (d.length ? `Its settings → those of the analysis shown: ${d.slice(0, 8).join("; ")}${d.length > 8 ? `; and ${d.length - 8} more` : ""}.` : "Its settings are the same."));
+  }
   for (const e of R.meta.errors || []) notes.push(e);
-  banner.hidden = !notes.length; banner.textContent = notes.join("\n"); banner.style.whiteSpace = "pre-line";
+  banner.hidden = !notes.length; banner.style.whiteSpace = "pre-line";
+  banner.replaceChildren(notes.join("\n"), !R.meta.current && R.meta.settings
+    ? el("div", { style: "margin-top:6px" }, el("button", { textContent: "Use the settings of this analysis", title: "Make the settings of this analysis the current settings (save yours first with Save settings… if you want to keep them): the viewer then shows its outlines and foci for the images it analyzed", onclick: useRunSettings })) : "");
 
   if (C.table === "foci" && !R.foci) C.table = "cells";
   const t = table(), ms = measures(t);
@@ -74,6 +149,8 @@ function render() {
   put(side,
     el("h2", { textContent: "Results" }),
     el("p", { class: "hint small", textContent: `${R.meta.when || ""} · ${R.cells.n} cells${R.foci ? ` · ${R.foci.n} foci` : ""}` }),
+    field("Analysis", [runField(), helpIcon(HELP.run)]),
+    field("Compare with", [compareField(), helpIcon(HELP.compare)]),
     field("Table", select("table", [["cells", "Per cell"], ...(R.foci ? [["foci", "Per focus"]] : [])], HELP.table)),
     C.table === "foci" && channels.length > 1 ? field("Channel", select("channel", [[0, "all"], ...channels.map((c) => [c, `channel ${c}`])], "")) : null,
     field("Measure", select("measure", ms.map((m) => [m, nice(m)]), HELP.measure)),
@@ -84,7 +161,7 @@ function render() {
     el("h2", { textContent: "Conditions", style: "margin-top:12px" }),
     el("div", { class: "cond-list" }, conditions().map((c, i) => el("label", {},
       el("input", { type: "checkbox", checked: !C.off.includes(c), onchange: (e) => { C.off = e.target.checked ? C.off.filter((x) => x !== c) : [...C.off, c]; changed(); } }),
-      " ", condDot(i), c))),
+      " ", dotOf(c), c))),
     el("div", { class: "row", style: "margin-top:12px" },
       el("button", { textContent: "Save graph data", title: "The values in this graph as a table (tab-separated, .tsv) in the results folder, one row per cell or focus", onclick: saveGraphData }),
       el("button", { textContent: "Open results folder", title: R.meta.folder || "", onclick: async () => { try { await api("/api/results/open", {}); } catch (e) { status(e.message, true); } } }),
@@ -92,6 +169,15 @@ function render() {
   draw(); drawStats(); drawImages(); drawCheck();
 }
 function changed() { store("fa.results", C); render(); }
+async function compareWith(body) {
+  try {
+    const r = await (await api("/api/results/other", body)).json();
+    if (r.canceled) return;
+    C.off = []; store("fa.results", C);
+    await loadResults();
+    status(r.other ? `Compared with the ${r.other}` : "No other analysis is compared");
+  } catch (e) { status(e.message, true); render(); }
+}
 
 // the pairs of foci channels with a colocalization share per cell: [column, column of the chance control or null, name]
 function pairs() {
@@ -129,8 +215,8 @@ function drawColoc(t, idx, conds, color, ink, grid, layout) {
 
 // ---- the graph
 function draw() {
-  const t = table(), idx = rows(t), conds = conditions().filter((c) => !C.off.includes(c)), all = conditions();
-  const color = (c) => condColor(all.indexOf(c)), y = t[C.measure];
+  const t = table(), idx = rows(t), conds = conditions().filter((c) => !C.off.includes(c));
+  const color = colorOf, y = t[C.measure];
   const dark = isDark(), ink = dark ? "#e6e8ee" : "#1d2330", grid = dark ? "#2c323d" : "#e3e6ec";
   const by = new Map(conds.map((c) => [c, []]));
   for (const i of idx) if (typeof y[i] === "number" && by.has(t.condition[i])) by.get(t.condition[i]).push(i);
@@ -222,7 +308,9 @@ function openRow(t, i) {
   if (!path) return;
   if (!info || typeof t.x[i] !== "number") return hooks.openCell(path, t.frame[i]);
   const k = (img.xy_binning || 1) / info.pixel_size, b = img.crop_border || 0;
-  hooks.openCell(path, t.frame[i], t.x[i] * k + b, t.y[i] * k + b, t.area ? 4 * Math.sqrt(t.area[i] / Math.PI) * k : 150);
+  // a focus found in 3D: also its slice (z in µm from the first slice; 0 for foci found on a projection)
+  const z = t.z && ((R.meta.settings || {}).foci_general || {}).dimension === "3D" ? t.z[i] : undefined;
+  hooks.openCell(path, t.frame[i], t.x[i] * k + b, t.y[i] * k + b, t.area ? 4 * Math.sqrt(t.area[i] / Math.PI) * k : 150, z);
 }
 
 // ---- tests
@@ -234,7 +322,7 @@ async function drawStats() {
     const what = { cell: C.table === "foci" ? "foci" : "cells", image: "images", folder: "folders" }[C.unit];
     put(card, el("h2", {}, `${nice(C.measure)} per condition `, helpIcon(HELP.unit)),
       el("table", {}, el("thead", {}, el("tr", {}, ["Condition", `n (${what})`, "Mean", "SD", "Median"].map((h, j) => el("th", { class: j ? "num" : "", textContent: h })))),
-        el("tbody", {}, s.summary.map((r) => el("tr", {}, el("td", {}, condDot(conditions().indexOf(r.condition)), r.condition), [r.n, r.mean, r.sd, r.median].map((v) => el("td", { class: "num", textContent: fmt(v) })))))),
+        el("tbody", {}, s.summary.map((r) => el("tr", {}, el("td", {}, dotOf(r.condition), r.condition), [r.n, r.mean, r.sd, r.median].map((v) => el("td", { class: "num", textContent: fmt(v) })))))),
       s.pairs.length ? el("table", { style: "margin-top:12px" },
         el("thead", {}, el("tr", {}, [`${s.test}`, "p", "p (Holm)"].map((h, j) => el("th", { class: j ? "num" : "", textContent: h })))),
         el("tbody", {}, s.pairs.map((p) => el("tr", {}, el("td", { textContent: `${p.a}  vs  ${p.b}` }), el("td", { class: "num", textContent: pvalue(p.p) }),
@@ -254,7 +342,7 @@ function drawImages() {
   $("images-card").replaceChildren(el("h2", {}, "Images ", helpIcon("One row per image: the number of cells and the mean number of foci per cell, and remarks on the whole image (for example many saturated foci, or tracking). Click a row to open the image in the viewer.")),
     el("table", {}, el("thead", {}, el("tr", {}, ["Condition", "Image", "Cells", ...counts.map((k) => `${nice(k)} per cell`), ...(any ? ["Remarks"] : [])].map((h, j) => el("th", { class: j > 1 && h !== "Remarks" ? "num" : "", textContent: h })))),
       el("tbody", {}, [...per.entries()].map(([path, m]) => el("tr", { class: "click", onclick: () => hooks.openCell(path) },
-        el("td", {}, condDot(conditions().indexOf(c.condition[m.i])), c.condition[m.i]), el("td", { textContent: c.image[m.i] }), el("td", { class: "num", textContent: m.n }),
+        el("td", {}, dotOf(c.condition[m.i]), c.condition[m.i]), el("td", { textContent: c.image[m.i] }), el("td", { class: "num", textContent: m.n }),
         m.sum.map((s) => el("td", { class: "num", textContent: fmt(s / m.n) })), any ? el("td", { class: "small", textContent: remark(path) }) : null)))));
 }
 function drawCheck() {

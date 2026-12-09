@@ -1,8 +1,9 @@
 # The Results page
 
-The Results page shows the tables of the last **Analyze all images** as graphs, compares the conditions,
-and lists the images and the cells that need a second look. When the settings have changed since that
-run, a banner says so: the results then belong to the earlier settings.
+The Results page shows the tables of an analysis as graphs, compares the conditions, and lists the images and
+the cells that need a second look. An *analysis* here is one **Analyze all images** (or **This image only**),
+with its date and time: usually the latest, but a previous one can be shown too (see below). When the settings
+have changed since that analysis, a banner says so: the results then belong to the earlier settings.
 
 ![The Results page](../images/results.png)
 
@@ -24,7 +25,8 @@ run, a banner says so: the results then belong to the earlier settings.
 - **logarithmic axis** for measures that span orders of magnitude.
 - **Conditions**: switch conditions on or off.
 
-Click a point in the graph to open that cell in the viewer.
+Click a point in the graph to open that cell in the viewer. A focus found in 3D (*Per focus*) also brings the
+viewer to its slice.
 
 ## Comparing conditions
 
@@ -46,6 +48,32 @@ all frames together: 9 cells in 12 frames count as 108); click a row to open the
 image. **Cells to check** lists cells with a remark in the `check` column of the table, for example a cell
 on the image edge, much larger or smaller than the others, or with many foci; click one to see it in the viewer, and remove it from the
 analysis there if needed ([The viewer](viewer.md#removing-cells-from-the-analysis)).
+
+## Previous analyses
+
+An **Analyze all images** with other settings than the analysis in the results folder does not throw that
+analysis away: it first moves it to the folder `previous analyses` in the results folder, named after its date
+and time, with its tables, its settings and the outlines and foci the viewer shows. (With the same settings it
+continues the analysis that is there instead, see [Analyze](analyze.md#analyze-this-image-or-all-images).)
+
+**Analysis** at the top of the page chooses which analysis the page shows, by its date and time: the latest one
+(*· latest*), a previous one (hover over it to see the settings in which it differs from the latest), or
+**Other folder…** for an analysis in another results folder. When the current settings are not those of the
+analysis shown, the banner has **Use the settings of this analysis**: they become the current settings, and the
+viewer then shows its outlines and foci again, for every image it analyzed, without analyzing. (Save your own
+settings first with **Save settings…** if you want to keep them.) Choosing another results folder on the
+Experiment page shows its latest analysis.
+
+## Comparing two analyses
+
+**Compare with** chooses an analysis to show next to the one shown: a previous one, or **Other folder…**, for
+example an analysis with other foci settings or without deconvolution. Its conditions are shown next to those of
+the analysis shown, in a paler color of the same, with its date and time after them ("Control · 9 Dec 14:30";
+the folder name for an analysis in another folder); the graphs and the table of tests include them. The banner
+lists the settings that differ between the two analyses. **—** shows the analysis alone again.
+
+The p-value between a condition and the same condition of the other analysis treats them as independent, while
+they are the same images analyzed twice: read it as a rough measure of the difference only.
 
 ## Saving
 

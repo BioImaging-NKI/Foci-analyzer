@@ -102,7 +102,9 @@ and threshold, and the colocalization.
 A cell that should not count (a mitotic or dead cell, two nuclei found as one, debris) can be left out:
 select it and click **Remove from the analysis** (or press ++x++). It gets a red outline and leaves the
 tables, together with its foci. Click it and press the button again (**Put back in the analysis**) to
-undo.
+undo, or use the arrows ↶ ↷ in the title of **Selected cell** (or ++ctrl+z++ and ++ctrl+y++): they undo the
+last removal (or putting back), also of several cells at once, and do it again. Their tooltip says what they
+will do.
 
 Several cells at once: hold **Ctrl** and click cells to add them to the selection (or drop one again), or hold
 **Shift** and drag a box: the cells whose center lies in it are added. All selected cells get a yellow outline,
@@ -124,6 +126,12 @@ The **Save images** section writes into the results folder:
 - **For Fiji**: the whole image (all channels, slices and frames) as a TIFF that opens in Fiji with the
   outlines of the cells and foci as overlay (folder `images`). It is saved in a `.zip`, about four times
   smaller; Fiji opens the `.zip` directly.
+- **Figure**: panels side by side for a figure, of the selected cell (with a margin around it), or else of
+  the visible part: the image, the deconvolved foci channels (when they are deconvolved), and the image with
+  the outlines and foci as shown. Each panel has a scale bar in µm (its length is written on the first), and
+  small parts are enlarged by a whole factor (the pixels stay visible as square blocks, nothing is smoothed).
+  Saved as PNG and as SVG (folder `pictures`); in the SVG the titles and the scale bar are text and shapes that
+  can be edited, for example in Inkscape or Illustrator.
 
 The button shows a green tick for a moment, and the line under the buttons names the file, with **Show in
 folder** to open the folder it is in.

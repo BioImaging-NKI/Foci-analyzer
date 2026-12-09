@@ -246,8 +246,13 @@ Foci Analyzer chooses everything else:
 - **The number of iterations**: widefield 40 for a projection and 20 for 3D (40 with pixels of 0.11 µm or less, a stack sampled finely enough
   to hold more detail), confocal 5. More iterations make
   the image sharper, but also turn noise and the texture of the nucleus into small spikes that pass the
-  threshold. *Iterations* (Advanced) overrules it.
-- **Detection image** says which image the foci are found in:
+  threshold. *Iterations* (Advanced) overrules it. Good, bright images can take many more: **Estimate**, next
+  to *Iterations*, finds the number for the image in the viewer and fills it in, with a note per foci channel.
+  It works on a small, bright part of the image only (a few seconds on the graphics card, about a minute on
+  the processor) and does not deconvolve the image itself; press **Analyze this image** to see the result.
+  Estimate on a few typical images and use one number for the whole experiment, so all conditions are
+  deconvolved alike. How it works: [How the analysis works](../reference/analysis.md#the-number-of-iterations).
+- **Detect foci on image** says which image the foci are found in:
     - `deconvolved` (the default): their positions, heights (compared with the threshold) and extents all come
       from the filtered deconvolved image. **Filtered** then shows that image.
     - `deconvolved, raw heights`: the positions come from the deconvolved image, the heights and extents from

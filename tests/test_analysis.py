@@ -280,3 +280,146 @@ def test_wavelet_counts_like_dog():
         r = pipeline.analyze_frame(StageCache(), "w", data, info, settings(filter=flt))
         counts[flt] = [len(c.kept) for c in r.channels]
     assert counts["wavelet"] == counts["DoG"] == [9, 9]
+
+
+def test_batch_continues_and_keeps_the_segmentation(tmp_path, monkeypatch):
+    """A run takes over the images whose tables still fit (a stopped run continues), and with other foci settings
+    it uses the nuclei of before instead of segmenting again."""
+    import threading
+    data, _, _ = synthetic()
+    images = []
+    for name in ("one", "two"):
+        tifffile.imwrite(tmp_path / f"{name}.tif", data.transpose(1, 0, 2, 3), imagej=True, metadata={
+            "axes": "ZCYX", "spacing": ZS, "unit": "micron"}, resolution=(1 / PX, 1 / PX))
+        images.append(ImageEntry(str(tmp_path / f"{name}.tif"), name, "cond", str(tmp_path), 0, str(tmp_path / f"{name}.tif")))
+    out = str(tmp_path / "out")
+    first, progress = batch.Results(), batch.Progress()
+    batch.run(images[:1], settings(), out, first, progress, threading.Lock())  # as if stopped after one image
+    assert progress.reused == 0 and progress.done == 1
+
+    segmented = []
+    monkeypatch.setattr(batch, "WORKERS", 1)  # in this process, where _segment is watched
+    real = pipeline._segment
+    monkeypatch.setattr(pipeline, "_segment", lambda *a, **k: (segmented.append(1), real(*a, **k))[1])
+    results, progress = batch.Results(), batch.Progress()
+    batch.run(images, settings(), out, results, progress, threading.Lock())
+    assert progress.reused == 1 and progress.done == 2 and not progress.errors
+    assert len(segmented) == 1  # the second image only
+    assert len(results.cells) == 4 and results.cells["foci_ch2"].sum() == 18
+    assert list(results.cells["image"]) == ["one", "one", "two", "two"]
+
+    segmented.clear()  # other foci settings: foci again, the nuclei of before
+    other = settings(sensitivity=12.0)
+    again, progress = batch.Results(), batch.Progress()
+    batch.run(images, other, out, again, progress, threading.Lock())
+    assert progress.reused == 0 and not segmented and not progress.errors
+    assert list(again.cells["area"]) == list(results.cells["area"])
+
+    s = settings(sensitivity=12.0)  # other nuclei settings: segmented again
+    s.segmentation.min_diameter = 5.0
+    batch.run(images, s, out, batch.Results(), batch.Progress(), threading.Lock())
+    assert len(segmented) == 2
+
+    from foci_analyzer import curation  # a cell removed by hand: that image is analyzed again
+    curation.save(out, pd.DataFrame([{"image": images[0].id, "frame": 1, "x": 45, "y": 40, "z": -1}]))
+    progress = batch.Progress()
+    batch.run(images, s, out, batch.Results(), progress, threading.Lock())
+    assert progress.reused == 1
+
+
+def _app_with_image(tmp_path, monkeypatch, name="one"):
+    monkeypatch.setenv("FOCI_ANALYZER_HOME", str(tmp_path / "home"))
+    from foci_analyzer.server import App
+    data, _, _ = synthetic()
+    path = tmp_path / f"{name}.tif"
+    tifffile.imwrite(path, data.transpose(1, 0, 2, 3), imagej=True, metadata={"axes": "ZCYX", "spacing": ZS, "unit": "micron"},
+                     resolution=(1 / PX, 1 / PX))
+    app = App()
+    app.set_conditions([{"name": "c", "folders": [str(path)], "pattern": "*", "recursive": False}])
+    return app, app.images[0].id
+
+
+def test_check_before_a_run(tmp_path, monkeypatch):
+    app, _ = _app_with_image(tmp_path, monkeypatch)
+    s = config.to_dict(settings())
+    assert app.check_batch({"settings": s})["warnings"] == []
+    s["foci"][1]["channel"] = 4  # the image has 3 channels
+    s["foci_general"]["deconvolve"] = True  # a TIFF does not say which microscope
+    s["segmentation"]["method"] = "labels from file"
+    w = app.check_batch({"settings": s})["warnings"]
+    assert any("labels folder" in x for x in w)
+    assert any("one has 3 channels, the settings use channel 4" in x for x in w)
+    assert any("cannot be deconvolved" in x and "widefield or confocal" in x for x in w)
+
+
+def test_compare_with_another_run(tmp_path, monkeypatch):
+    import threading
+    app, _ = _app_with_image(tmp_path, monkeypatch)
+    first = str(tmp_path / "first")
+    batch.run(app.images, settings(), first, batch.Results(), batch.Progress(), threading.Lock())
+    s = settings(sensitivity=30.0)  # fewer foci
+    app.set_settings(config.to_dict(s))
+    batch.run(app.images, s, app.results_folder(), app.results, app.progress, threading.Lock())
+    import json
+    assert app.compare_with({"path": first}) == {"other": "analysis in first"}
+    r = json.loads(app.results_json())
+    assert r["meta"]["conditions"] == ["c", "c · first"]
+    assert any("sensitivity: 8.0 → 30.0" in d for d in r["meta"]["other"]["differences"])
+    cond = r["cells"]["columns"].index("condition")
+    assert sorted({row[cond] for row in r["cells"]["data"]}) == ["c", "c · first"]
+    st = app.compare({"table": "cells", "measure": "foci_ch2", "unit": "cell"})
+    assert {x["condition"] for x in st["summary"]} == {"c", "c · first"}
+    from foci_analyzer.server import ApiError
+    with pytest.raises(ApiError, match="itself"):
+        app.compare_with({"path": app.results_folder()})
+    assert app.compare_with({"clear": True}) == {"other": None}
+    assert json.loads(app.results_json())["meta"]["conditions"] == ["c"]
+
+
+def test_figure_panels(tmp_path, monkeypatch):
+    app, image = _app_with_image(tmp_path, monkeypatch)
+    s = config.to_dict(settings())
+    app.preview({"path": image, "settings": s})
+    display = [{"on": True, "lo": 0, "hi": 900, "color": c} for c in ([0, 0, 255], [0, 255, 0], [255, 0, 255])]
+    r = app.save_figure({"path": image, "z": "mip", "display": display, "cell": 1,
+                         "overlays": {"cells": True, "foci": [2, 3]}})
+    assert r["panels"] == ["Image", "Cells and foci"]
+    from PIL import Image
+    png = Image.open(r["path"])
+    assert png.width > 2 * 360 and png.mode == "RGB"
+    svg = Path(r["path"]).with_suffix(".svg").read_text(encoding="utf-8")
+    assert svg.count("<image") == 2 and "Cells and foci" in svg and " µm</text>" in svg
+    from foci_analyzer import export
+    assert [export.nice_length(w) for w in (25.6, 100, 7)] == [5.0, 20.0, 2.0]
+
+
+def test_earlier_runs_are_kept_and_can_be_opened(tmp_path, monkeypatch):
+    import threading
+    app, image = _app_with_image(tmp_path, monkeypatch)
+    folder = Path(app.results_folder())
+    first, second = settings(), settings(sensitivity=30.0)
+    app.set_settings(config.to_dict(first))
+    batch.run(app.images, first, str(folder), app.results, app.progress, threading.Lock())
+    batch.run(app.images, first, str(folder), app.results, app.progress, threading.Lock())  # the same: continued
+    assert not (folder / batch.EARLIER).exists()
+    app.set_settings(config.to_dict(second))
+    batch.run(app.images, second, str(folder), app.results, app.progress, threading.Lock())
+    earlier = list((folder / batch.EARLIER).iterdir())
+    assert len(earlier) == 1 and (earlier[0] / "run.json").is_file() and (earlier[0] / ".viewer").is_dir()
+    runs = app.runs()["runs"]
+    assert [r["last"] for r in runs] == [True, False] and runs[0]["shown"]
+    assert any("sensitivity: 8.0 → 30.0" in d for d in runs[1]["differences"])  # its value → the last run's
+    assert runs[1]["name"].startswith("previous analysis of ")
+    assert app.stored(image, 0) is not None  # the last run, with its settings
+    # the earlier run, with its settings: its tables, and the viewer shows its outlines and foci
+    r = app.open_run({"path": runs[1]["path"], "settings": True})
+    assert r["settings"] == config.to_dict(first)
+    shown = app.stored(image, 0)
+    assert shown is not None and sum(len(ch.kept) for ch in shown.channels) == 18
+    import json
+    meta = json.loads(app.results_json())["meta"]
+    assert meta["current"] and not meta["run"]["last"]
+    # another results folder: its last run (none yet)
+    app.set_conditions([{"name": "c", "folders": [str(tmp_path / "one.tif")], "pattern": "*", "recursive": False}],
+                       str(tmp_path / "elsewhere"))
+    assert not len(app.results.cells) and app.runs()["runs"] == []

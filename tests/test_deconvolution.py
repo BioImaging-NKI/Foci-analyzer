@@ -315,3 +315,62 @@ def test_part_inside_a_deconvolved_part_is_cut_out():
         assert np.array_equal(stack, cut[d][0])  # taken, not deconvolved again
     assert app._known_decon(key, 0, 0, 400, 400, s, moveable=True)[0] is None  # larger: deconvolve again
     assert app._known_decon(("img", 0, "other"), x0, y0, x1, y1, s, moveable=True)[0] is None
+
+
+def _camera_stack(photons_peak=400.0, gain=2.0, offset=100.0, seed=1):
+    """A widefield stack of blurred spots, as a camera sees it: Poisson photons times the gain, plus the offset."""
+    rng = np.random.default_rng(seed)
+    obj = np.zeros((12, 96, 96), np.float32)
+    for _ in range(40):
+        obj[rng.integers(3, 9), rng.integers(4, 92), rng.integers(4, 92)] = photons_peak * 8
+    obj += 20.0  # the nucleus
+    k = dv.psf(WF, 0.1, 0.3, 12)
+    from scipy.signal import fftconvolve
+    blurred = np.clip(fftconvolve(obj, k / k.sum(), mode="same"), 0, None)
+    return (rng.poisson(blurred) * gain + offset).astype(np.float32), k
+
+
+def test_noise_model():
+    img, _ = _camera_stack()
+    gain, offset = core.noise_model(img)
+    assert 1.6 < gain < 2.4 and 80 < offset < 120
+    with pytest.raises(ValueError):
+        core.noise_model(np.full((4, 64, 64), 100.0, np.float32))  # no noise at all
+
+
+def test_best_iterations_brighter_takes_more():
+    dim, _ = _camera_stack(photons_peak=40.0)
+    bright, k = _camera_stack(photons_peak=4000.0)
+    a = core.best_iterations(dim, k, core.NumpyBackend(), max_iterations=120, patience=15)
+    b = core.best_iterations(bright, k, core.NumpyBackend(), max_iterations=120, patience=15)
+    assert 1 <= a["best"] < b["best"]
+    assert len(a["curve"]) <= 120 and a["curve"][a["best"] - 1] == min(a["curve"])
+    assert dv.brightest_part(bright, 64) in [(0, 0), (0, 32), (32, 0), (32, 32), (0, 16), (16, 0), (16, 16), (16, 32), (32, 16)]
+
+
+def test_estimate_iterations_in_the_window(tmp_path, monkeypatch):
+    monkeypatch.setenv("FOCI_ANALYZER_HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(dv, "_torch_python", lambda: "")
+    import tifffile
+
+    from foci_analyzer import config
+    from foci_analyzer.server import ApiError, App
+    img, _ = _camera_stack(photons_peak=400.0)
+    data = np.stack([img, img])  # C, Z, Y, X
+    path = tmp_path / "stack.tif"
+    tifffile.imwrite(path, data.transpose(1, 0, 2, 3).astype(np.uint16), imagej=True,
+                     metadata={"axes": "ZCYX", "spacing": 0.3, "unit": "micron"}, resolution=(10, 10))
+    app = App()
+    app.set_conditions([{"name": "c", "folders": [str(path)], "pattern": "*", "recursive": False}])
+    s = config.to_dict(app.settings)
+    s["image"]["nuclei_channel"] = 1
+    s["foci"] = [dict(s["foci"][0], channel=2)]
+    s["foci_general"].update(deconvolve=True, microscope="widefield")
+    app.settings = config.from_dict(s)
+    r = app.estimate_iterations({"path": app.images[0].id, "t": 0})
+    assert 5 <= r["iterations"] <= 200 and r["iterations"] % 5 == 0
+    assert r["channels"][0]["channel"] == 2 and r["channels"][0]["where"] == "processor"
+    s["foci_general"]["microscope"] = "from file"  # a TIFF does not say
+    app.settings = config.from_dict(s)
+    with pytest.raises(ApiError, match="widefield or confocal"):
+        app.estimate_iterations({"path": app.images[0].id, "t": 0})

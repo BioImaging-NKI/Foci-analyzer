@@ -65,6 +65,9 @@ class NumpyBackend:
     def mean(self, x):
         return float(x.mean(dtype=np.float64))
 
+    def poisson_nll(self, pred, y):  # the Poisson negative log likelihood of counts y, up to a constant
+        return float((pred - y * np.log(pred)).sum(dtype=np.float64))
+
 
 class TorchBackend:
     name = "torch"
@@ -103,6 +106,9 @@ class TorchBackend:
 
     def mean(self, x):
         return float(x.double().mean())
+
+    def poisson_nll(self, pred, y):
+        return float((pred - y * self.torch.log(pred)).double().sum())
 
 
 def _rl(y: np.ndarray, psf: np.ndarray, iterations: int, background: float, xp, stop=None, tick=None) -> np.ndarray:
@@ -162,6 +168,102 @@ def _rl(y: np.ndarray, psf: np.ndarray, iterations: int, background: float, xp, 
 
 class Canceled(Exception):
     """The computation was stopped."""
+
+
+# ---------------------------------------------------------------- the number of iterations
+def noise_model(y: np.ndarray) -> tuple[float, float]:
+    """(gain, offset) of a camera image: variance = gain × (mean - offset), in counts per photon and counts.
+
+    The noise is measured in a Laplacian (which removes the smooth signal) and related to the local mean, in 40
+    bins of the mean; the line through those (variance, mean) points gives the gain (its slope) and the offset (where
+    the variance would be 0). ValueError when the noise does not grow with the signal (not a raw camera image)."""
+    from numpy.lib.stride_tricks import sliding_window_view
+    a = np.asarray(y, np.float64)
+    if a.ndim == 2:
+        a = a[None]
+    r = (4 * a[:, 1:-1, 1:-1] - a[:, :-2, 1:-1] - a[:, 2:, 1:-1] - a[:, 1:-1, :-2] - a[:, 1:-1, 2:]) / np.sqrt(20)
+    m = sliding_window_view(a, (1, 5, 5)).mean(axis=(-3, -2, -1))  # the local mean, 5 × 5
+    r = r[:, 1:-1, 1:-1].ravel()  # the same voxels as m
+    m = m.ravel()
+    qs = np.quantile(m, np.linspace(0.01, 0.99, 41))
+    xs, vs = [], []
+    for lo, hi in zip(qs[:-1], qs[1:]):  # noqa: RUF007 (pairwise: not in every Python of a models environment)
+        sel = (m >= lo) & (m < hi)
+        if sel.sum() > 500:
+            rr = r[sel]
+            xs.append(m[sel].mean())
+            vs.append((1.4826 * np.median(np.abs(rr - np.median(rr)))) ** 2)  # robust: foci edges are not noise
+    if len(xs) < 5:
+        raise ValueError("too few pixels to measure the noise")
+    gain, c = np.polyfit(xs, vs, 1)
+    if not gain > 0:
+        raise ValueError("the noise does not grow with the signal (not a raw camera image?)")
+    return float(gain), float(-c / gain)
+
+
+def best_iterations(y: np.ndarray, psf: np.ndarray, xp, max_iterations: int = 200, patience: int = 30,
+                    fraction: float = 0.9, seed: int = 0, stop=None, tick=None) -> dict:
+    """The number of Richardson-Lucy iterations after which the estimate predicts photons it has not seen best.
+
+    The image (a stack, a part of about 384 × 384 pixels) is turned into photon counts with its noise model, and
+    the photons are split at random (binomial thinning): a fraction to deconvolve, the rest set aside. For Poisson
+    noise the two parts are independent images of the same object. After every iteration the estimate, blurred again
+    and scaled, predicts the set-aside part; the Poisson likelihood of that prediction improves while the estimate
+    gets sharper and gets worse once it fits the noise. The best iteration is where it is highest. It stops
+    `patience` iterations after the best one, or at `max_iterations` (then the best is that or more).
+    Returns {"best", "curve" (the negative log likelihood per iteration), "gain", "offset", "photons" (median)}."""
+    gain, offset = noise_model(y)
+    ph = np.clip(np.rint((np.asarray(y, np.float64) - offset) / gain), 0, None).astype(np.int64)
+    rng = np.random.default_rng(seed)
+    a_ph = rng.binomial(ph, fraction)
+    ya, yb = xp.array(a_ph.astype(np.float32)), xp.array((ph - a_ph).astype(np.float32))
+    del a_ph
+    N, P = ya.shape, psf.shape
+    hw = tuple((p - 1) // 2 for p in P)
+    M = tuple(n + p - 1 for n, p in zip(N, P))
+    L = tuple(fast_len(m) for m in M)
+    k = np.zeros(L, np.float32)
+    k[tuple(slice(0, p) for p in P)] = psf / psf.sum()
+    k = np.roll(k, [-h for h in hw], axis=tuple(range(k.ndim)))
+    K = xp.rfftn(xp.array(k), L)
+    del k
+    Kc = xp.conj(K)
+    dom = tuple(slice(0, m) for m in M)
+    obs = tuple(slice(h, h + n) for h, n in zip(hw, N))
+
+    def conv(x):
+        return xp.irfftn(xp.rfftn(x, L) * K, L)[dom]
+
+    def corr(x):
+        return xp.irfftn(xp.rfftn(x, L) * Kc, L)[dom]
+
+    ones = xp.zeros(M)
+    ones[obs] = 1
+    W = corr(ones)
+    W = xp.floor(W, 1e-2 * xp.max(W))
+    del ones
+    bg = 1e-3  # the offset is already removed: no background in photons
+    scale = (1 - fraction) / fraction
+    x = xp.full(M, max(xp.mean(ya), 1e-3))
+    prev = x
+    r = xp.zeros(M)
+    curve, best = [], 0
+    for it in range(1, int(max_iterations) + 1):
+        if stop is not None and stop():
+            raise Canceled("stopped")
+        p = xp.floor(x + (it - 1) / (it + 2) * (x - prev), 1e-6) if it > 1 else x
+        r[obs] = ya / xp.floor(conv(p)[obs] + bg, 1e-6)
+        prev = x
+        x = p * corr(r) / W
+        del p
+        curve.append(xp.poisson_nll(xp.floor((conv(x)[obs] + bg) * scale, 1e-6), yb))
+        if curve[-1] <= curve[best - 1] or best == 0:
+            best = it
+        if tick is not None:
+            tick(it)
+        if it - best >= patience:
+            break
+    return {"best": best, "curve": curve, "gain": gain, "offset": offset, "photons": float(np.median(ph))}
 
 
 def domain_voxels(shape: tuple[int, ...], psf_shape: tuple[int, ...]) -> int:

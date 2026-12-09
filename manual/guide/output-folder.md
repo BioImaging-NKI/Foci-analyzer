@@ -1,22 +1,25 @@
 # The results folder
 
 **Analyze all images** writes into the results folder (chosen on the [Experiment page](experiment.md);
-by default `Foci_Analyzer_results` next to the first image). A new run replaces the tables of the previous
-one. Files are written under a temporary name and renamed when complete, so an interrupted run never
-leaves half a table.
+by default `Foci_Analyzer_results` next to the first image). Its tables are those of the latest analysis; an
+analysis with other settings first moves the analysis before it to `previous analyses`. Files are written under
+a temporary name and renamed when complete, so an interrupted analysis never leaves half a table.
 
 | File or folder | What it holds |
 |---|---|
 | `cells.tsv` | one row per nucleus or cell of every image and frame; see [Table columns](../reference/tables.md) |
 | `foci.tsv` | one row per focus |
-| `settings.toml` | the settings of this run; **Load settings…** reads it back |
-| `run.json` | when the run was made, with which version, the images and any errors |
+| `settings.toml` | the settings of this analysis; **Load settings…** reads it back |
+| `run.json` | when the analysis was made, with which version, the images and any errors |
 | `removed_cells.tsv` | the cells removed by hand in the viewer, as clicked points (image, frame, x, y, z in pixels; z = −1 for a click in a projection) |
 | `labels/` | with **Also save label images**: per image `<condition>_<image>_cells.tif` and `<condition>_<image>_foci_ch<N>.tif` (T, Z, Y, X, 16-bit) |
 | `images/` | with **Also save images with overlays (Fiji)**, or **For Fiji**: the image as an ImageJ TIFF with the outlines as overlay, in a `.zip` that Fiji opens directly |
-| `pictures/` | **View** (PNG) and **Full image** (RGB TIFF) from the Save images section of the viewer |
+| `pictures/` | **View** (PNG), **Full image** (RGB TIFF) and **Figure** (PNG and SVG) from the Save images section of the viewer |
 | `graph_<measure>.tsv` | **Save graph data** on the Results page |
-| `.viewer/` | the outlines and foci of the last run, so the viewer can show an image without analyzing it again; can be deleted |
+| `.viewer/` | the outlines and foci of the latest analysis, so the viewer can show an image without analyzing it again; can be deleted |
+| `previous analyses/` | per previous analysis with other settings (named after its date and time): its tables, `settings.toml`, `run.json` and `.viewer`; the Results page can show it again |
+| `.parts/` | the tables per image, with what they depend on: a stopped analysis continues from them; can be deleted |
+| `.segmentation/` | the nuclei or cells per image, with what they depend on: an analysis with other foci settings uses them instead of segmenting again; can be deleted |
 
 The `.tsv` tables are tab-separated text. They open in Excel (double-click, or *Data → From Text*), in R
 with `read.delim("cells.tsv")` and in Python with `pandas.read_csv("cells.tsv", sep="\t")`.

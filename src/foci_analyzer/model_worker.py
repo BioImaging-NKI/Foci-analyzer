@@ -331,8 +331,40 @@ def deconvolve(arrays, p):
     return {"img": out}, {"device": device, "max_voxels": budget}
 
 
+def best_iterations(arrays, p):
+    """The number of Richardson-Lucy iterations for a part of an image (deconvolution_core.best_iterations)."""
+    import os
+
+    import torch
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import deconvolution_core as dc
+
+    device = _device()
+    n = int(p.get("max_iterations") or 200)
+
+    def tick(it):
+        if device == "cuda":
+            torch.cuda.synchronize()
+        _progress(it, n, f"iteration {it}")
+
+    try:
+        r = dc.best_iterations(arrays["img"], arrays["psf"], dc.TorchBackend(device), n, int(p.get("patience") or 30),
+                               tick=tick)
+    except RuntimeError as e:
+        if device != "mps":
+            raise
+        print(f"on the processor: {e}", file=sys.stderr)  # an operation the Apple graphics chip does not have
+        device = "cpu"
+        r = dc.best_iterations(arrays["img"], arrays["psf"], dc.TorchBackend(device), n, int(p.get("patience") or 30))
+    if device == "cuda":
+        torch.cuda.empty_cache()
+    curve = np.array(r.pop("curve"), np.float64)
+    return {"curve": curve}, {**r, "device": device}
+
+
 OPS = {"ping": ping, "warm": warm, "cellpose": cellpose, "stardist": stardist, "instanseg": instanseg, "spotiflow": spotiflow,
-       "trackastra": trackastra, "deconvolve": deconvolve}
+       "trackastra": trackastra, "deconvolve": deconvolve,
+       "best_iterations": best_iterations}
 
 
 def main():

@@ -93,7 +93,7 @@ document.addEventListener("keydown", (e) => {
 
 // ---- theme: auto (as the computer), light or dark
 const THEMES = ["auto", "light", "dark"];
-export function theme() { try { return localStorage.getItem("fa.theme") || "auto"; } catch { return "auto"; } }
+export function theme() { try { return localStorage.getItem("fa.theme") || "dark"; } catch { return "dark"; } }  // dark unless chosen otherwise
 export function isDark() { const t = theme(); return t === "dark" || (t === "auto" && window.matchMedia("(prefers-color-scheme: dark)").matches); }
 function applyTheme(t) {
   if (t === "auto") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t;

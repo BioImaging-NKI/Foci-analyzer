@@ -194,6 +194,73 @@ def render_rgb(planes: list[np.ndarray], display: list[dict], overlays: list[dic
     return (rgb * 255 + 0.5).astype(np.uint8)
 
 
+# ---------------------------------------------------------------- figure panels
+def nice_length(width_um: float) -> float:
+    """A round length for a scale bar of about a fifth of the width (1, 2 or 5 times a power of ten, in µm)."""
+    target = width_um / 5
+    if target <= 0:
+        return 0.0
+    base = 10 ** np.floor(np.log10(target))
+    return float(max((m * base for m in (1, 2, 5, 10) if m * base <= target * 1.5), default=base))
+
+
+def _font(size: int):
+    from PIL import ImageFont
+    for name in ("arial.ttf", "DejaVuSans.ttf", "Helvetica.ttc", "LiberationSans-Regular.ttf"):
+        try:
+            return ImageFont.truetype(name, size)
+        except OSError:
+            continue
+    return ImageFont.load_default(size=size)
+
+
+def figure(panels: list[tuple[str, np.ndarray]], pixel_size: float | None, min_width: int = 360) -> tuple[bytes, str]:
+    """Pictures (RGB, all the same size) side by side with a title above each and a scale bar in µm (when the
+    pixel size is known), enlarged by a whole factor to at least `min_width` pixels each (pixels stay square
+    blocks). Returns the PNG and the same figure as SVG, in which the titles and the scale bar can be edited."""
+    import base64
+    import io as _io
+
+    from PIL import Image, ImageDraw
+    h, w = panels[0][1].shape[:2]
+    k = int(min(8, max(1, np.ceil(min_width / w))))
+    pw, ph = w * k, h * k
+    fs = int(min(28, max(12, round(min(pw, ph) * 0.045))))
+    top, gap, margin = round(fs * 1.7), fs, fs
+    width, height = len(panels) * pw + (len(panels) - 1) * gap, top + ph
+    length = nice_length(w * pixel_size) if pixel_size else 0.0
+    bar_px, bar_h = (length / pixel_size * k if length else 0.0), max(3, round(fs * 0.3))
+    label = (f"{length:g} µm") if length else ""
+
+    out = Image.new("RGB", (width, height), "white")
+    draw, font = ImageDraw.Draw(out), _font(fs)
+    svg = [(f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}" '
+            'font-family="Arial, Helvetica, sans-serif">'), f'<rect width="{width}" height="{height}" fill="white"/>']
+    for i, (title, rgb) in enumerate(panels):
+        x = i * (pw + gap)
+        big = Image.fromarray(np.ascontiguousarray(rgb)).resize((pw, ph), Image.NEAREST)
+        out.paste(big, (x, top))
+        draw.text((x, top - round(fs * 0.35)), title, fill="black", font=font, anchor="ls")
+        buf = _io.BytesIO()
+        big.save(buf, "PNG")
+        svg.append(f'<image x="{x}" y="{top}" width="{pw}" height="{ph}" '
+                   f'href="data:image/png;base64,{base64.b64encode(buf.getvalue()).decode()}"/>')
+        svg.append(f'<text x="{x}" y="{top - round(fs * 0.35)}" font-size="{fs}" fill="black">{title}</text>')
+        if bar_px >= 4:  # the scale bar in the lower right corner of every panel, its length written on the first
+            bx1, by1 = x + pw - margin, top + ph - margin
+            bx0, by0 = bx1 - round(bar_px), by1 - bar_h
+            draw.rectangle((bx0, by0, bx1 - 1, by1 - 1), fill="white")
+            svg.append(f'<rect x="{bx0}" y="{by0}" width="{bx1 - bx0}" height="{bar_h}" fill="white"/>')
+            if i == 0:
+                draw.text(((bx0 + bx1) / 2, by0 - round(fs * 0.3)), label, fill="white", font=font, anchor="ms")
+                svg.append(f'<text x="{(bx0 + bx1) / 2:g}" y="{by0 - round(fs * 0.3)}" font-size="{fs}" fill="white" '
+                           f'text-anchor="middle">{label}</text>')
+    svg.append("</svg>")
+    buf = _io.BytesIO()
+    out.save(buf, "PNG")
+    return buf.getvalue(), "\n".join(svg) + "\n"
+
+
 # ---------------------------------------------------------------- ImageJ TIFF with overlays
 def _contours(lab2d: np.ndarray, ids: np.ndarray | None = None):
     """Per label: the outer outline of every separate piece (a label can lie in pieces in a plane: a 3D object

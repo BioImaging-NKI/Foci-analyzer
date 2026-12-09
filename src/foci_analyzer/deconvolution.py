@@ -260,3 +260,58 @@ def deconvolve(img: np.ndarray, kernel: np.ndarray, iterations: int, engine: str
     except core.Canceled:
         raise Canceled("stopped") from None
     return out, "processor"
+
+
+# ---------------------------------------------------------------- the number of iterations
+ESTIMATE_PART = {"torch": 384, "numpy": 256}  # pixels: the part of the image the estimate deconvolves
+
+
+def brightest_part(stack: np.ndarray, size: int) -> tuple[int, int]:
+    """The top left corner (y, x) of the size × size part of `stack` (Z, Y, X) with the most signal in its
+    maximum projection (in steps of a quarter of the size)."""
+    from numpy.lib.stride_tricks import sliding_window_view
+    mp = stack.max(axis=0).astype(np.float32)
+    H, W = mp.shape
+    if H <= size and W <= size:
+        return 0, 0
+    b = max(1, size // 4)
+    nh, nw = max(1, H // b), max(1, W // b)
+    small = mp[: nh * b, : nw * b].reshape(nh, b, nw, b).mean(axis=(1, 3))
+    wh, ww = min(4, nh), min(4, nw)
+    win = sliding_window_view(small, (wh, ww)).mean(axis=(2, 3))
+    iy, ix = np.unravel_index(int(np.argmax(win)), win.shape)
+    return min(int(iy) * b, max(0, H - size)), min(int(ix) * b, max(0, W - size))
+
+
+def estimate_iterations(stack: np.ndarray, kernel: np.ndarray, stop=None, progress=None) -> dict:
+    """The best number of iterations for a stack (Z, Y, X), on its brightest part (core.best_iterations).
+    Returns {"best", "stopped_at", "gain", "offset", "photons", "where", "part"}; "best" == "stopped_at" == 200 means
+    the prediction was still improving. ValueError when the noise cannot be measured."""
+    from .stages import Canceled
+    py = _torch_python()
+    size = ESTIMATE_PART["torch" if py else "numpy"]
+    y0, x0 = brightest_part(stack, size)
+    part = np.asarray(stack[:, y0:y0 + size, x0:x0 + size], np.float32)
+    if py:
+        try:
+            out, info = models.worker(python=py).call("best_iterations", {"img": part, "psf": kernel},
+                                                      {"max_iterations": 200, "patience": 30}, progress)
+            where = {"cuda": "graphics card", "mps": "graphics chip"}.get(info.get("device", ""), "processor")
+            curve = out["curve"]
+            return {"best": int(info["best"]), "stopped_at": len(curve), "gain": info["gain"],
+                    "offset": info["offset"], "photons": info["photons"], "where": f"{where} (PyTorch)",
+                    "part": [y0, x0, part.shape[1], part.shape[2]]}
+        except ValueError as e:
+            if (stop is not None and stop()) or "process stopped" in str(e):
+                raise Canceled("stopped") from None
+            if "noise" in str(e) or "too few pixels" in str(e):
+                raise
+            print(f"the estimate in the models environment failed, now on the processor: {e}", file=sys.stderr)
+            part = part[:, :ESTIMATE_PART["numpy"], :ESTIMATE_PART["numpy"]]
+    try:
+        r = core.best_iterations(part, kernel, core.NumpyBackend(), 200, 30, stop=stop,
+                                 tick=progress and (lambda it: progress(it, 200, f"iteration {it}")))
+    except core.Canceled:
+        raise Canceled("stopped") from None
+    return {"best": r["best"], "stopped_at": len(r["curve"]), "gain": r["gain"], "offset": r["offset"],
+            "photons": r["photons"], "where": "processor", "part": [y0, x0, part.shape[1], part.shape[2]]}

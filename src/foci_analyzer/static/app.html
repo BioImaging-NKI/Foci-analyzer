@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Foci Analyzer</title>
-<script>try { const t = localStorage.getItem("fa.theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch {}</script>
+<script>try { const t = localStorage.getItem("fa.theme") || "dark"; if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch { document.documentElement.dataset.theme = "dark"; }</script>
 <link rel="icon" type="image/png" href="/static/favicon.png">
 <link rel="stylesheet" href="/static/app.css">
 </head>
@@ -18,7 +18,7 @@
     <button data-page="settings">Settings</button>
   </nav>
   <button id="fullscreen" title="Use the whole screen (F11). Esc or F11 goes back.">Full screen</button>
-  <button id="theme"title="Light or dark window">Theme: auto</button>
+  <button id="theme" title="Dark, as the computer (auto), or light">Theme: dark</button>
   <button id="quit" title="Stop Foci Analyzer. Closing the browser tab alone leaves it running.">Quit</button>
 </header>
 
@@ -140,11 +140,12 @@
       </div>
     </div>
     <div class="section">
-      <h3>Save images <span class="help" data-help="View: a PNG picture of the viewer as you see it now. Full image: the shown slice or projection at full resolution, as an RGB TIFF with the channels and overlays as shown. For Fiji: the image with all its channels, slices and frames as a TIFF that opens in Fiji, with the outlines as overlay; in a .zip that Fiji opens directly. Everything goes to the results folder (pictures, images)."></span></h3>
+      <h3>Save images <span class="help" data-help="View: a PNG picture of the viewer as you see it now. Full image: the shown slice or projection at full resolution, as an RGB TIFF with the channels and overlays as shown. For Fiji: the image with all its channels, slices and frames as a TIFF that opens in Fiji, with the outlines as overlay; in a .zip that Fiji opens directly. Figure: panels side by side for a figure, of the selected cell or else of the visible part: the image, the deconvolved foci channels (when deconvolved), and the image with the outlines and foci as shown; each with a scale bar, as PNG and as SVG (in which the titles and the scale bar can be edited, for example in Inkscape or Illustrator). Everything goes to the results folder (pictures, images)."></span></h3>
       <div class="row" id="save-buttons">
         <button id="save-view">View</button>
         <button id="save-rgb">Full image</button>
         <button id="save-imagej">For Fiji</button>
+        <button id="save-figure" title="Panels for a figure (the selected cell, or the visible part), with a scale bar: PNG and SVG">Figure</button>
       </div>
       <div id="save-note" class="muted" hidden></div>
     </div>
@@ -153,7 +154,8 @@
       <div id="preview-info" class="muted"></div>
     </div>
     <div class="section">
-      <h3>Selected cell <span class="help" data-help="Click a cell in the image to see its numbers. 'Remove from the analysis' (key X) leaves the cell and its foci out of the tables; it gets a red outline. This is remembered in the results folder (removed_cells.tsv, as the clicked points), so the cell stays out when the image is analyzed again, also with other settings. Press it again to put the cell back. Several cells at once: Ctrl + click adds or drops a cell, Shift + drag draws a box that adds the cells whose center is in it, Esc clears the selection; then one press removes them all. Analyze all images again to update the tables in the results folder."></span></h3>
+      <h3>Selected cell <span class="help" data-help="Click a cell in the image to see its numbers. 'Remove from the analysis' (key X) leaves the cell and its foci out of the tables; it gets a red outline. This is remembered in the results folder (removed_cells.tsv, as the clicked points), so the cell stays out when the image is analyzed again, also with other settings. Press it again to put the cell back. Several cells at once: Ctrl + click adds or drops a cell, Shift + drag draws a box that adds the cells whose center is in it, Esc clears the selection; then one press removes them all. Analyze all images again to update the tables in the results folder. The arrows (Ctrl+Z, Ctrl+Y) undo the last removal or putting back, and do it again."></span>
+        <span class="undo-redo"><button id="undo-cells" class="icon-btn" disabled aria-label="Undo">&#x21B6;</button><button id="redo-cells" class="icon-btn" disabled aria-label="Redo">&#x21B7;</button></span></h3>
       <div id="cell-info" class="muted"></div>
       <div id="cell-actions" class="row" hidden><button id="toggle-cell">Remove from the analysis <kbd>X</kbd></button></div>
     </div>

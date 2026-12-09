@@ -97,7 +97,19 @@ td.path { color: var(--muted); max-width: 420px; overflow: hidden; text-overflow
 .section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; }
 .section > h3 { font-size: 13px; margin: 0 0 8px; display: flex; align-items: center; justify-content: space-between; }
 .field { display: grid; grid-template-columns: 1fr 16px 132px; gap: 6px; align-items: center; margin: 6px 0; }
+.field > .sub { grid-column: 1 / -1; }
 .field label { overflow-wrap: anywhere; }
+/* changed since the run on the Results page (orange dot), or from the default (↺ while the mouse is on the
+   setting): a click sets it back */
+.marks { display: inline-flex; gap: 3px; margin-right: 5px; vertical-align: 1px; }
+.marks:empty { display: none; }
+.mark { width: 8px; height: 8px; padding: 0; border: none; border-radius: 50%; cursor: pointer; }
+.mark.run { background: #d9822b; }
+.reset-default { margin-left: 4px; padding: 0 3px; border: none; background: none; color: var(--muted); font-size: 13px;
+  line-height: 1; visibility: hidden; }
+.field:hover .reset-default, .reset-default:focus-visible { visibility: visible; }
+.reset-default:hover { color: var(--accent); }
+.mark:hover, .mark:focus-visible { outline: 2px solid var(--text); outline-offset: 1px; }
 .field .control { display: flex; align-items: center; gap: 5px; min-width: 0; }
 .field .control select { min-width: 0; }
 .field .own-model { grid-column: 1 / -1; display: flex; gap: 6px; margin: 0; }
@@ -170,6 +182,9 @@ button.small-btn:hover { background: var(--accent); color: #fff; }
 #cell-legend .legend-row { display: flex; align-items: center; gap: 6px; }
 #cell-legend .dual { margin-top: 2px; }
 #cell-actions { margin-top: 8px; }
+.undo-redo { margin-left: auto; display: inline-flex; gap: 4px; }
+.icon-btn { padding: 0 7px; font-size: 16px; line-height: 22px; }
+.icon-btn:disabled { opacity: .35; cursor: default; }
 .run-title { flex-basis: 100%; font-weight: 600; font-size: 12.5px; }
 #program-log { max-height: 180px; overflow: auto; font-size: 12px; background: var(--line); padding: 6px 8px; border-radius: 6px; white-space: pre-wrap; }
 #images td.done { color: var(--ok, #2e9e5b); font-weight: 700; } #images td.viewed { color: #2f7fc8; font-weight: 700; } #images td.old { color: var(--muted); }

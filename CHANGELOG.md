@@ -2,8 +2,16 @@
 
 Every entry says whether results change.
 
-## Next
+## 2.0.0b13 (2026-12-09)
 
+- **Estimate** next to *Iterations* (Foci, Advanced, Deconvolution) finds the number of deconvolution
+  iterations for the image in the viewer: it sets a tenth of the photons aside, deconvolves the rest of a bright
+  part of the image, and takes the iteration that predicts the set-aside photons best. A few seconds on the
+  graphics card; the image itself is not deconvolved. Good, bright widefield stacks often take 100 or more
+  instead of 40. Results change only when you use the estimated number. The manual explains how it works.
+- *Detection image* is now called *Detect foci on image* (the stored setting is the same). Results do not change.
+- Clicking a focus found in 3D in a graph of the Results page shows its slice in the viewer, not only its
+  position. Results do not change.
 - Foci Analyzer stopped while its window was still open, hours after it was last used: the browser lets a window
   sleep that has long been in the background, and the sleeping window no longer said it was there. Now a window
   says goodbye when it closes, and Foci Analyzer stops a minute after that; without a goodbye (a crashed
@@ -22,6 +30,36 @@ Every entry says whether results change.
   deconvolution (a 2048×2048×23 stack: 22 s instead of 38 s to analyze, a deconvolved view at once instead of
   14 s). Results of a part can differ slightly near its edges: cut from a larger deconvolution they are
   better there.
+- **Analyze all images** continues where it was after it was stopped (or the computer or the program stopped):
+  the tables of every image are kept in the results folder (`.parts`) with what they depend on (the image file,
+  the settings, the version, the cells removed by hand), and the next analysis takes over the images whose tables still fit.
+  The same settings again: done at once. Results do not change.
+- With other foci settings, **Analyze all images** uses the nuclei or cells of the previous analysis (`.segmentation`
+  in the results folder) instead of segmenting again, as long as the image file, the settings of Image and
+  Nuclei / cells and the network (its versions) are the same. Results do not change.
+- **Analyze all images** says about how long it will still take, and, when it is done while the window is not in
+  front, a short sound and a notice of the system say so (the same after installing or upgrading a network).
+- Before **Analyze all images** starts, the settings and the first image of every condition are checked for
+  what would make the analysis useless (a network that is not installed, a results folder that cannot be written, a
+  channel the images do not have, no pixel size, deconvolution that is not possible); the window asks whether
+  to go on.
+- Undo and redo of removing cells from the analysis (or putting them back): the arrows ↶ ↷ at **Selected cell**,
+  or ++ctrl+z++ and ++ctrl+y++.
+- An orange dot before a setting changed since the analysis on the Results page (hovering shows the value there,
+  a click sets it back); with the mouse on a setting that differs from its default, ↺ sets it back to the
+  default.
+- Previous analyses are kept: **Analyze all images** with other settings first moves the analysis in the results
+  folder to `previous analyses/<date time>` (tables, settings, the outlines and foci of the viewer).
+  **Analysis** on the Results page shows the latest or a previous one (or one in another folder); **Use the
+  settings of this analysis** makes the viewer show its outlines and foci again without analyzing. Choosing
+  another results folder shows its latest analysis.
+- **Compare with** on the Results page: the conditions of another analysis next to those of the analysis shown
+  (paler, with its date and time), in the graphs and the tests, with the settings that differ between the two.
+- **Figure** in Save images: panels side by side of the selected cell or the visible part (the image, the
+  deconvolved foci channels, the image with outlines and foci), each with a scale bar in µm, as PNG and as an
+  editable SVG.
+- The window is dark by default (**Theme** at the top right: dark, auto as the computer, light; a choice made
+  before is kept).
 
 ## 2.0.0b12 (2026-12-08)
 
