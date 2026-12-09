@@ -48,9 +48,9 @@ The format is described at the top of [All settings](../reference/settings.md).
 
 There are two ways to analyze, and they do different things:
 
-| | **Analyze this image** (above the viewer) | **Analyze all images** / **This image only** (bottom left) |
+| | **Analyze this image** (above the viewer) | **Analyze all images** / **This image only** / **Selected only** (bottom left) |
 |---|---|---|
-| What | the image in the viewer | all images of the experiment / only the image in the viewer |
+| What | the image in the viewer | all images of the experiment / only the image in the viewer / only the images ticked on the Experiment page ([Analyzing some of the images](experiment.md#analyzing-some-of-the-images)) |
 | Result | shown in the viewer | tables in the results folder, then the Results page |
 | Writes files | no | yes |
 

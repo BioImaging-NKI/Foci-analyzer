@@ -31,7 +31,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from . import __version__, config, curation, export, models, pipeline, tracking
+from . import __version__, config, curation, export, models, pipeline, report, tracking
 from .experiment import ImageEntry
 from .io import read_image
 from .stages import StageCache
@@ -362,7 +362,11 @@ def run(images: list[ImageEntry], s: config.Settings, folder: str, results: Resu
                 except OSError:
                     pass  # only needed to continue a stopped run
             except Exception as e:  # noqa: BLE001  one unreadable image must not stop the run
-                progress.errors.append(f"{entry.name}: {e}")
+                progress.errors.append(f"{entry.name}: {report.explain(e)}")
+                if not isinstance(e, ValueError):  # unexpected: the details in the log, for a problem report
+                    import traceback
+                    report.note(f"Analyze all images, {entry.name}: {type(e).__name__}: {e}\n"
+                                + "".join(traceback.format_exception(e)))
             progress.done += 1
 
         if not todo:
@@ -404,6 +408,6 @@ def run(images: list[ImageEntry], s: config.Settings, folder: str, results: Resu
                 results.save(folder, s)
                 results.load(folder)  # as read back later: the tables taken over and the new ones alike
             except OSError as e:
-                progress.errors.append(f"the results could not be saved in {folder}: {e}")
+                progress.errors.append(f"the results could not be saved in {folder}: {report.explain(e)}")
     finally:
         progress.running, progress.current, progress.finished = False, "", time.time()

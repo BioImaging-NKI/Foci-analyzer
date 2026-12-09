@@ -4,6 +4,15 @@ Every entry says whether results change.
 
 ## Next
 
+- **Errors in words**: a channel in the settings that the image does not have is now said as such, for every
+  way of analyzing and for both Estimate buttons ("Foci channel 2 is set to channel 3, but this image has only
+  2 channels: choose a channel from 1 to 2 there"), instead of "IndexError: index 2 is out of bounds…".
+  Other unexpected errors say what they probably mean and what to do: not enough memory, the graphics card
+  out of memory, a table that is open in Excel, a file that was moved. The full error stays in the program
+  log, for a problem report. Results do not change.
+- **Analyze some of the images**: tick images in the image list of the Experiment page (Shift+click for a
+  range) and choose **Analyze the selected images** there, or **Selected only** on the Analyze page. The
+  selection is kept for next time. Results do not change.
 - **Problem report** on the Settings page: one text file with the version, the computer (processor, memory,
   graphics card and driver), the networks and what they run with, the settings, and the end of the logs, to send
   to whoever helps (or to an AI assistant), or to attach to an issue on GitHub. Your name is left out of the

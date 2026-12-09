@@ -187,6 +187,9 @@ button.small-btn:hover { background: var(--accent); color: #fff; }
 .icon-btn:disabled { opacity: .35; cursor: default; }
 .run-title { flex-basis: 100%; font-weight: 600; font-size: 12.5px; }
 #program-log { max-height: 180px; overflow: auto; font-size: 12px; background: var(--line); padding: 6px 8px; border-radius: 6px; white-space: pre-wrap; }
+#images .pick { width: 1.6em; padding-right: 0; cursor: default; } #images .pick input { margin: 0; cursor: pointer; }
+#images tr.chosen td { background: color-mix(in srgb, var(--accent, #2f7fc8) 10%, transparent); }
+#chosen-bar { margin-bottom: 8px; }
 #images td.done { color: var(--ok, #2e9e5b); font-weight: 700; } #images td.viewed { color: #2f7fc8; font-weight: 700; } #images td.old { color: var(--muted); }
 #cell-legend { margin-top: 5px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 #cell-legend .ramp { flex: 1; height: 8px; border-radius: 4px; background: linear-gradient(90deg, #3b1a8c, #219e8c, #fce824); }

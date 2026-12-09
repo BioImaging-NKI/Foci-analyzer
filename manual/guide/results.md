@@ -1,7 +1,7 @@
 # The Results page
 
 The Results page shows the tables of an analysis as graphs, compares the conditions, and lists the images and
-the cells that need a second look. An *analysis* here is one **Analyze all images** (or **This image only**),
+the cells that need a second look. An *analysis* here is one **Analyze all images** (or **This image only**, or the selected images),
 with its date and time: usually the latest, but a previous one can be shown too (see below). When the settings
 have changed since that analysis, a banner says so: the results then belong to the earlier settings.
 

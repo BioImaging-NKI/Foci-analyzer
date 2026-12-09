@@ -113,11 +113,37 @@ async function addPaths(c, kind) {
   c.folders.push(...paths);
   renderConditions(); scan();
 }
+// the images ticked on the Experiment page, to analyze only those (their ids are their paths: kept for next time)
+const chosen = new Set(Array.isArray(store("fa.chosen")) ? store("fa.chosen") : []);
+let lastChosen = -1;  // the image ticked last, for Shift+click
+function choose(e, i) {
+  const on = e.target.checked;
+  const [a, b] = e.shiftKey && lastChosen >= 0 ? [Math.min(lastChosen, i), Math.max(lastChosen, i)] : [i, i];
+  for (let k = a; k <= b; k++) { if (on) chosen.add(S.images[k].id); else chosen.delete(S.images[k].id); }
+  lastChosen = i; renderImages();
+}
+function renderChosen() {
+  if (!S.loaded) return;
+  const ids = new Set(S.images.map((im) => im.id));
+  for (const id of [...chosen]) if (!ids.has(id)) chosen.delete(id);  // removed from the experiment
+  store("fa.chosen", [...chosen]);
+  const n = chosen.size, words = `${n} ${n === 1 ? "image" : "images"}`;
+  $("chosen-bar").hidden = !n; $("chosen-count").textContent = `${words} selected`;
+  $("run-chosen").hidden = !n; $("run-chosen").textContent = `Selected only (${n})`;
+  const all = $("choose-all"); all.checked = n > 0 && n === S.images.length; all.indeterminate = n > 0 && n < S.images.length;
+}
+$("choose-all").onchange = (e) => {
+  chosen.clear(); if (e.target.checked) for (const im of S.images) chosen.add(im.id);
+  lastChosen = -1; renderImages();
+};
+$("unchoose").onclick = () => { chosen.clear(); lastChosen = -1; renderImages(); };
 function renderImages() {
   const body = $("images").tBodies[0]; body.replaceChildren();
-  for (const im of S.images) body.append(el("tr", { class: "click", onclick: () => { showPage("analyze"); openImage(im.id); } },
+  for (const [i, im] of S.images.entries()) body.append(el("tr", { class: "click" + (chosen.has(im.id) ? " chosen" : ""), onclick: () => { showPage("analyze"); openImage(im.id); } },
+    el("td", { class: "pick", onclick: (e) => e.stopPropagation() }, el("input", { type: "checkbox", checked: chosen.has(im.id), title: "Select this image (Shift+click: a range)", onclick: (e) => choose(e, i) })),
     el("td", { class: analyzedMark(im.id), textContent: analyzedMark(im.id) ? "✓" : "", title: analyzedTitle(im.id) }), el("td", { textContent: im.name }), el("td", {}, condDot(condIndex(im.condition)), im.condition), el("td", { class: "path", textContent: im.folder, title: im.folder })));
   $("image-count").textContent = S.images.length ? `(${S.images.length})` : "";
+  renderChosen();
   $("remarks").replaceChildren(...S.remarks.map((r) => el("li", { textContent: r })));
   if (S.remarks.some((r) => r.includes("Bio-Formats, which is not installed")))
     $("remarks").prepend(el("li", { class: "bad" }, "Some files need Bio-Formats to be read. ",
@@ -1196,10 +1222,10 @@ function timeLeft(sec) {
 }
 function showProgress(b) {
   S.batch = b;
-  $("progress").hidden = !b.running; $("run").disabled = $("run-one").disabled = b.running;
+  $("progress").hidden = !b.running; $("run").disabled = $("run-one").disabled = $("run-chosen").disabled = $("analyze-chosen").disabled = b.running;
   $("progress-bar").style.width = `${b.total ? 100 * b.done / b.total : 0}%`;
   const parts = [b.current, b.reused ? `${b.reused} from before` : "", timeLeft(b.left)].filter(Boolean).join(" · ");
-  if (b.running) status(`Analyzing all images: ${b.done} of ${b.total}${parts ? ` · ${parts}` : ""}`, false, b.total ? b.done / b.total : -1, true);
+  if (b.running) status(`Analyzing ${b.total === (S.images.length || b.total) ? "all images" : "images"}: ${b.done} of ${b.total}${parts ? ` · ${parts}` : ""}`, false, b.total ? b.done / b.total : -1, true);
   $("progress-text").textContent = b.running ? `${b.done} of ${b.total} images${parts ? ` · ${parts}` : ""}`
     : b.errors && b.errors.length ? b.errors.join("\n") : "";
 }
@@ -1216,7 +1242,7 @@ async function poll() {
         : !analyzed && !failed ? `All ${b.total} images were analyzed with these settings before: their tables are taken over`
         : `Analyzed ${analyzed} of ${b.total} images; the other ${b.reused} were analyzed with these settings before, and are taken over`;
       status(text, !!failed);
-      if (ended) tellDone(failed ? "Analyze all images is done, with errors" : "Analyze all images is done", text);
+      if (ended) tellDone(failed ? "The analysis is done, with errors" : "The analysis is done", text);
       refreshAnalyzed();
       if (!failed) showPage("results");
     }
@@ -1252,7 +1278,7 @@ async function run(images) {
     status("");
     if (c.warnings.length) {
       const checked = c.checked < c.of ? `\n\n(Checked ${c.checked === 1 ? "the first image" : `the first image of each condition, ${c.checked} images`}; the others were not read.)` : "";
-      if (!await ask(`• ${c.warnings.join("\n• ")}${checked}\n\nAnalyze anyway?`, { title: `Before analyzing ${images ? "this image" : "all images"}`, ok: "Analyze anyway" })) return;
+      if (!await ask(`• ${c.warnings.join("\n• ")}${checked}\n\nAnalyze anyway?`, { title: `Before analyzing ${!images ? "all images" : images.length === 1 ? "this image" : `${images.length} images`}`, ok: "Analyze anyway" })) return;
     }
   } catch (e) { status(e.message, true); return; }
   try { showProgress(await (await api("/api/batch/start", { settings: S.settings, images, labels: $("save-labels").checked, images_overlay: $("save-images").checked, color_mode: colorMode() })).json()); poll(); }
@@ -1331,6 +1357,9 @@ $("save-imagej").onclick = () => {
 };
 $("run").onclick = () => run(null);
 $("run-one").onclick = () => { if (V.id) run([V.id]); else status("Choose an image first", true); };
+const runChosen = () => { if (chosen.size) run(S.images.filter((im) => chosen.has(im.id)).map((im) => im.id)); };
+$("run-chosen").onclick = runChosen;
+$("analyze-chosen").onclick = runChosen;
 
 $("cancel").onclick = async () => {
   status("Stopping…", false, -1);
@@ -1630,7 +1659,7 @@ async function loadUpdate() {
 }
 async function startUpdate() {
   $("upd-dialog").hidden = true;
-  if (S.batch.running) { status("An analysis of all images is running: wait for it or stop it, then update.", true); return; }
+  if (S.batch.running) { status("An analysis is running: wait for it or stop it, then update.", true); return; }
   try { await api("/api/update/start", {}); } catch (e) { status(e.message, true); return; }
   leaving = true;  /* the update has its own waiting */
   const poll = async () => {
@@ -1736,6 +1765,7 @@ initResults({
   try {
     Object.assign(S, await (await api("/api/state")).json());
     if (!S.conditions.length) S.conditions.push({ name: "Condition 1", folders: [], pattern: "*", recursive: false });
+    S.loaded = true;  // from now on the selection follows the image list
     renderConditions(); renderImages(); renderSettings(); syncMode(); showProgress(S.batch);
     if (S.batch.running) poll();
   } catch (e) { status(e.message, true); }

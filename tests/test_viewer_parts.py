@@ -2,8 +2,10 @@
 
 import threading
 from collections import OrderedDict
+from dataclasses import replace
 
 import numpy as np
+import pytest
 
 from foci_analyzer import analysis as an
 from foci_analyzer import export, pipeline
@@ -20,6 +22,21 @@ def test_segment_only_then_estimate():
     prepared, cal, _ = pipeline._prepare(data, info, s)
     est = an.estimate_foci(prepared[1], r.labels, cal, s.foci_general, s.foci[0])
     assert est["size"] > 0 and est["foci"] >= 6
+
+
+def test_channels_the_image_does_not_have():
+    data, info, _ = synthetic()  # 3 channels
+    s = settings()
+    bad = replace(s, image=replace(s.image, nuclei_channel=5), foci=[replace(s.foci[0], channel=4), s.foci[1]])
+    with pytest.raises(ValueError, match=r"Nuclei channel \(Image settings\) is 5, but this image has only 3 channels"):
+        pipeline.analyze_frame(StageCache(), "k", data, info, bad)
+    problems = pipeline.channel_problems(3, bad)
+    assert len(problems) == 2
+    assert problems[1] == ("Foci channel 1 is set to channel 4, but this image has only 3 channels: choose a channel "
+                           "from 1 to 3 there, or remove Foci channel 1")
+    # segmenting only does not need the foci channels; showing the deconvolution not the nuclei channel
+    assert pipeline.channel_problems(3, bad, foci=False) == problems[:1]
+    assert pipeline.channel_problems(3, bad, cells=False) == problems[1:]
 
 
 def test_given_labels_are_used():

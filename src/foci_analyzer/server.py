@@ -774,6 +774,10 @@ class App:
         if fc.method not in ("watershed", "multi-scale"):
             raise ApiError("the estimate is for the watershed and multi-scale methods only")
         im = self.image(image_id)
+        problems = pipeline.channel_problems(im.info.channels, s, cells=False)
+        mine = [p for p in problems if p.startswith(f"Foci channel {int(body['index']) + 1} ")]
+        if mine:
+            raise ApiError("no estimate: " + mine[0])
         data = im.data[t]
         if r.offset != (0, 0) or r.labels.shape[1] * r.binning + 2 * r.border < im.info.height - r.binning:
             x0, y0 = r.offset  # the analyzed part of a large image
@@ -802,6 +806,9 @@ class App:
         im = self.image(image_id)
         if im.info.slices <= 1:
             raise ApiError("deconvolution needs a stack: this image has one plane")
+        problems = pipeline.channel_problems(im.info.channels, s, cells=False)
+        if problems:
+            raise ApiError("no estimate: " + "; ".join(problems))
         prepared, cal, _ = pipeline._prepare(im.data[min(t, im.info.frames - 1)], im.info, s)
         channels, notes = [], []
         for fc in s.foci:
@@ -1584,7 +1591,7 @@ def make_handler(app: App):
             except Exception as e:  # noqa: BLE001  a bug: report it in the window, not as a broken connection
                 import traceback
                 report.note(f"{self.path.split('?')[0]}: {type(e).__name__}: {e}\n{traceback.format_exc()}")
-                self._json({"error": f"{type(e).__name__}: {e}"}, 500)
+                self._json({"error": report.explain(e)}, 500)
 
         def _binary(self, result):
             if isinstance(result, tuple):

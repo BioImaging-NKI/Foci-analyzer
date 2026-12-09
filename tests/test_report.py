@@ -39,6 +39,22 @@ def test_private_paths():
     assert report._private(home.replace("\\", "/") + "/a") == "~/a"
 
 
+def test_errors_in_words():
+    import numpy as np
+    try:
+        np.zeros((2, 3))[2]
+    except IndexError as e:
+        text = report.explain(e)
+    assert text.startswith("something in the settings does not fit this image; check first the channels")
+    assert "IndexError: index 2 is out of bounds" in text and "problem report" in text
+    assert report.explain(ValueError("the image has no channel 4")) == "the image has no channel 4"
+    assert "open in another program" in report.explain(PermissionError(13, "Permission denied", "C:/r/cells.tsv"))
+    assert report.explain(PermissionError(13, "Permission denied", "C:/r/cells.tsv")).startswith("cells.tsv cannot")
+    assert "not enough memory" in report.explain(MemoryError())
+    assert "graphics card ran out of memory" in report.explain(RuntimeError("CUDA out of memory. Tried to allocate"))
+    assert report.explain(ZeroDivisionError("division by zero")).startswith("something went wrong that Foci Analyzer")
+
+
 def test_report_of_the_window(tmp_path, monkeypatch):
     monkeypatch.setenv("FOCI_ANALYZER_HOME", str(tmp_path / "home"))
     from foci_analyzer.server import App

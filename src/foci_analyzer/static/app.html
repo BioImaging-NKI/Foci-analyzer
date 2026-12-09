@@ -48,8 +48,13 @@
     <ul id="remarks"></ul>
   </section>
   <section class="card">
-    <h2>Images <span id="image-count" class="muted"></span> <span class="help" data-help="Click an image to open it on the Analyze page. A green ✓ means that Analyze all images analyzed it with the current settings (its result is in the results folder); a blue ✓ that it was analyzed in the viewer (Analyze this image) with the current settings; a gray ✓ that it was analyzed with other settings."></span></h2>
-    <table id="images"><thead><tr><th></th><th>Image</th><th>Condition</th><th>Folder</th></tr></thead><tbody></tbody></table>
+    <h2>Images <span id="image-count" class="muted"></span> <span class="help" data-help="Click an image to open it on the Analyze page. Tick the boxes in front of images to analyze only those (Shift+click ticks a range); the box at the top ticks all or none. A green ✓ means that Analyze all images analyzed it with the current settings (its result is in the results folder); a blue ✓ that it was analyzed in the viewer (Analyze this image) with the current settings; a gray ✓ that it was analyzed with other settings."></span></h2>
+    <div class="row" id="chosen-bar" hidden>
+      <span id="chosen-count"></span>
+      <button id="analyze-chosen" class="primary" title="Analyze only the ticked images with the current settings, write their tables to the results folder and open the Results page">Analyze the selected images</button>
+      <button id="unchoose" title="Untick all images">Clear selection</button>
+    </div>
+    <table id="images"><thead><tr><th class="pick"><input type="checkbox" id="choose-all" title="Select all images, or none"></th><th></th><th>Image</th><th>Condition</th><th>Folder</th></tr></thead><tbody></tbody></table>
   </section>
 </main>
 
@@ -64,7 +69,8 @@
       <div class="run-title">Results folder <span class="muted">· tables, then the Results page</span></div>
       <button id="run" class="primary">Analyze all images</button>
       <button id="run-one" title="Analyze only the image shown in the viewer, write its tables to the results folder and open the Results page">This image only</button>
-      <span class="help" data-help="Runs the analysis with the current settings and writes the tables to the results folder, then opens the Results page: for all images of the experiment, or only for the image in the viewer. Images are analyzed side by side when no neural network is used. 'Analyze this image (A)' above the viewer is different: it only shows the result in the viewer and writes nothing."></span>
+      <button id="run-chosen" hidden title="Analyze only the images ticked on the Experiment page, write their tables to the results folder and open the Results page"></button>
+      <span class="help" data-help="Runs the analysis with the current settings and writes the tables to the results folder, then opens the Results page: for all images of the experiment, only for the image in the viewer, or only for the images ticked on the Experiment page. Images are analyzed side by side when no neural network is used. 'Analyze this image (A)' above the viewer is different: it only shows the result in the viewer and writes nothing."></span>
       <label style="flex-basis:100%" title="Also write the outlines as label images (TIFF) to the folder 'labels' in the results folder: one file for the cells and one per foci channel, to look at in Fiji or napari. In a tracked time-lapse a cell keeps its number (its track) over time."><input type="checkbox" id="save-labels"> Also save label images</label>
       <label style="flex-basis:100%" title="Also write every image as an ImageJ / Fiji TIFF to the folder 'images' in the results folder, with the outlines of the cells and foci as overlay (white cells, foci in the color of their channel). Each is saved as a .zip with the TIFF inside, which Fiji opens directly."><input type="checkbox" id="save-images"> Also save images with overlays (Fiji)</label>
       <div id="progress" hidden><div id="progress-bar"></div></div>

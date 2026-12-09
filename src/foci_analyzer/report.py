@@ -107,6 +107,41 @@ def note(text: str) -> None:
     _write(text, tag="[window]")
 
 
+HELP = "If it keeps happening, save a problem report (Settings page) and send it to whoever helps you."
+
+
+def explain(e: BaseException) -> str:
+    """An error as the window says it: what happened, in words, and what to do. The program's own errors
+    (ValueError) are written for the user already; the others come from Python or a library, and their own text
+    (an IndexError: 'index 2 is out of bounds for axis 0 with size 2') means nothing to most users. The full
+    error stays in the log."""
+    text = str(e).strip()
+    if isinstance(e, MemoryError):  # also numpy's "Unable to allocate 3.2 GiB for an array"
+        return ("there is not enough memory (RAM) for this: close other programs, analyze a smaller part "
+                "(Visible part only), or set XY binning (Image settings). " + HELP)
+    if "out of memory" in text.lower():
+        return ("the graphics card ran out of memory: close other programs that use it, analyze a smaller part "
+                "(Visible part only), or set XY binning (Image settings). " + HELP)
+    if isinstance(e, PermissionError):
+        name = Path(e.filename).name if e.filename else "a file"
+        return (f"{name} cannot be opened or written: it may be open in another program (for example the table in "
+                "Excel), or the folder is read-only. Close it, or choose another results folder, and try again.")
+    if isinstance(e, FileNotFoundError):
+        return (f"{e.filename or 'a file'} is not there (any more): was it moved or renamed, or is the drive "
+                "disconnected? Update the image list on the Experiment page.")
+    if isinstance(e, OSError):
+        where = f" ({e.filename})" if e.filename else ""
+        return f"a file could not be read or written{where}: {e.strerror or text}. " + HELP
+    if isinstance(e, ValueError) and text:
+        return text
+    if isinstance(e, (IndexError, KeyError)):
+        what = ("something in the settings does not fit this image; check first the channels (Nuclei channel, "
+                "Cell channel and the foci channels) and the number of slices and time points")
+    else:
+        what = "something went wrong that Foci Analyzer did not expect"
+    return f"{what} ({type(e).__name__}: {text or 'no details'}). {HELP}"
+
+
 # ---------------------------------------------------------------- the computer
 def _run(cmd: list[str], timeout: float = 10) -> str:
     try:

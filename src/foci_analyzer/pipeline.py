@@ -125,6 +125,24 @@ def _png(path: Path) -> np.ndarray:
     return skio.imread(path)
 
 
+def channel_problems(n: int, s: Settings, cells: bool = True, foci: bool = True) -> list[str]:
+    """What in the settings asks for a channel that an image with n channels does not have, said so that it can
+    be fixed: which setting, and what it can be."""
+    have = f"this image has only {n} channel{'s' if n != 1 else ''}"
+    choose = "choose channel 1" if n == 1 else f"choose a channel from 1 to {n}"
+    out = []
+    if cells:
+        for label, ch in (("Nuclei channel", s.image.nuclei_channel), ("Cell channel", s.image.cell_channel)):
+            if ch > n:
+                out.append(f"the {label} (Image settings) is {ch}, but {have}: {choose}, or none")
+    if foci:
+        for i, fc in enumerate(s.foci):
+            if not 1 <= fc.channel <= n:
+                out.append(f"Foci channel {i + 1} is set to channel {fc.channel}, but {have}: {choose} there"
+                           + (f", or remove Foci channel {i + 1}" if len(s.foci) > 1 else ""))
+    return out
+
+
 def _segment(data: np.ndarray, cal: an.Calibration, s: Settings, name: str,
              stop=None, progress=None) -> tuple[np.ndarray, list[str]]:
     """The labels, and notes for the user (the diameter Cellpose found itself)."""
@@ -211,6 +229,9 @@ def analyze_frame(cache: StageCache, image_key: str, data: np.ndarray, info: Ima
     as a deconvolution of a larger part found them (by decon_id, cut to this part), used instead of deconvolving."""
     remarks: list[str] = []
     found: dict = {}
+    problems = channel_problems(data.shape[0], s, cells=not deconvolve_only, foci=not segment_only)
+    if problems:
+        raise ValueError("; ".join(problems))
     if info.unit != "µm":
         remarks.append("no pixel size in the file: the sizes in µm in the settings are read as pixels")
     if info.slices > 1 and info.z_spacing is None and info.unit == "µm":

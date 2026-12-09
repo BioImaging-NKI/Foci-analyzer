@@ -84,6 +84,19 @@ the image with the current settings, so its result is in the results folder; a b
 analyzed in the viewer (**Analyze this image**) with the current settings, which writes nothing; a gray ✓
 that it was analyzed with other settings. Click a row to open the image on the Analyze page.
 
+### Analyzing some of the images
+
+Tick the box in front of an image to select it; Shift+click ticks all images between the one ticked last and
+this one, and the box at the top of the column ticks all or none. **Analyze the selected images** (above the
+list, or **Selected only** at the bottom left of the Analyze page) then analyzes only these, with the current
+settings, and opens the Results page. The selection is kept until you change it, also after closing Foci
+Analyzer.
+
+The analysis then holds only the selected images: its tables in the results folder have only their cells and
+foci, as with **This image only**. Nothing is lost: with other settings the analysis before is kept under
+*previous analyses*, and an image that was analyzed with the same settings before is not analyzed again
+when you analyze all images later; its tables are taken over.
+
 ## Results folder
 
 Where the tables, pictures and settings of the analysis are written. Left empty, it is a folder

@@ -374,3 +374,10 @@ def test_estimate_iterations_in_the_window(tmp_path, monkeypatch):
     app.settings = config.from_dict(s)
     with pytest.raises(ApiError, match="widefield or confocal"):
         app.estimate_iterations({"path": app.images[0].id, "t": 0})
+    # a foci channel that the image does not have: said in words, not as an IndexError
+    s["foci_general"]["microscope"] = "widefield"
+    s["foci"] = [dict(s["foci"][0], channel=3)]
+    app.settings = config.from_dict(s)
+    with pytest.raises(ApiError, match="Foci channel 1 is set to channel 3, but this image has only 2 channels: "
+                                       "choose a channel from 1 to 2"):
+        app.estimate_iterations({"path": app.images[0].id, "t": 0})
