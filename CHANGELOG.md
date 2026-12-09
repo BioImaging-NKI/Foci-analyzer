@@ -4,6 +4,10 @@ Every entry says whether results change.
 
 ## Next
 
+- An update from within the program downloads the new version as a file attached to the release
+  (`FociAnalyzer-<version>-source.zip`) instead of GitHub's archive of it: the same files, but GitHub counts
+  these downloads, so the number of updates to a version can be seen next to the number of new installations.
+  Nothing else is sent. A release without that file is downloaded as before. Results do not change.
 - **Errors in words**: a channel in the settings that the image does not have is now said as such, for every
   way of analyzing and for both Estimate buttons ("Foci channel 2 is set to channel 3, but this image has only
   2 channels: choose a channel from 1 to 2 there"), instead of "IndexError: index 2 is out of bounds…".

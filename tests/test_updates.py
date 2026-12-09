@@ -49,7 +49,7 @@ def test_latest_from_feed_when_rate_limited(tmp_path, monkeypatch):
     new = updates.latest()
     assert new["version"] == "0.3.0" and new["date"] == "2026-12-04" and new["notes"] == "- **Clear all** empties the list."
     assert new["setup"].endswith("/releases/download/v0.3.0/FociAnalyzer-Setup-0.3.0.exe")
-    assert new["source"].endswith("/archive/refs/tags/v0.3.0.zip")
+    assert new["source"].endswith("/releases/download/v0.3.0/FociAnalyzer-0.3.0-source.zip")  # else the archive
 
 
 def test_preferences_snooze_and_skip(tmp_path, monkeypatch):
@@ -63,3 +63,36 @@ def test_preferences_snooze_and_skip(tmp_path, monkeypatch):
     assert not p.show()
     p.save()
     assert updates.Preferences(tmp_path / "updates.json").data["snooze_until"] == 4e12
+
+
+def test_update_downloads_the_attached_sources(tmp_path, monkeypatch):
+    """A release with FociAnalyzer-<version>-source.zip attached: the update downloads that (GitHub counts it)."""
+    setup = {"name": "FociAnalyzer-Setup-0.3.0.exe", "browser_download_url": "https://x/s.exe"}
+    source = {"name": "FociAnalyzer-0.3.0-source.zip", "browser_download_url": "https://x/source.zip"}
+    f = tmp_path / "releases.json"
+    f.write_text(json.dumps([{"tag_name": "v0.3.0", "assets": [setup, source]}]), encoding="utf-8")
+    monkeypatch.setenv("FOCI_ANALYZER_UPDATE_URL", f.as_uri())
+    assert updates.latest()["source"] == "https://x/source.zip"
+
+
+def test_update_of_a_release_without_attached_sources(tmp_path, monkeypatch):
+    """Found in the feed, which does not list the files: a 404 for the attached sources means an older release,
+    and GitHub's archive of the tag is downloaded instead."""
+    import urllib.error
+    import zipfile
+    tried = []
+
+    def download(url, dest, progress):
+        tried.append(url)
+        if "/releases/download/" in url:
+            raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+        with zipfile.ZipFile(dest, "w") as z:
+            z.writestr("Foci-analyzer-0.3.0/installer/install.py", "")
+
+    started = []
+    monkeypatch.setattr(updates, "download", download)
+    monkeypatch.setattr(updates, "layout", lambda: {"target": tmp_path, "uv": tmp_path / "uv", "windows": False})
+    monkeypatch.setattr(updates.subprocess, "Popen", lambda cmd, **k: started.append(cmd))
+    updates.start({"version": "0.3.0", "source": updates.source_asset_url("v0.3.0")}, 8770, [], lambda d, t: None)
+    assert tried == [updates.source_asset_url("v0.3.0"), updates.source_url("v0.3.0")]
+    assert started and any(str(c).endswith("install.py") for c in started[0])

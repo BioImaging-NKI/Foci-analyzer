@@ -51,9 +51,19 @@ def version_key(text: str) -> tuple:
     return (int(m[1]), int(m[2]), int(m[3] or 0), stage, int(m[5] or 0))
 
 
+SOURCE = re.compile(r"FociAnalyzer-.+-source\.zip$")
+
+
 def source_url(tag: str) -> str:
-    """The source archive of a release, from github.com itself: the API's zipball counts against its rate limit."""
+    """The source archive of a release, from github.com itself: the API's zipball counts against its rate limit.
+    Releases before 2.0.0b15 have only this one."""
     return f"https://github.com/{REPOSITORY}/archive/refs/tags/{tag}.zip"
+
+
+def source_asset_url(tag: str) -> str:
+    """The same sources, attached to the release by the build (FociAnalyzer-<version>-source.zip): GitHub counts
+    the downloads of attached files, so the updates show in the numbers of a release, next to the setups."""
+    return f"https://github.com/{REPOSITORY}/releases/download/{tag}/FociAnalyzer-{tag.lstrip('v')}-source.zip"
 
 
 def latest(timeout: float = 15) -> dict | None:
@@ -83,8 +93,9 @@ def _latest_api(timeout: float) -> dict | None:
         if not setup:
             continue  # a release of the Fiji macro
         tag = str(rel.get("tag_name", ""))
+        attached = next((a.get("browser_download_url") for a in rel.get("assets", []) if SOURCE.search(a.get("name", ""))), None)
         info = {"version": tag.lstrip("v"), "notes": rel.get("body") or "",
-                "page": rel.get("html_url", ""), "setup": setup, "source": source_url(tag) if tag else "",
+                "page": rel.get("html_url", ""), "setup": setup, "source": attached or (source_url(tag) if tag else ""),
                 "date": (rel.get("published_at") or "")[:10]}
         if best is None or version_key(info["version"]) > version_key(best["version"]):
             best = info
@@ -134,7 +145,7 @@ def _latest_feed(timeout: float) -> dict | None:
             continue
         tag = urllib.request.unquote(m[1])
         found.append({"version": tag.lstrip("v"), "notes": _notes_text(entry.findtext("a:content", "", ns)),
-                      "page": link.get("href", ""), "source": source_url(tag),
+                      "page": link.get("href", ""), "source": source_asset_url(tag),  # else the archive: see start
                       "setup": f"https://github.com/{REPOSITORY}/releases/download/{tag}/FociAnalyzer-Setup-{tag.lstrip('v')}.exe",
                       "date": (entry.findtext("a:updated", "", ns) or "")[:10]})
     for info in sorted(found, key=lambda i: version_key(i["version"]), reverse=True)[:5]:
@@ -193,7 +204,18 @@ def start(info: dict, port: int, networks: list[str], progress) -> None:
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
     archive = work / "source.zip"
-    download(info["source"], archive, progress)
+    # the sources attached to the release; a release without them (before 2.0.0b15, as the feed cannot tell):
+    # GitHub's own archive of its tag
+    urls = [info["source"]]
+    if info.get("version") and source_url(f"v{info['version']}") not in urls:
+        urls.append(source_url(f"v{info['version']}"))
+    for k, url in enumerate(urls):
+        try:
+            download(url, archive, progress)
+            break
+        except urllib.error.HTTPError as e:
+            if e.code != 404 or k == len(urls) - 1:
+                raise
     with zipfile.ZipFile(archive) as z:
         z.extractall(work / "source")
     script = next((work / "source").glob("*/installer/install.py"), None) or work / "source" / "installer" / "install.py"

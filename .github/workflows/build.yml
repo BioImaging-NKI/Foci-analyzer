@@ -1,6 +1,7 @@
 # Tests on Windows, Linux and macOS for every push. The installers are built and tried only on request
 # (Actions > build > Run workflow) or for a version tag (v1.2.3), because the private repository pays for
-# minutes (macOS minutes count ten times). A tag also attaches setup.exe and the source to a draft release.
+# minutes (macOS minutes count ten times). A tag also attaches setup.exe and the sources (for the in-app
+# update) to a draft release.
 name: build
 
 on:
@@ -111,8 +112,15 @@ jobs:
           notes = re.sub(r"[ \t]{2,}", " ", re.sub(r"\n(?=[ \t]+\S)", " ", notes.replace("\r\n", "\n")))
           print(notes)
           EOF
+      # The sources that an update from within the program downloads. GitHub counts the downloads of files
+      # attached to a release (not of its own source archives), so a release's numbers show the setups
+      # (new installations) and the updates to it.
+      - name: Sources for the in-app update
+        run: git archive --format=zip --prefix="Foci-analyzer-${GITHUB_REF_NAME#v}/" -o "FociAnalyzer-${GITHUB_REF_NAME#v}-source.zip" HEAD
       - uses: softprops/action-gh-release@v2
         with:
           draft: true
           body_path: notes.md
-          files: FociAnalyzer-Setup-*.exe
+          files: |
+            FociAnalyzer-Setup-*.exe
+            FociAnalyzer-*-source.zip
