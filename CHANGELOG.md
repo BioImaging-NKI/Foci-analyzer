@@ -2,7 +2,7 @@
 
 Every entry says whether results change.
 
-## 2.0.0b13 (2026-12-09)
+## 2.0.0b14 (2026-12-09)
 
 - **Estimate** next to *Iterations* (Foci, Advanced, Deconvolution) finds the number of deconvolution
   iterations for the image in the viewer: it sets a tenth of the photons aside, deconvolves the rest of a bright

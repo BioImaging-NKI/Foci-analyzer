@@ -37,6 +37,7 @@ def test_the_newest_build_that_fits(gpu, best):
     assert all(versions._version(v)[:2] >= (2, 6) for v, _ in found)
 
 
+@pytest.mark.skipif(sys.platform == "darwin", reason="no CUDA builds on a Mac")
 def test_torchvision_belongs_to_torch():
     assert versions.torchvision_for("2.9.1", "cu128", "3.12", VISION) == "0.24.1"
     assert versions.torchvision_for("2.6.0", "cu124", "3.12", VISION) == "0.21.0"
