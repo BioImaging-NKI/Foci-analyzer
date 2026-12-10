@@ -276,7 +276,7 @@ def analyze_image(entry: ImageEntry, s: config.Settings, compute_lock: threading
 
 
 EARLIER = "previous analyses"
-RUN_FILES = ("cells.tsv", "foci.tsv", "cells.csv", "foci.csv", "settings.toml", "run.json", ".viewer")
+RUN_FILES = ("cells.tsv", "foci.tsv", "cells.csv", "foci.csv", "tracks.tsv", "tracks.csv", "settings.toml", "run.json", ".viewer")
 
 
 def archive_previous(folder: str | Path, s: config.Settings) -> Path | None:
@@ -345,6 +345,12 @@ class Results:
         _replace(folder / "foci.tsv", lambda p: self.foci.to_csv(p, sep="\t", index=False))
         _replace(folder / "settings.toml", lambda p: config.save(s, p))
         _replace(folder / "run.json", lambda p: p.write_text(json.dumps(self.meta, indent=1), encoding="utf-8"))
+        if "track" in self.cells and (self.cells["track"].fillna(0) > 0).any():  # a tracked time-lapse: a row per track
+            from . import timelapse
+            intervals = {k: i.get("frame_interval") for k, i in (self.meta.get("images") or {}).items()
+                         if isinstance(i, dict) and i.get("frame_interval")}
+            tracks = timelapse.track_table(self.cells, intervals or None)
+            _replace(folder / "tracks.tsv", lambda p: tracks.to_csv(p, sep="\t", index=False))
 
 
 def run(images: list[ImageEntry], s: config.Settings, folder: str, results: Results, progress: Progress,

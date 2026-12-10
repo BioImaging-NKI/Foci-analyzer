@@ -2,7 +2,7 @@
 
 Every entry says whether results change.
 
-## Next
+## 2.0.0b17 (2026-12-11)
 
 - Viewer: the arrows ‹ › beside the image list (or Page Up and Page Down) open the previous or the next image.
   Results do not change.
@@ -18,7 +18,6 @@ Every entry says whether results change.
   keeps more, also odd-shaped objects; 0 keeps all). Their help links to the Cellpose documentation. A
   probability threshold set before for Cellpose is not taken over. **Results change** for Cellpose when the
   probability threshold was not 0.5.
-
 - Multi-scale foci with the noise per cell: the viewer stopped with "IndexError: index … is out of bounds".
   Fixed. Results do not change.
 - Viewer: smooth outlines no longer slow down moving and zooming when zoomed out over many cells (the outlines
@@ -29,7 +28,6 @@ Every entry says whether results change.
 - **Visible part only**: at least 512 × 512 pixels (was 1024 × 1024), so faster; every large image opens with
   it on (the choice is no longer carried over to the next images). Results do not change for whole images; a
   smaller part can give slightly other numbers, since its noise is estimated in that part.
-
 - An image or time-lapse in the results folder with the current settings is no longer analyzed again in the
   viewer with Live on (for example when going to another frame): the viewer shows what Analyze all images
   found. Setting the settings back to those of that analysis shows it again, without analyzing. Results do not
@@ -39,7 +37,6 @@ Every entry says whether results change.
 - The Settings page is now called **Preferences**, so it is not mixed up with the analysis settings. The
   versions of the networks are remembered, also after a restart, and asked again only when something is
   installed in their environment (or with **Ask the networks again**). Results do not change.
-
 - **Analyze this image** is now **Preview this image** (in a time-lapse **Preview this frame**), so it is not
   mixed up with Analyze all images, which saves the results; **This image only** says **This time-lapse only**
   for a time-lapse. Results do not change.
@@ -51,6 +48,22 @@ Every entry says whether results change.
 - Selected cell, in a tracked time-lapse: its track (frames, the track it came from, its division) and a small
   graph of its foci per frame (click: go to that frame); the selection follows the track to other frames.
   Results do not change.
+- The Results page opens with an overview of small graphs of the main measures; click one to enlarge it and
+  change its measure, kind, axis and layers. **+ Add graph** adds graphs of your own; the page remembers them.
+  Results do not change.
+- Every graph has a log axis, min and max values, the same range as similar graphs (the same measure in other
+  channels), and layers to show or hide (points, box, image means, mean ± SEM). Results do not change.
+- Every graph can be saved as data (CSV) or as a picture (PNG, SVG) in the folder 'graphs' of the results
+  folder. Results do not change.
+- The measures have plain names, for example "number of foci (ch 3)" instead of "foci ch 3". Results do not
+  change.
+- Time-lapse: the number of foci over time can be shown relative to the first frame, and around division
+  (mother before, daughters after, with time 0 at the division). Times are in minutes when the images say the
+  time between frames. Results do not change.
+- Time-lapse with tracking: a Tracking table (tracks, tracks in all frames, divisions, tracks that appear or
+  disappear), per-track measures (foci at start and end, peak, time to peak, time to half the peak, foci before
+  division), and `tracks.tsv` in the results folder (one row per track). Results do not change.
+- The tests table shows the SEM. Results do not change.
 
 ## 2.0.0b16 (2026-12-10)
 

@@ -9,6 +9,7 @@ a temporary name and renamed when complete, so an interrupted analysis never lea
 |---|---|
 | `cells.tsv` | one row per nucleus or cell of every image and frame; see [Table columns](../reference/tables.md) |
 | `foci.tsv` | one row per focus |
+| `tracks.tsv` | a tracked time-lapse: one row per track (its frames, divisions and foci over time); see [Table columns](../reference/tables.md) |
 | `settings.toml` | the settings of this analysis; **Load settings…** reads it back |
 | `run.json` | when the analysis was made, with which version, the images and any errors |
 | `removed_cells.tsv` | the cells removed by hand in the viewer, as clicked points (image, frame, x, y, z in pixels; z = −1 for a click in a projection) |
