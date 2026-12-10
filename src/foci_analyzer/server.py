@@ -1426,13 +1426,82 @@ class App:
                              "differences": self.settings_differences(r.meta.get("settings") or {}, o.get("settings") or {})}
         else:
             meta["conditions"] = names
+        tracks, summary = self._track_tables()
         return (f'{{"cells":{cells.to_json(orient="split", index=False) if len(cells) else "null"},'
                 f'"foci":{foci.to_json(orient="split", index=False) if len(foci) else "null"},'
+                f'"tracks":{tracks.to_json(orient="split", index=False) if len(tracks) else "null"},'
+                f'"track_summary":{summary.to_json(orient="split", index=False) if len(summary) else "null"},'
                 f'"meta":{json.dumps(meta)}}}').encode()
+
+    # ---- time-lapse: one row per track (timelapse.py), for the Results page
+    def _frame_intervals(self) -> dict | None:
+        """Seconds between frames per image (`path`) of the analysis shown and the compared one; None: not known."""
+        out = {}
+        for r in (self.results, self.other):
+            for path, info in ((r.meta.get("images") or {}) if r is not None else {}).items():
+                if isinstance(info, dict) and info.get("frame_interval"):
+                    out.setdefault(path, info["frame_interval"])
+        return out or None
+
+    def _track_tables(self) -> tuple[pd.DataFrame, pd.DataFrame]:
+        """The tracks of the analysis shown (with those of the compared one) and their summary per condition;
+        empty without a tracked time-lapse. Kept until the tables change."""
+        from . import timelapse
+        r, o = self.results, self.other
+        key = (id(r.cells), len(r.cells), id(o.cells) if o is not None else None, len(o.cells) if o is not None else 0,
+               self._other_suffix())
+        cache = getattr(self, "_tracks_cache", None)
+        if cache is None or cache[0] != key:
+            cells, _ = self._tables()
+            tracks = pd.DataFrame()
+            if len(cells) and "track" in cells and "frame" in cells and cells["frame"].max() > 1:
+                tracks = timelapse.track_table(cells, self._frame_intervals())
+            cache = (key, tracks, timelapse.track_summary(tracks))
+            self._tracks_cache = cache
+        return cache[1], cache[2]
+
+    def save_tracks(self, body: dict) -> dict:
+        """The track table of the analysis shown as tracks.tsv (or .csv) in its results folder."""
+        from . import timelapse
+        r = self.results
+        if not len(r.cells) or "track" not in r.cells:
+            raise ApiError("this analysis has no tracks: switch on Track cells (Time-lapse) and analyze again")
+        intervals = {p: i.get("frame_interval") for p, i in (r.meta.get("images") or {}).items()
+                     if isinstance(i, dict) and i.get("frame_interval")}
+        tracks = timelapse.track_table(r.cells, intervals or None)
+        csv = body.get("format") == "csv"
+        folder = Path(r.folder) if r.folder else self.output_folder()
+        path = folder / ("tracks.csv" if csv else "tracks.tsv")
+        tracks.to_csv(path, sep="," if csv else "\t", index=False)
+        return {"path": str(path), "tracks": len(tracks)}
+
+    def save_graph_file(self, body: dict) -> dict:
+        """A graph of the Results page or its data as a file in the folder 'graphs' of the results folder: csv
+        (the text), png or svg (as Plotly makes them: a data URL)."""
+        import base64
+        kind = str(body.get("kind", ""))
+        if kind not in ("csv", "png", "svg"):
+            raise ApiError("a graph is saved as csv, png or svg")
+        path = self._free(self.output_folder("graphs"), export.safe_name(str(body.get("name", "graph"))) or "graph", f".{kind}")
+        data = str(body.get("data", ""))
+        if kind == "csv":
+            path.write_text(data, encoding="utf-8", newline="")
+            return {"path": str(path)}
+        head, _, rest = data.partition(",")
+        if not head.startswith("data:image/"):
+            raise ApiError("no picture")
+        path.write_bytes(base64.b64decode(rest) if head.endswith(";base64") else urllib.parse.unquote(rest).encode("utf-8"))
+        return {"path": str(path)}
 
     def compare(self, body: dict) -> dict:
         cells, foci = self._tables()
         df = foci if body.get("table") == "foci" else cells
+        if body.get("table") == "tracks":
+            df = self._track_tables()[0]
+            if not len(df):
+                raise ApiError("this analysis has no tracks")
+        elif body.get("table") == "images":
+            df = stats.per_image(cells)
         if not len(df):
             raise ApiError("there are no results yet")
         if body.get("table") == "foci" and "folder" not in df:
@@ -1789,6 +1858,8 @@ def make_handler(app: App):
                 "/api/results/use-settings": lambda: app.use_run_settings(body),
                 "/api/results/open": lambda: app.open_results_folder(body),
                 "/api/results/save": lambda: app.save_text(body),
+                "/api/results/save-graph": lambda: app.save_graph_file(body),
+                "/api/results/save-tracks": lambda: app.save_tracks(body),
                 "/api/export/view": lambda: app.save_view(body),
                 "/api/export/rgb": lambda: app.save_rgb(body),
                 "/api/export/figure": lambda: app.save_figure(body),

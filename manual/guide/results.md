@@ -7,31 +7,86 @@ have changed since that analysis, a banner says so: the results then belong to t
 
 ![The Results page](../images/results.png)
 
-## Choosing what to show
+## The graphs
 
-- **Table**: *Per cell* (one value per nucleus or cell, for example its number of foci) or *Per focus* (one
-  value per focus, for example its size). With per focus, **Channel** chooses the foci channel.
-- **Measure**: the column of the table; see [Table columns](../reference/tables.md).
+The page opens with an overview: a grid of small graphs of the main measures of the analysis, made from its
+tables:
+
+- the **number of foci** per cell, per foci channel;
+- the **focus size** and the **integrated focus intensity** (summed above the local background), per focus;
+- the **colocalization** of the foci, when there are two or more foci channels;
+- the number of **cells per image** (in a time-lapse: per frame);
+- in a time-lapse: the number of foci **over time**, and with tracking the **track length** and the number of
+  foci **around division** (see [Time-lapse](#time-lapse)).
+
+**Click a graph** to enlarge it. An enlarged graph has its own settings:
+
+- **Measure**: the column of a table, *per cell*, *per focus* (of one foci channel), *per track* or *per image*;
+  see [Table columns](../reference/tables.md). The names say plainly what a value is, for example *number of
+  foci (ch 3)* or *total foci intensity (ch 3)*.
 - **Graph**:
     - *Points and box*: every cell a small dot, the box the median and quartiles, the large dots the mean
       per image.
     - *Violin* and *Histogram*: the distribution per condition.
     - *Scatter*: two measures against each other (**Against** chooses the second).
-    - *Over time*: the mean per frame of a time-lapse.
-    - *Tracks*: one line per tracked cell, with the mean per condition (needs tracking).
+    - *Over time*, *Tracks* and *Around division*: for a time-lapse, see below.
     - *Colocalization*: per pair of foci channels, the share of the foci of one channel that lie on a
       focus of the other, per cell, with in gray the share expected by chance. A share clearly above the
       gray box means real colocalization.
-- **logarithmic axis** for measures that span orders of magnitude.
-- **Conditions**: switch conditions on or off.
+- **Y axis** (the X axis of a histogram): **log** for values that span orders of magnitude (zeros cannot be
+  shown on a log axis); **min** and **max** to set the axis by hand (empty: automatic; **Auto** empties both);
+  **same range as similar graphs**: graphs of the same measure in other channels (and of the same kind) get
+  one range, so they compare at a glance. The **log** button above every graph switches the axis too.
+- **Show**: the layers of the graph, for example the points, the box, the image means and the condition
+  mean ± SEM. The SEM is over the unit of **Test per** (cells, images or folders).
+- **Save**: **Data (CSV)** writes the values behind the graph as a comma-separated table, **PNG** and **SVG**
+  the picture on a white background (SVG can be edited in Illustrator or Inkscape). They go to the folder
+  `graphs` in the results folder.
 
-Click a point in the graph to open that cell in the viewer. A focus found in 3D (*Per focus*) also brings the
-viewer to its slice.
+**+ Add graph** adds a graph with its own measure and kind; **×** removes a graph, and **Reset graphs** brings
+back the overview. The page remembers the graphs, also for the next analysis (a graph of a channel the
+analysis does not have is not shown). **Conditions** switches conditions on or off in all graphs.
+
+Click a point in an enlarged graph to open that cell in the viewer. A focus found in 3D (*per focus*) also
+brings the viewer to its slice; a track opens at its first frame.
+
+## Time-lapse
+
+For a time-lapse (more than one frame) the overview starts with the number of foci per cell **over time**: the
+mean per frame per condition, with its SEM as a band. Tick **relative to the first frame** to divide by the
+mean of the first frame of the condition: the repair kinetics, comparable between conditions that start at
+another level; **per image** adds a dotted line per image. Times are in minutes when the images say the time
+between frames, otherwise in frames.
+
+With **Track cells** on (Time-lapse settings) there is more:
+
+- **Tracks**: one line per tracked cell, with the mean per condition as a thick line.
+- **Track length**: a histogram of the number of frames per track. The **Tracking** table under the graphs
+  gives per condition the number of tracks, how many are in all frames, the median length, the number of
+  divisions, and the tracks that appear (start later without a parent) or disappear (end early without
+  dividing). Many short tracks, or many that appear and disappear, mean that the tracking often loses cells.
+- **Around division**: the measure of the mother cell before each division and of the daughters after it,
+  with time 0 at the frame where the daughters appear; thin lines per division and the mean ± SEM over the
+  divisions (where at least 3 take part). After the division the line is the mean of the daughters, or with
+  **daughters together** their sum, to compare with the mother. With overlap tracking a cell that the
+  segmentation splits in two also counts as a division; Trackastra is more reliable here.
+- **Per track** measures, in the measure list: the number of foci at the start and the end of the track, its
+  mean and its peak, the frame of the peak, the time from the start to the peak, the time from the peak until
+  the count is at most half the peak, and the count just before the cell divides. They are one value per
+  track, so they can be shown as points and box and tested like any other measure. Which of them make sense
+  depends on the experiment: a peak and a half-time fit foci that appear after damage and are repaired, not
+  foci that stay.
+
+**Save track table** writes `tracks.tsv`, one row per track with all these values (see
+[Table columns](../reference/tables.md#trackstsv-one-row-per-track)), to the results folder, to analyze further
+in Excel, R or Python.
 
 ## Comparing conditions
 
-The table under the graph gives per condition the number of values, mean, standard deviation and median,
-and the p-value of every pair of conditions. **Test per** says what counts as one independent value:
+The table under the graphs tests the measure of the enlarged graph (or, with none enlarged, of the first graph
+that is not over time). It gives per condition the number of values, mean, SEM, standard deviation and median,
+and the p-value of every pair of conditions. A graph over time is not tested: test a measure per track
+instead. **Test per** says what counts as one independent value:
 
 - *cell*: every cell (Mann-Whitney test). Cells of one image are not independent of each other, so this
   easily gives very small p-values.
@@ -77,6 +132,5 @@ they are the same images analyzed twice: read it as a rough measure of the diffe
 
 ## Saving
 
-**Save graph data** writes the values of the current graph as a tab-separated table (`graph_<measure>.tsv`)
-into the results folder. **Open results folder** opens that folder. The graph itself can be saved as a
-picture with the camera icon above it.
+**Save** under an enlarged graph writes its data (CSV) or its picture (PNG, SVG) to the folder `graphs` in the
+results folder; **Save track table** writes `tracks.tsv`. **Open results folder** opens that folder.
