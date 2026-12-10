@@ -162,7 +162,13 @@ def test_overlap_tracking():
     links = tracking.link_overlap([a, b])
     assert links[0] == {1: (1, 0), 2: (2, 0)}
     assert links[1][1] == (2, 0)
-    assert {links[1][2][0], links[1][3][0]} == {1, 3} and {links[1][2][1], links[1][3][1]} == {0, 1}
+    # two halves: a division; both are new tracks from track 1, which ends
+    assert {links[1][2], links[1][3]} == {(3, 1), (4, 1)}
+    # a small piece split off (the segmentation): no division; the large part keeps the track
+    c = np.zeros_like(a)
+    c[0, 5:14, 5:15], c[0, 14:16, 5:8] = 1, 2
+    links = tracking.link_overlap([a, c])
+    assert links[1][1] == (1, 0) and links[1][2] == (3, 0)
 
 
 def test_batch_writes_tables(tmp_path):

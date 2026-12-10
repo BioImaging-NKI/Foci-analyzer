@@ -1,14 +1,18 @@
 """Following cells over the frames of a time-lapse.
 
-`overlap`: a cell continues the track of the cell in the previous frame that it overlaps most. When two
-cells claim the same earlier cell (a division, or a split in the segmentation) the larger overlap keeps the
-track and the other starts a new track with `parent` set.
+`overlap`: a cell continues the track of the cell in the previous frame that it overlaps most. When several
+cells claim the same earlier cell, it is a division only when the two largest each have at least
+DIVISION_SHARE of the area of that cell: both then start new tracks with `parent` set to its track, and its
+track ends there (as Trackastra does). Otherwise (a small piece split off by the segmentation, for example)
+the cell with the largest overlap keeps the track and the others start new tracks without a parent.
 """
 
 from __future__ import annotations
 
 import numpy as np
 import pandas as pd
+
+DIVISION_SHARE = 0.25  # of the area of the cell before: each daughter at least this much
 
 
 def link_overlap(labels: list[np.ndarray]) -> list[dict[int, tuple[int, int]]]:
@@ -17,25 +21,40 @@ def link_overlap(labels: list[np.ndarray]) -> list[dict[int, tuple[int, int]]]:
     for lab in labels:
         foot = lab.max(0)
         n = int(foot.max())
+        area = np.bincount(foot.ravel(), minlength=n + 1)
         current: dict[int, tuple[int, int]] = {}
-        best: dict[int, tuple[int, int]] = {}  # earlier cell → (overlap, cell) of its best follower
         claims: dict[int, tuple[int, int]] = {}  # cell → (earlier cell, overlap)
+        followers: dict[int, list[tuple[int, int]]] = {}  # earlier cell → [(overlap, cell)], largest first
         if prev is not None and n and prev.shape == foot.shape:
             m = (foot > 0) & (prev > 0)
-            pairs, count = np.unique(foot[m].astype(np.int64) * (int(prev.max()) + 1) + prev[m], return_counts=True)
+            base = int(prev.max()) + 1
+            pairs, count = np.unique(foot[m].astype(np.int64) * base + prev[m], return_counts=True)
             for pair, k in zip(pairs, count, strict=True):
-                cell, before = divmod(int(pair), int(prev.max()) + 1)
+                cell, before = divmod(int(pair), base)
                 if k > claims.get(cell, (0, 0))[1]:
                     claims[cell] = (before, int(k))
             for cell, (before, k) in claims.items():
-                if k > best.get(before, (0, 0))[0]:
-                    best[before] = (k, cell)
+                followers.setdefault(before, []).append((k, cell))
+            for f in followers.values():
+                f.sort(reverse=True)
+        prev_area = np.bincount(prev.ravel()) if prev is not None else None
         for cell in range(1, n + 1):
             before = claims.get(cell, (0, 0))[0]
-            if before and best[before][1] == cell:
-                current[cell] = (prev_map[before][0], prev_map[before][1])
+            if not before:
+                current[cell] = (next_track, 0)
+                next_track += 1
+                continue
+            f = followers[before]
+            mother = prev_map[before][0]
+            two = [c for _, c in f[:2]]
+            divides = len(f) >= 2 and all(area[c] >= DIVISION_SHARE * prev_area[before] for c in two)
+            if divides and cell in two:
+                current[cell] = (next_track, mother)  # a daughter: a new track, from the mother's
+                next_track += 1
+            elif not divides and f[0][1] == cell:
+                current[cell] = prev_map[before]  # the same cell: its track goes on
             else:
-                current[cell] = (next_track, prev_map[before][0] if before else 0)
+                current[cell] = (next_track, 0)  # a piece split off, or a third cell: a new track of its own
                 next_track += 1
         out.append(current)
         prev, prev_map = foot, current

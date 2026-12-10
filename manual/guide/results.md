@@ -69,7 +69,7 @@ With **Track cells** on (Time-lapse settings) there is more:
   with time 0 at the frame where the daughters appear; thin lines per division and the mean ± SEM over the
   divisions (where at least 3 take part). After the division the line is the mean of the daughters, or with
   **daughters together** their sum, to compare with the mother. With overlap tracking a cell that the
-  segmentation splits in two also counts as a division; Trackastra is more reliable here.
+  segmentation splits in two halves also counts as a division; Trackastra is more reliable here.
 - **Per track** measures, in the measure list: the number of foci at the start and the end of the track, its
   mean and its peak, the frame of the peak, the time from the start to the peak, the time from the peak until
   the count is at most half the peak, and the count just before the cell divides. They are one value per

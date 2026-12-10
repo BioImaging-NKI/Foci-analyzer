@@ -98,8 +98,10 @@ Intensity-based measures per cell: the Pearson correlation of the two channels, 
 
 ## 5. Time-lapse
 
-With *Track cells* `overlap`, a cell is linked to the cell of the previous frame it overlaps most;
-`trackastra` uses the network Trackastra, which also follows divisions. Every cell gets a `track` number.
+With *Track cells* `overlap`, a cell is linked to the cell of the previous frame it overlaps most. When
+two cells overlap the same cell of the previous frame and each is at least a quarter of its area, the cell
+has divided: both get a new track, with the old one as `parent`. A smaller piece gets a new track without
+parent. `trackastra` uses the network Trackastra, which also follows divisions. Every cell gets a `track` number.
 
 ## 6. Cells removed by hand
 

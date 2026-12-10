@@ -257,7 +257,8 @@ class ColocalizationSettings:
 class TimelapseSettings:
     """Time-lapse"""
     tracking: str = opt("off", "Track cells", "Follow nuclei or cells over the frames. overlap: a cell is "
-                        "linked to the cell it overlaps most in the previous frame. trackastra: a neural "
+                        "linked to the cell it overlaps most in the previous frame; a cell divides when two "
+                        "cells overlap it that are each at least a quarter of its area. trackastra: a neural "
                         "network that also handles divisions.", choices=["off", "overlap", "trackastra"])
 
 

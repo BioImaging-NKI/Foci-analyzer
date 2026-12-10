@@ -91,4 +91,4 @@ In a settings file: `[timelapse]`.
 
 | Setting | Default | Description |
 |---|---|---|
-| **Track cells**<br>`tracking` | off | Follow nuclei or cells over the frames. overlap: a cell is linked to the cell it overlaps most in the previous frame. trackastra: a neural network that also handles divisions. Choices: `off`, `overlap`, `trackastra`. |
+| **Track cells**<br>`tracking` | off | Follow nuclei or cells over the frames. overlap: a cell is linked to the cell it overlaps most in the previous frame; a cell divides when two cells overlap it that are each at least a quarter of its area. trackastra: a neural network that also handles divisions. Choices: `off`, `overlap`, `trackastra`. |

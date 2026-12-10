@@ -2,6 +2,14 @@
 
 Every entry says whether results change.
 
+## Next
+
+- **Results change** for *Track cells* `overlap`: a cell divides only when the two largest cells that
+  overlap it are each at least a quarter of its area; both daughters get a new track. Before, every cell that
+  overlapped it most became a daughter (up to 7), and one of them kept the mother's track. A small piece split
+  off by the segmentation now starts a new track without parent. On the test time-lapse: 16 divisions with 2
+  daughters each (were 12 with up to 7).
+
 ## 2.0.0b17 (2026-12-11)
 
 - Viewer: the arrows ‹ › beside the image list (or Page Up and Page Down) open the previous or the next image.
