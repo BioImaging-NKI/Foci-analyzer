@@ -40,6 +40,15 @@ Every entry says whether results change.
   versions of the networks are remembered, also after a restart, and asked again only when something is
   installed in their environment (or with **Ask the networks again**). Results do not change.
 
+- **Analyze this image** is now **Preview this image** (in a time-lapse **Preview this frame**), so it is not
+  mixed up with Analyze all images, which saves the results; **This image only** says **This time-lapse only**
+  for a time-lapse. Results do not change.
+- Analyze all images shows, for a time-lapse, which frame it is at, then the tracking and its steps (also with
+  Trackastra), and the time left from the frames done. Results do not change.
+- Viewer, tracked time-lapses: the numbers of the cells are their tracks, the same in every frame; **Tracks**
+  (key T) draws the tracks from center to center (the last 10 or 3 frames, or whole), with the divisions;
+  **Color cells by: track** gives every track its own color in every frame. Results do not change.
+
 ## 2.0.0b16 (2026-12-10)
 
 - Settings page: the table of the neural networks fits in the window again; a long Python path is cut off (the

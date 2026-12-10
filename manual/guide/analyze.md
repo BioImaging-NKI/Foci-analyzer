@@ -52,7 +52,7 @@ model you had chosen; a method you have not used yet starts with its default mod
 Settings that cannot work switch off the buttons that would fail, and a red box above the settings says why:
 a network that is not installed, StarDist with both a nuclei and a cell channel (StarDist sees one channel; a
 cell channel alone, for round cells, is fine), *labels from file* without a folder, or a channel that the image
-in the viewer does not have (only **Analyze this image** and **This image only**: other images may have more
+in the viewer does not have (only **Preview this image** and **This image only**: other images may have more
 channels). Pointing at a switched-off button says the same.
 
 The settings are remembered when you close the window.
@@ -63,26 +63,27 @@ The settings are remembered when you close the window.
 holds the `settings.toml` of its analysis, which can be loaded too: the way to repeat an analysis exactly.
 The format is described at the top of [All settings](../reference/settings.md).
 
-## Analyze this image, or all images
+## Preview this image, or all images
 
-There are two ways to analyze, and they do different things:
+There are two ways to analyze, and they do different things. (In a time-lapse the buttons say **Preview this
+frame** and **This time-lapse only**.)
 
-| | **Analyze this image** (above the viewer) | **Analyze all images** / **This image only** / **Selected only** (bottom left) |
+| | **Preview this image** (above the viewer) | **Analyze all images** / **This image only** / **Selected only** (bottom left) |
 |---|---|---|
 | What | the image in the viewer | all images of the experiment / only the image in the viewer / only the images ticked on the Experiment page ([Analyzing some of the images](experiment.md#analyzing-some-of-the-images)) |
 | Result | shown in the viewer | tables in the results folder, then the Results page |
 | Writes files | no | yes |
 
-**Segment nuclei** (**Segment cells** with a cell channel; ++s++), left of **Analyze this image**, finds only
+**Segment nuclei** (**Segment cells** with a cell channel; ++s++), left of **Preview this image**, finds only
 the nuclei or cells, without the foci. Use it to try the segmentation settings quickly. **Estimate** in a
-foci channel works on these cells too, and **Analyze this image** afterwards does not segment again.
+foci channel works on these cells too, and **Preview this image** afterwards does not segment again.
 
 **Live**: after the first analysis of an image, every change of a setting analyzes it again (segments it
 again, when it was segmented only). An image (or a frame of a time-lapse) that is in the results folder with the
 current settings is never analyzed again: the viewer shows what **Analyze all images** found, also when you
 go to another frame, and also when you set the settings back to those of that analysis.
 
-**Visible part only** appears for images wider or higher than 1024 pixels, right of **Analyze this image**: the
+**Visible part only** appears for images wider or higher than 1024 pixels, right of **Preview this image**: the
 preview then segments, deconvolves and analyzes only the part that is visible in the viewer (a dashed frame;
 at least 512 × 512 pixels), which is much faster. Every image opens with it on when it has 6 megapixels or more
 (pixels × slices, so also for a 2048 × 2048 stack), and off when smaller. The nuclei or cells found are kept: as long as the segmentation settings stay the same, a part that
@@ -129,4 +130,6 @@ analysis, which the [Results page](results.md#previous-analyses) can show again.
 ## The status bar
 
 The bar at the bottom says what Foci Analyzer is doing, with a progress bar on its left that fills during
-longer steps, and **Cancel** to stop the analysis.
+longer steps, and **Cancel** to stop the analysis. During **Analyze all images** a time-lapse shows which frame
+it is at, then the tracking of the cells and its steps (with Trackastra: preparing the images, measuring the
+cells, predicting the links, linking), and the time left.

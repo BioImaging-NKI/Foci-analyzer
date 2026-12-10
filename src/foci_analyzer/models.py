@@ -501,13 +501,13 @@ def spots(raw: np.ndarray, cal, fc) -> tuple[np.ndarray, np.ndarray]:
     return out["pos"].reshape(-1, 3), out["prob"]
 
 
-def track(labels: list, images: list | None = None) -> list | None:
+def track(labels: list, images: list | None = None, progress=None) -> list | None:
     """Per frame {cell: (track, parent)} from Trackastra, or None to fall back on overlap linking."""
     if images is None:
         return None
     try:
         masks = np.stack([lab.max(0) for lab in labels])
-        out, _ = worker("trackastra").call("trackastra", {"imgs": np.stack(images), "masks": masks})
+        out, _ = worker("trackastra").call("trackastra", {"imgs": np.stack(images), "masks": masks}, {}, progress)
     except ValueError:
         return None
     frames: list[dict] = [{} for _ in labels]

@@ -28,6 +28,12 @@ void main() {
   o = edge && even < 0.5 ? color : vec4(color.rgb, color.a * fill);
 }`;
 
+// the color of a track: as the cells of that track are filled with "Color cells by: track" (the shader below)
+export function trackColor(v) {
+  const fr = (a) => a - Math.floor(a), h = fr(v * 0.618034), sat = 0.55 + 0.4 * fr(v * 0.37), val = 0.75 + 0.25 * fr(v * 0.71);
+  const k = (n) => { const q = Math.min(Math.max(Math.abs(((h * 6 + n) % 6) - 3) - 1, 0), 1); return Math.round(255 * val * (1 - sat + sat * q)); };
+  return `rgb(${k(0)},${k(4)},${k(2)})`;
+}
 // cells colored by a measure: values 1..65535 through a color map (dark blue, teal, yellow), stretched
 // between `vrange` (0..1 of the values); or, with `cat`, every label its own color (neighbors differ)
 const FS_VALUE = `#version 300 es
@@ -367,6 +373,47 @@ export class Viewer {
     this._paths.set(polys, { lod, path });
     return path;
   }
+  // the tracks of a time-lapse: per track the centers over time; `tail` frames back (0: the whole track, the
+  // frames still to come fainter), a dot at the frame shown, a dashed line from a dividing cell to its daughter
+  _tracks(ctx, tx, ty, s) {
+    const tk = this.tracks;
+    if (!tk || !tk.on || !tk.list) return;
+    const byId = new Map(tk.list.map((tr) => [tr.id, tr])), from = tk.tail ? tk.t - tk.tail : -Infinity;
+    const X = (x) => tx + tk.px(x) * s, Y = (y) => ty + tk.py(y) * s;
+    ctx.lineJoin = "round"; ctx.lineCap = "round";
+    for (const tr of tk.list) {
+      const f = tr.f;
+      if (f[0] > tk.t && tk.tail) continue;
+      const col = trackColor(tr.id);
+      for (const [future, width] of tk.tail ? [[false, 1.6]] : [[true, 1], [false, 1.6]]) {
+        ctx.beginPath(); let moved = false;
+        for (let i = 0; i < f.length; i++) {
+          if (f[i] < from || (future ? f[i] < tk.t : f[i] > tk.t)) continue;
+          const x = X(tr.x[i]), y = Y(tr.y[i]);
+          if (moved) ctx.lineTo(x, y); else { ctx.moveTo(x, y); moved = true; }
+        }
+        if (!moved) continue;
+        ctx.globalAlpha = future ? 0.35 : 1;
+        ctx.strokeStyle = "rgba(0,0,0,.6)"; ctx.lineWidth = width + 1.6; ctx.stroke();
+        ctx.strokeStyle = col; ctx.lineWidth = width; ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+      const parent = tr.parent && byId.get(tr.parent);  // the division: from the mother just before to the daughter
+      if (parent && f[0] <= tk.t && f[0] >= from) {
+        const j = parent.f.lastIndexOf(f[0] - 1) >= 0 ? parent.f.lastIndexOf(f[0] - 1) : parent.f.findLastIndex((q) => q < f[0]);
+        if (j >= 0) {
+          ctx.setLineDash([3, 3]); ctx.strokeStyle = col; ctx.lineWidth = 1.2;
+          ctx.beginPath(); ctx.moveTo(X(parent.x[j]), Y(parent.y[j])); ctx.lineTo(X(tr.x[0]), Y(tr.y[0])); ctx.stroke(); ctx.setLineDash([]);
+        }
+      }
+      const now = f.indexOf(tk.t);
+      if (now >= 0) {
+        ctx.beginPath(); ctx.arc(X(tr.x[now]), Y(tr.y[now]), 2.6, 0, 6.2832);
+        ctx.fillStyle = col; ctx.fill(); ctx.strokeStyle = "#000"; ctx.lineWidth = 1; ctx.stroke();
+      }
+    }
+    ctx.lineCap = "butt";
+  }
   _top(dpr, cw, ch) {
     const ctx = this.top.getContext("2d"); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, cw, ch);
     if (!this.W) return;
@@ -405,6 +452,7 @@ export class Viewer {
       ctx.strokeStyle = sh.stroke; ctx.lineWidth = sh.width; ctx.stroke(path);
     }
     ctx.setLineDash([]);
+    this._tracks(ctx, tx, ty, s);  // under the numbers
     // the number of every cell that is large enough on the screen
     const nb = this.numbers;
     let fit = 0, small = 0;  // when a share of the numbers in view would not fit, none are shown (not a random few)
@@ -419,7 +467,8 @@ export class Viewer {
       for (const poly of nb.polys) {
         const b = poly.bb;
         if (b[2] < vx0 || b[0] > vx1 || b[3] < vy0 || b[1] > vy1 || Math.min(b[2] - b[0], b[3] - b[1]) * s < 16) continue;
-        const x = tx + poly.cx * s, y = ty + poly.cy * s, text = String(poly.id);
+        const x = tx + poly.cx * s, y = ty + poly.cy * s, text = nb.text ? nb.text(poly.id) : String(poly.id);
+        if (!text) continue;
         ctx.fillStyle = nb.removed && nb.removed.has(poly.id) ? "#ff6b6b" : "#fff";
         ctx.strokeText(text, x, y); ctx.fillText(text, x, y);
       }

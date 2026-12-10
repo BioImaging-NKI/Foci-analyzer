@@ -866,7 +866,7 @@ class App:
             data = data[:, :, y0:y0 + r.labels.shape[1] * r.binning + 2 * r.border, x0:x0 + r.labels.shape[2] * r.binning + 2 * r.border]
         prepared, cal, _ = pipeline._prepare(data, im.info, s)
         if prepared.shape[-2:] != r.labels.shape[-2:]:
-            raise ApiError("the analysis does not fit this image any more: press Analyze this image")
+            raise ApiError("the analysis does not fit this image any more: press Preview this image")
         # the image the foci are detected in: the deconvolved one when the foci are detected in it
         ch = next((c for c in r.channels if c.channel == fc.channel), None)
         stack = ch.deconvolved if ch is not None and ch.deconvolved is not None and ch.detected_on == "deconvolved" \
@@ -1046,6 +1046,10 @@ class App:
         outside cells.
         """
         if kind == "cells":
+            if q.get("by") == "track" and "track" in r.cells and len(r.cells):  # a color per track: the same over time
+                lut = np.zeros(int(max(r.labels.max(), r.cells["cell"].max())) + 1, np.int64)
+                lut[r.cells["cell"].astype(int).to_numpy()] = r.cells["track"].fillna(0).astype(int).to_numpy()
+                return lut[r.labels]
             return r.labels
         if kind == "foci":
             ch = next((c for c in r.channels if str(c.channel) == q.get("ch")), None)
@@ -1055,13 +1059,13 @@ class App:
         if kind == "filtered":  # the filtered image as a percentage of the threshold (100 = at the threshold)
             ch = next((c for c in r.channels if str(c.channel) == q.get("ch")), None)
             if ch is None or ch.filtered is None:
-                raise ApiError("no filtered image for this channel: press Analyze this image")
+                raise ApiError("no filtered image for this channel: press Preview this image")
             F, div = ch.filtered
             return np.clip(App._one_plane(F, z) / div / max(ch.threshold, 1e-12) * 100, 0, 65535).astype(np.uint16)
         if kind == "deconvolved":  # the deconvolved detection image (the option Deconvolve)
             ch = next((c for c in r.channels if str(c.channel) == q.get("ch")), None)
             if ch is None or ch.deconvolved is None:
-                raise ApiError("no deconvolved image for this channel: switch on Deconvolve and press Analyze this image")
+                raise ApiError("no deconvolved image for this channel: switch on Deconvolve and press Preview this image")
             # peaks above 65535: the whole image scaled down to fit, or (fit=clip) cut off at 65535
             f = ch.deconvolved_display(q.get("fit") == "clip")[1]
             # found in a projection: a slice shows that slice of the deconvolved stack, a projection the projection
@@ -1145,7 +1149,8 @@ class App:
         t, z, level = self._plane_args(q, im.info)
         r = self.shown(q.get("path", ""), t)
         kind = q.get("kind", "cells")
-        key = (r.key, kind, q.get("ch"), q.get("col"), q.get("pair"), q.get("fit"), "flat" if self._flat(r, kind, q) else z)
+        key = (r.key, kind, q.get("ch"), q.get("col"), q.get("pair"), q.get("fit"), q.get("by"), len(r.removed),
+               "flat" if self._flat(r, kind, q) else z)
         with self.lock:
             plane = self._planes.get(key)
         if plane is None:
@@ -1163,6 +1168,21 @@ class App:
                     self._planes.popitem(last=False)
         f = 1 << level
         return self._crop(plane[::f, ::f], q)
+
+    def tracks(self, image_id: str) -> dict:
+        """The tracks of a time-lapse in the analysis on the Results page, for the viewer: per track its frames and
+        the centers of the cell (µm, as in the table), the track it split off from, and its number of foci."""
+        c = self.results.cells
+        if not len(c) or "track" not in c or "path" not in c:
+            return {"tracks": []}
+        c = c[(c["path"] == image_id) & (c["track"].fillna(0) > 0)].sort_values(["track", "frame"])
+        foci = sorted(col for col in c.columns if re.fullmatch(r"foci_ch\d+", col))
+        out = []
+        for trk, g in c.groupby("track"):
+            out.append({"id": int(trk), "parent": int(g["parent"].fillna(0).iloc[0]) if "parent" in g else 0,
+                        "f": g["frame"].astype(int).tolist(), "x": g["x"].round(3).tolist(), "y": g["y"].round(3).tolist(),
+                        "foci": {col: g[col].fillna(0).astype(int).tolist() for col in foci}})
+        return {"tracks": out}
 
     # ---- batch and results
     def start_batch(self, body: dict) -> dict:
@@ -1569,7 +1589,7 @@ class App:
             if r is not None:
                 frames[t] = r
         if not frames:
-            raise ApiError("analyze the image first (Analyze this image), then save it")
+            raise ApiError("analyze the image first (Preview this image), then save it")
         colors = [tuple(round(255 * v) for v in c) for c in (body.get("colors") or [])]
         if len(colors) != im.info.channels:
             s = self.settings
@@ -1713,6 +1733,7 @@ def make_handler(app: App):
                 "/api/contours": lambda: self._binary(app.contours(q)),
                 "/api/analyzed": lambda: self._json(app.analyzed()),
                 "/api/cells/removed": lambda: self._json(app.removed_counts(q.get("path", ""))),
+                "/api/tracks": lambda: self._json(app.tracks(q.get("path", ""))),
                 "/api/program/install": lambda: self._json(app.install),
                 "/api/program": lambda: self._json(app.program_info()),
                 "/api/report": lambda: self._send(200, report.build(app, home()).encode("utf-8"), "text/plain; charset=utf-8"),

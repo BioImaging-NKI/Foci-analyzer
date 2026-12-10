@@ -214,7 +214,7 @@ function afterCells(r) {  // the answer of a reset or restore: the analysis show
 $("reset-image").onclick = () => resetCells("image");
 $("reset-all").onclick = () => resetCells("all");
 // green: in the results folder with the current settings (Analyze all images); blue: analyzed in the viewer
-// with the current settings (Analyze this image); gray: analyzed, but with other settings
+// with the current settings (Preview this image); gray: analyzed, but with other settings
 const viewed = {};  // image id: the settings it was analyzed with in the viewer (this session)
 function analyzedMark(id) {
   if (S.analyzed.ids.includes(id) && S.analyzed.current) return "done";
@@ -290,7 +290,7 @@ function settingsChanged(delay = 300, full = false) {
     }
     try {
       adoptSettings(await (await api("/api/settings", { settings: S.settings })).json());
-      status(V.id ? "Settings saved · press Analyze this image (A) to see their effect" : "Settings saved");
+      status(V.id ? "Settings saved · press Preview this image (A) to see their effect" : "Settings saved");
       refreshAnalyzed();
     }
     catch (e) { status(e.message, true); }
@@ -552,7 +552,7 @@ async function estimateIterations() {
     status(iterEstimate.text);
   } catch (e) { status(e.message, true); }
 }
-const ESTIMATE_HELP = "Estimate the foci size and threshold of this channel from the shown image (after Analyze this image), "
+const ESTIMATE_HELP = "Estimate the foci size and threshold of this channel from the shown image (after Preview this image), "
   + "as a starting point. Threshold: the number "
   + "of foci is counted at many thresholds; where that number levels off (a plateau between the noise and the foci) the "
   + "threshold is taken there; without such a plateau, Otsu's method splits the peak heights into a low (noise) and a high "
@@ -562,7 +562,7 @@ const ESTIMATE_HELP = "Estimate the foci size and threshold of this channel from
   + "Check the result in the image, for example with Filtered (key R).";
 const estimates = {};
 async function estimateFoci(i) {
-  if (!V.id || !V.preview) { status(`Press ${$("segment-label").textContent} (S) or Analyze this image (A) first: the estimate uses the cells found`, true); return; }
+  if (!V.id || !V.preview) { status(`Press ${$("segment-label").textContent} (S) or Preview this image (A) first: the estimate uses the cells found`, true); return; }
   status(`Estimating the foci size and threshold of foci channel ${i + 1}…`, false, -1);
   try {
     const r = await (await api("/api/estimate", { path: V.id, t: V.t, index: i })).json();
@@ -680,11 +680,13 @@ async function openImage(id, analyze = false) {
     // default for a large image or stack, or as chosen last
     const offered = info.width > PART_OFFER || info.height > PART_OFFER;
     $("part-wrap").hidden = !offered;
+    $("analyze-label").textContent = info.frames > 1 ? "Preview this frame" : "Preview this image";
+    $("run-one").textContent = info.frames > 1 ? "This time-lapse only" : "This image only";
     $("part").checked = offered && info.width * info.height * info.slices >= LARGE;
     viewer.setImage(info.width, info.height); viewer.pixelSize = info.pixel_size; viewer.unit = info.unit;
     renderCellColor(); renderColorMode(); renderChannels(); syncMode(); syncLayers(); viewer.fit(); status("");
     previewInfo();
-    if (analyze) runPreview();  // otherwise the user first checks the settings and presses Analyze this image,
+    if (analyze) runPreview();  // otherwise the user first checks the settings and presses Preview this image,
     else await loadStored();  // unless the last batch run already analyzed it with these settings
   } catch (e) { status(e.message, true); }
 }
@@ -716,7 +718,7 @@ async function loadStored(replace = false) {  // replace: also when an analysis 
     if (V.filtered) renderChannels(); renderCellColor(); syncMode(); syncLayers(); previewInfo();
     status(`From the analysis on the Results page (same settings) · ${r.cells} cells`);
     return true;
-  } catch { return false; /* nothing stored: the image waits for Analyze this image */ }
+  } catch { return false; /* nothing stored: the image waits for Preview this image */ }
 }
 function syncLayers() {
   saveDisplay();
@@ -751,9 +753,10 @@ function layersFor(z, ahead) {
   if (V.preview) {
     // the cells: by the key of the segmentation, so they are not loaded again (and do not blink) when only foci change
     const k = V.preview.key, ks = V.preview.seg_key || k, by = $("cell-color").value, smooth = $("smooth").checked; let key;
-    if (by === "label") {  // every cell its own color: where one cell ends and the next begins
-      key = `l|cells|${z}|${ks}`;
-      layers.push({ type: "value", key, prevKey: slot("value", key), url: region("/api/overlay?kind=cells"), alpha: cellAlpha(), cat: true, on: true });
+    if (by === "label") {  // every cell its own color: where one cell ends and the next begins; tracked: per track
+      const tracked = hasTracks();
+      key = `${tracked ? "t" : "l"}|cells|${z}|${tracked ? k : ks}`;
+      layers.push({ type: "value", key, prevKey: slot("value", key), url: region(`/api/overlay?kind=cells${tracked ? "&by=track" : ""}`), alpha: cellAlpha(), cat: true, on: true });
     } else if (by) {  // under the outlines: every cell filled with the color of one of its numbers
       key = `v|${by}|${z}|${k}`;
       layers.push({ type: "value", key, prevKey: slot("value", key), url: region(`/api/overlay?kind=value&col=${encodeURIComponent(by)}`), alpha: cellAlpha(), range: V.vr, on: true });
@@ -830,7 +833,10 @@ function syncShapes() {
   if (V.sel) sh.push({ polys: cells, only: new Set([V.sel]), stroke: "#ffd400", width: 2.6, halo: 1.6, on: true });
   if (V.multi.size) sh.push({ polys: cells, only: new Set(V.multi.keys()), stroke: "#ffd400", width: 2.6, halo: 1.6, on: true });
   viewer.shapes = sh;
-  viewer.numbers = { on: $("show-numbers").checked, polys: cells, removed };
+  // in a tracked time-lapse the number of a cell is its track, so it stays the same from frame to frame
+  const tr = hasTracks() ? new Map(p.table.cell.map((c, i) => [c, p.table.track[i]])) : null;
+  viewer.numbers = { on: $("show-numbers").checked, polys: cells, removed, text: tr ? (id) => (tr.get(id) ? String(tr.get(id)) : "") : null };
+  syncTracks();
   viewer.requestDraw();
 }
 viewer.onview = () => {
@@ -898,7 +904,7 @@ async function runPreview(segment = false) {
       if (V.wantView) { const w = V.wantView; V.wantView = null; if (canShow(w)) setFiltered(w); }
       if (V.filtered) renderChannels(); renderCellColor(); syncMode(); syncLayers(); previewInfo(); selectCell(V.sel, V.selPt);
       const secs = (performance.now() - start) / 1000, why = r.segment_only ? "" : noDecon(r), took = secs < 10 ? secs.toFixed(1) : Math.round(secs);
-      if (r.deconvolve_only) status(why ? `Not deconvolved · ${why}` : `Ready · deconvolved in ${took} s (Analyze this image finds the cells and foci)`, !!why);
+      if (r.deconvolve_only) status(why ? `Not deconvolved · ${why}` : `Ready · deconvolved in ${took} s (Preview this image finds the cells and foci)`, !!why);
       else status(`Ready · ${r.cells} ${r.cells === 1 ? "cell" : "cells"}${r.channels.map((c) => `, ${c.foci} foci in channel ${c.channel}`).join("")}`
         + ` · ${r.segment_only ? "segmented" : "analyzed"} in ${took} s` + (why ? ` · ${why}` : ""), !!why);
     } else status("");
@@ -935,9 +941,9 @@ function imageFacts() {
 }
 function previewInfo() {
   const p = V.preview, box = $("preview-info"), facts = imageFacts();
-  if (!p) { box.replaceChildren(...[facts, V.id ? el("div", { textContent: "Not analyzed yet. Check the settings, then press Analyze this image (A)." }) : null].filter(Boolean)); return; }
+  if (!p) { box.replaceChildren(...[facts, V.id ? el("div", { textContent: "Not analyzed yet. Check the settings, then press Preview this image (A)." }) : null].filter(Boolean)); return; }
   if (p.deconvolve_only) {  // only deconvolved, to look at: no cells or foci yet
-    box.replaceChildren(...[facts, el("div", {}, "Deconvolved only. Press Analyze this image (A) for the cells and foci."),
+    box.replaceChildren(...[facts, el("div", {}, "Deconvolved only. Press Preview this image (A) for the cells and foci."),
       ...p.remarks.map((r) => el("div", { textContent: r }))].filter(Boolean));
     return;
   }
@@ -1051,7 +1057,7 @@ function renderCellColor() {
   const p = V.preview, sel = $("cell-color"), keep = sel.value;
   const names = p && p.table.cell ? Object.keys(p.table).filter((n) => !["cell", "x", "y"].includes(n) && p.table[n].some((v) => typeof v === "number")) : [];
   $("cell-color-wrap").hidden = !names.length; $("coloc-wrap").hidden = !(p && (p.coloc || []).length);
-  sel.replaceChildren(el("option", { value: "", textContent: "nothing" }), el("option", { value: "label", textContent: "label (a color per cell)" }),
+  sel.replaceChildren(el("option", { value: "", textContent: "nothing" }), el("option", { value: "label", textContent: hasTracks() ? "track (a color per track, the same in every frame)" : "label (a color per cell)" }),
     ...colourGroups(names).map(([group, items]) => el("optgroup", { label: group }, items.map(([n, text]) => el("option", { value: n, textContent: text })))));
   sel.value = names.includes(keep) || (keep === "label" && names.length) ? keep : "";
   cellLegend();
@@ -1311,6 +1317,31 @@ $("analyze-now").onclick = () => runPreview();
 $("segment-now").onclick = () => runPreview(true);
 segmentLabel();
 for (const id of ["show-cells", "show-foci", "show-markers", "show-coloc"]) $(id).onchange = syncLayers;
+// ---- tracks of a time-lapse (from the analysis in the results folder): lines from center to center over time
+function hasTracks() { const p = V.preview; return !!(p && p.table && p.table.track && p.table.track.some((x) => x > 0)); }
+const TRACKS = { id: "", list: null, asking: "" };
+async function syncTracks() {
+  const p = V.preview, want = hasTracks() && V.info && V.info.frames > 1;
+  $("tracks-wrap").hidden = !want;
+  if (!want) { viewer.tracks = null; return; }
+  const key = `${V.id}|${S.analyzed && S.analyzed.when}`;
+  if (TRACKS.id !== key && TRACKS.asking !== key) {
+    TRACKS.asking = key;
+    try {
+      const r = await (await api(`/api/tracks?path=${encodeURIComponent(V.id)}`)).json();
+      Object.assign(TRACKS, { id: key, list: r.tracks, asking: "" });
+    } catch { TRACKS.asking = ""; return; }
+  }
+  if (TRACKS.id !== key || !V.preview) return;
+  const k = p.binning / p.pixel_size;
+  viewer.tracks = { on: $("show-tracks").checked, list: TRACKS.list, t: V.t + 1, tail: +$("tracks-mode").value,
+    px: (x) => x * k + p.border + p.offset[0], py: (y) => y * k + p.border + p.offset[1] };
+  viewer.requestDraw();
+}
+$("show-tracks").checked = store("fa.show-tracks") !== false;
+$("show-tracks").onchange = (e) => { store("fa.show-tracks", e.target.checked); syncTracks(); };
+$("tracks-mode").value = String(store("fa.tracks-mode") ?? 10);
+$("tracks-mode").onchange = (e) => { store("fa.tracks-mode", +e.target.value); syncTracks(); };
 for (const id of ["show-numbers", "smooth"]) {
   $(id).checked = store(`fa.${id}`) === true;
   $(id).onchange = (e) => { store(`fa.${id}`, e.target.checked); syncLayers(); };
@@ -1417,7 +1448,7 @@ function setFiltered(mode) {
       // the deconvolved image needs no cells or foci: only that is computed (an analysis later takes it from the cache)
       runPreview(mode === "deconvolved" ? "deconvolve" : false);
       return;
-    } else status("Press Analyze this image first", true);
+    } else status("Press Preview this image first", true);
     mode = "";
   }
   V.filtered = mode;
@@ -1478,6 +1509,7 @@ document.addEventListener("keydown", (e) => {
   else if (k === "r") nextFiltered();
   else if (k === "n") toggle("show-numbers"); else if (k === "e") toggle("smooth"); else if (k === "s") runPreview(true);
   else if (k === "x") toggleCell();
+  else if (k === "t" && !$("tracks-wrap").hidden) toggle("show-tracks");
   else if (k === "pageup") stepImage(-1); else if (k === "pagedown") stepImage(1);
   else if (k === "," || (k === "[" && !frames)) stepZ(-1); else if (k === "." || (k === "]" && !frames)) stepZ(1);
   else if (k === "[") setT(V.t - 1); else if (k === "]") setT(V.t + 1); else if (k === "0") viewer.fit();
@@ -1538,9 +1570,10 @@ function checkSettings() {
 function showProgress(b) {
   S.batch = b;
   $("progress").hidden = !b.running; checkSettings();
-  $("progress-bar").style.width = `${b.total ? 100 * b.done / b.total : 0}%`;
-  const parts = [b.current, b.reused ? `${b.reused} from before` : "", timeLeft(b.left)].filter(Boolean).join(" · ");
-  if (b.running) status(`Analyzing ${b.total === (S.images.length || b.total) ? "all images" : "images"}: ${b.done} of ${b.total}${parts ? ` · ${parts}` : ""}`, false, b.total ? b.done / b.total : -1, true);
+  const far = b.total ? Math.min(1, (b.done + (b.part || 0)) / b.total) : 0;  // a time-lapse: also the frames done
+  $("progress-bar").style.width = `${100 * far}%`;
+  const parts = [b.current, ...(b.steps || []), b.reused ? `${b.reused} from before` : "", timeLeft(b.left)].filter(Boolean).join(" · ");
+  if (b.running) status(`Analyzing ${b.total === (S.images.length || b.total) ? "all images" : "images"}: ${b.done} of ${b.total}${parts ? ` · ${parts}` : ""}`, false, b.total ? far : -1, true);
   if (b.running) $("progress-text").textContent = `${b.done} of ${b.total} images${parts ? ` · ${parts}` : ""}`;
   else $("progress-text").replaceChildren(...runErrors(b));
 }

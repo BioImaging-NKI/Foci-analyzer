@@ -16,14 +16,14 @@ resolution that the zoom needs.
 - The buttons after **View** change only what the viewer shows, not the analysis.
 - **Slice** and **Max projection** (++p++ switches): one Z slice or the brightest value over Z. A stack opens
   on its middle slice. When the foci are detected on a projection, the viewer shows that projection after
-  **Analyze this image**; for extended depth of focus or sum a third button shows it.
+  **Preview this image**; for extended depth of focus or sum a third button shows it.
 - Under the viewer, a stack has a **Z** slider (++comma++ and ++period++) for the slice, and a time-lapse a
   **T** slider (++bracket-left++ and ++bracket-right++) for the time frame, with a play button that steps
   through the frames (four per second, round and round; press it again to stop). In an image without frames
   ++bracket-left++ and ++bracket-right++ step through the slices. The handle of each slider is one slice or frame wide. The Z slider is dimmed in a projection.
-  Each time frame is analyzed on its own: with **Live** on, a frame you move to is analyzed as soon as the
-  image has been analyzed in the viewer (or it is shown from the last **Analyze all images**); otherwise
-  press **Analyze this image** (++a++) for it.
+  Each time frame is analyzed on its own: a frame that **Analyze all images** analyzed with the current
+  settings is shown from the results folder; otherwise, with **Live** on, a frame you move to is analyzed as soon
+  as the image has been previewed in the viewer, or press **Preview this frame** (++a++) for it.
 - **Raw**, **Deconvolved** and **Filtered** (++r++ switches), in the order the analysis makes them. A view that
   does not exist yet is gray, in italics; a click computes it: *Deconvolved* only deconvolves the shown image
   (no cells, no foci), *Filtered* analyzes it. *Deconvolved* is there when *Deconvolve the foci channels* is on
@@ -82,8 +82,16 @@ choice.
 - **Foci markers** (++m++): a dot on every focus, in the same lighter tint. The dots follow the threshold slider at once; the outlines
   when the analysis has been repeated. When zoomed in, a ring with a black and white edge marks a focus that
   colocalizes with a focus of another channel.
-- **Numbers** (++n++): the number of every cell, as in the tables. When zoomed out so far that more than one in
-  ten numbers in view would not fit in its cell, none are shown.
+- **Numbers** (++n++): the number of every cell, as in the tables. In a tracked time-lapse shown from the
+  results folder it is the number of its track, so a cell keeps its number from frame to frame (a cell that
+  is not in a track has no number). When zoomed out so far that more than one in ten numbers in view would
+  not fit in its cell, none are shown.
+- **Tracks** (++t++): in a time-lapse analyzed with **Track cells** on (from the results folder), a line per
+  track from the center of the cell in one frame to its center in the next, in the color of the track, with
+  a dot where the cell is in the frame shown. Next to it: the **last 10 frames** or **last 3 frames** before
+  the frame shown, or the **whole tracks** (the frames still to come fainter). Where a cell divides, a dashed
+  line goes from the mother to the daughter. With **Color cells by** *track*, the cells are filled in the
+  colors of their tracks, the same in every frame.
 - **Smooth outlines** (++e++): outlines as smooth lines instead of along the pixel edges. The nuclei or cells
   become splines: a neural network segments at a scale of its own, so their outlines often show the steps of
   a coarser grid, which the spline rounds off (it keeps the area of the outline). The saved overlays for Fiji

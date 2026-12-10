@@ -37,7 +37,7 @@ and Linux `.venv/bin/python`) runs every installed network on a made-up image.
 ## Use
 
 1. **Experiment**: open images or a folder, or make one condition per group you want to compare.
-2. **Analyze**: choose the channels, press `Analyze this image` and move the threshold slider while you look
+2. **Analyze**: choose the channels, press `Preview this image` and move the threshold slider while you look
    at the image. The `?` next to every setting explains it. The panel on the right has the channels, the
    overlays (cells, foci outlines, foci markers, the colocalization map, a color per cell for any of its numbers) and the
    numbers of the image and of a clicked cell. `Analyze all images` writes the tables to the results folder.

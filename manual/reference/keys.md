@@ -5,7 +5,7 @@ On the **Analyze** page, when no text box has the focus. The keys are also shown
 | Key | What it does |
 |---|---|
 | ++s++ | Segment nuclei (or Segment cells): the nuclei or cells only, without the foci |
-| ++a++ | Analyze this image |
+| ++a++ | Preview this image |
 | ++l++ | Live on or off |
 | ++1++ … ++9++ | show or hide channel 1 to 9 |
 | ++c++ | Cells overlay |
@@ -19,6 +19,7 @@ On the **Analyze** page, when no text box has the focus. The keys are also shown
 | ++comma++ ++period++ | previous and next slice |
 | ++bracket-left++ ++bracket-right++ | previous and next time frame; in an image without frames, previous and next slice |
 | ++page-up++ ++page-down++ | previous and next image of the list |
+| ++t++ | Tracks (a tracked time-lapse) |
 | ++x++ | remove the selected cell (or cells) from the analysis, or put them back |
 | ++ctrl+z++ ++ctrl+y++ | undo the last removal of cells (or putting them back, also all at once), and do it again |
 | ++0++ | Fit: the whole image |

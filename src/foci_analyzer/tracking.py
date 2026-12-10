@@ -43,15 +43,16 @@ def link_overlap(labels: list[np.ndarray]) -> list[dict[int, tuple[int, int]]]:
 
 
 def add_tracks(cells: pd.DataFrame, foci: pd.DataFrame, labels: list[np.ndarray], settings,
-               images: list[np.ndarray] | None = None) -> str:
+               images: list[np.ndarray] | None = None, progress=None) -> str:
     """Add the columns `track` and `parent` to the cell table and `track` to the foci table.
 
-    Returns a remark when Trackastra was asked for but could not be used.
+    Returns a remark when Trackastra was asked for but could not be used. `progress(done, total, text)`: how far
+    Trackastra is.
     """
     links, remark = None, ""
     if settings.tracking == "trackastra":
         from . import models
-        links = models.track(labels, images)
+        links = models.track(labels, images, progress)
         if links is None:
             remark = "Trackastra could not be used; cells were followed by overlap"
     if links is None:

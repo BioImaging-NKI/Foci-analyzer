@@ -264,13 +264,62 @@ def spotiflow(arrays, p):
 
 
 # ---------------------------------------------------------------- tracking
+class _Bar:
+    """Stands in for tqdm in Trackastra: its steps become progress lines (the status bar of the window)."""
+    WORDS = (("normaliz", "preparing the images"), ("matching", "matching the cells"), ("feature", "measuring the cells"),
+             ("predict", "predicting the links"), ("window", "predicting the links"))
+
+    def __init__(self, iterable=None, total=None, desc="", **kw):
+        self.iterable, self.n, self.desc = iterable, 0, str(desc or "")
+        self.total = total if total is not None else (len(iterable) if hasattr(iterable, "__len__") else 0)
+
+    def _say(self):
+        d = self.desc.lower()
+        text = next((w for k, w in self.WORDS if k in d), self.desc.lower() or "working")
+        _progress(min(self.n, self.total or self.n), self.total or max(self.n, 1),
+                  f"{text} ({self.n} of {self.total})" if self.total else text)
+
+    def __iter__(self):
+        for x in self.iterable:
+            yield x
+            self.n += 1
+            self._say()
+
+    def update(self, n=1):
+        self.n += n
+        self._say()
+
+    def set_description(self, desc="", *a, **k):
+        self.desc = str(desc or "")
+
+    def set_postfix(self, *a, **k):
+        pass
+
+    def refresh(self, *a, **k):
+        pass
+
+    def close(self):
+        pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
 def trackastra(arrays, p):
     from trackastra.model import Trackastra
     from trackastra.tracking import graph_to_ctc
     if "trackastra" not in _models:
+        _progress(0, 1, "loading the model")
         _models["trackastra"] = Trackastra.from_pretrained(p.get("model") or "general_2d", device=_device())
     imgs, masks = arrays["imgs"], arrays["masks"]
-    graph = _models["trackastra"].track(imgs, masks, mode=p.get("mode", "greedy"))
+    try:
+        graph = _models["trackastra"].track(imgs, masks, mode=p.get("mode", "greedy"), progbar_class=_Bar)
+    except TypeError:  # an older Trackastra: without the progress
+        graph = _models["trackastra"].track(imgs, masks, mode=p.get("mode", "greedy"))
+    _progress(1, 1, "linking")
     graph = graph[0] if isinstance(graph, tuple) else graph  # newer versions also return the masks
     table, tracked = graph_to_ctc(graph, masks, outdir=None)
     parent = {int(r.label): int(r.parent) for r in table.itertuples()}

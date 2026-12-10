@@ -51,17 +51,26 @@ class Progress:
     finished: float = 0.0
     reused: int = 0  # images whose tables of an earlier run still fit (taken over, not analyzed)
     started: float = 0.0
+    # of the images being analyzed: what they are doing ("frame 3 of 20", "tracking…") and how far they are (0–1)
+    steps: dict = field(default_factory=dict)
+
+    def step(self, image: str, text: str, part: float) -> None:
+        self.steps[image] = (text, max(0.0, min(1.0, part)))
 
     def left(self) -> float | None:
-        """Seconds until the run is done, from the time the analyzed images took so far (None before the first)."""
-        new = self.done - self.reused
-        if not self.running or new < 1 or not self.started:
+        """Seconds until the run is done, from the time the analyzed images took so far (None before the first
+        image, or the first part of a time-lapse, is done)."""
+        new = self.done - self.reused + sum(p for _, p in list(self.steps.values()))
+        if not self.running or new < 0.05 or not self.started:
             return None
-        return (time.time() - self.started) / new * (self.total - self.done)
+        return max(0.0, (time.time() - self.started) / new * (self.total - self.reused) - (time.time() - self.started))
 
     def to_dict(self) -> dict:
+        steps = list(self.steps.items())
         return {"running": self.running, "done": self.done, "total": self.total, "current": self.current,
-                "errors": self.errors, "failed": self.failed, "finished": self.finished, "reused": self.reused, "left": self.left()}
+                "errors": self.errors, "failed": self.failed, "finished": self.finished, "reused": self.reused, "left": self.left(),
+                "part": sum(p for _, (_, p) in steps),
+                "steps": [f"{name}: {text}" if len(steps) > 1 else text for name, (text, _) in steps]}
 
 
 def _replace(path: Path, write) -> None:
@@ -179,14 +188,17 @@ def save_segmentation(folder: str | Path, image_id: str, fingerprint: str, label
 
 
 def analyze_image(entry: ImageEntry, s: config.Settings, compute_lock: threading.Lock | None = None,
-                  folder: str | None = None, labels: bool = False, images: bool | str = False):
+                  folder: str | None = None, labels: bool = False, images: bool | str = False, step=None):
     """The tables of one image (all frames), with the columns that say where a row comes from.
 
     With a results `folder`: the label images and candidates go to its store (`.viewer`), so the viewer can show
     the result later without analyzing again; `labels` also writes label TIFFs, `images` the image as an ImageJ
-    TIFF with the outlines as overlay.
+    TIFF with the outlines as overlay. `step(text, part)`: how far it is, for the progress (a time-lapse takes long).
     """
+    step = step or (lambda text, part: None)
     data, info = read_image(entry.path, entry.series)
+    tracked = info.frames > 1 and s.timelapse.tracking != "off"
+    share = 0.85 if tracked else 1.0  # of the time: the frames; the rest: tracking
     cache = StageCache(keep=24)
     cells, foci, cell_labels, frames, results = [], [], [], [], []
     ch = s.image.cell_channel or s.image.nuclei_channel
@@ -198,6 +210,8 @@ def analyze_image(entry: ImageEntry, s: config.Settings, compute_lock: threading
         known = None
     segs, seg_notes = [], []
     for t in range(info.frames):
+        if info.frames > 1:
+            step(f"frame {t + 1} of {info.frames}", share * t / info.frames)
         lab = known[0][t] if known else None
         if compute_lock:
             with compute_lock:
@@ -220,8 +234,13 @@ def analyze_image(entry: ImageEntry, s: config.Settings, compute_lock: threading
         if ch and s.timelapse.tracking == "trackastra":
             frames.append(data[t, ch - 1].max(0))
     cells, foci = pd.concat(cells, ignore_index=True), pd.concat(foci, ignore_index=True)
-    if info.frames > 1 and s.timelapse.tracking != "off":
-        remark = tracking.add_tracks(cells, foci, cell_labels, s.timelapse, frames or None)
+    if tracked:
+        how = "Trackastra" if s.timelapse.tracking == "trackastra" else "overlap"
+        step(f"tracking the cells ({how})", share)
+
+        def tracking_step(done, total, text=""):
+            step(f"tracking the cells ({how}){': ' + text if text else ''}", share + (1 - share) * done / max(total, 1))
+        remark = tracking.add_tracks(cells, foci, cell_labels, s.timelapse, frames or None, tracking_step)
     remark = "; ".join(x for x in [remark, *pipeline.saturation_notes(foci, data.dtype)] if x)
     for df in (cells, foci):
         for i, (col, value) in enumerate((("condition", entry.condition), ("image", entry.name),
@@ -229,6 +248,8 @@ def analyze_image(entry: ImageEntry, s: config.Settings, compute_lock: threading
             df.insert(i, col, value)
     cells["path"] = entry.id
     if folder:
+        if info.frames > 1:
+            step("saving the outlines for the viewer", 1.0)
         if seg_print and not known:
             try:
                 save_segmentation(folder, entry.id, seg_print, segs, seg_notes)
@@ -330,7 +351,7 @@ def run(images: list[ImageEntry], s: config.Settings, folder: str, results: Resu
         compute_lock: threading.Lock, labels: bool = False, save_images: bool | str = False) -> None:
     """Analyze the images one after another (meant for a thread); an image that fails is reported and skipped."""
     progress.running, progress.done, progress.total, progress.errors, progress.stop = True, 0, len(images), [], False
-    progress.failed = []
+    progress.failed, progress.steps = [], {}
     progress.reused, progress.started = 0, time.time()
     cells, foci, per_image = [], [], {}
     try:
@@ -357,6 +378,7 @@ def run(images: list[ImageEntry], s: config.Settings, folder: str, results: Resu
         workers = min(len(todo), WORKERS or (3 if networks else min(max(1, (os.cpu_count() or 2) // 2), 6)))
 
         def finished(i, entry, get):
+            progress.steps.pop(entry.name, None)
             try:
                 done[i] = get()
                 try:
@@ -380,7 +402,8 @@ def run(images: list[ImageEntry], s: config.Settings, folder: str, results: Resu
                 if progress.stop:
                     break
                 progress.current = entry.name
-                finished(i, entry, lambda entry=entry: analyze_image(entry, s, compute_lock, folder, labels, save_images))
+                finished(i, entry, lambda entry=entry: analyze_image(entry, s, compute_lock, folder, labels, save_images,
+                                                                    lambda text, part, n=entry.name: progress.step(n, text, part)))
         else:
             progress.current = f"{workers} images at a time"
             # new processes are started fresh ("spawn", as on Windows and macOS): on Linux the default "fork"
@@ -388,7 +411,10 @@ def run(images: list[ImageEntry], s: config.Settings, folder: str, results: Resu
             pool = (ThreadPoolExecutor(workers) if networks
                     else ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("spawn")))
             with pool:
-                futures = {pool.submit(analyze_image, entry, s, None, folder, labels, save_images): (i, entry) for i, entry in todo}
+                # threads can say how far they are; processes cannot (a function does not go to another process)
+                futures = {pool.submit(analyze_image, entry, s, None, folder, labels, save_images,
+                                       (lambda text, part, n=entry.name: progress.step(n, text, part)) if networks else None): (i, entry)
+                           for i, entry in todo}
                 for fut in as_completed(futures):
                     finished(*futures[fut], fut.result)
                     if progress.stop:
@@ -414,4 +440,4 @@ def run(images: list[ImageEntry], s: config.Settings, folder: str, results: Resu
             except OSError as e:
                 progress.errors.append(f"the results could not be saved in {folder}: {report.explain(e)}")
     finally:
-        progress.running, progress.current, progress.finished = False, "", time.time()
+        progress.running, progress.current, progress.finished, progress.steps = False, "", time.time(), {}

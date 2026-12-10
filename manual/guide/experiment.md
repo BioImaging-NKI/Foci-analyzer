@@ -81,7 +81,7 @@ preview says so. Set the pixel size in Fiji (*Image › Properties*) and save th
 
 One row per image, with its condition and folder. A green ✓ means that **Analyze all images** analyzed
 the image with the current settings, so its result is in the results folder; a blue ✓ that it was
-analyzed in the viewer (**Analyze this image**) with the current settings, which writes nothing; a gray ✓
+analyzed in the viewer (**Preview this image**) with the current settings, which writes nothing; a gray ✓
 that it was analyzed with other settings. Click a row to open the image on the Analyze page.
 
 ### Analyzing some of the images

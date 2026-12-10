@@ -77,7 +77,7 @@ another channel.
 
 The **Estimate** button in the head of a watershed foci channel fills in *Foci size* and *Threshold* from the
 image in the viewer, as a starting point. It needs the cells, so press **Segment nuclei** (++s++) or
-**Analyze this image** first.
+**Preview this image** first.
 
 - **Threshold**: the image is filtered at a foci size, and the foci are counted at many thresholds. Low
   thresholds count the many peaks of the noise, high thresholds only the foci; in between, the number often
@@ -249,7 +249,7 @@ Foci Analyzer chooses everything else:
   threshold. *Iterations* (Advanced) overrules it. Good, bright images can take many more: **Estimate**, next
   to *Iterations*, finds the number for the image in the viewer and fills it in, with a note per foci channel.
   It works on a small, bright part of the image only (a few seconds on the graphics card, about a minute on
-  the processor) and does not deconvolve the image itself; press **Analyze this image** to see the result.
+  the processor) and does not deconvolve the image itself; press **Preview this image** to see the result.
   Estimate on a few typical images and use one number for the whole experiment, so all conditions are
   deconvolved alike. When the best number is 1 or 2, deconvolution hardly helps the image; the note then says so,
   and whether the pixels or slices are too large for it (more than twice the ideal size at the NA of the
@@ -279,7 +279,7 @@ the sample.
 
 ## Tuning the detection
 
-1. Open a typical image and press **Analyze this image** (++a++). Turn on **Foci markers** (++m++) and zoom
+1. Open a typical image and press **Preview this image** (++a++). Turn on **Foci markers** (++m++) and zoom
    in on a few cells.
 2. Press **Estimate** in the foci channel for a starting point (watershed).
 3. **Check the size.** Switch to **Filtered** (++r++): foci should be round spots of about their own size.
