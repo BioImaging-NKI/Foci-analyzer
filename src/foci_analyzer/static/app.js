@@ -717,6 +717,10 @@ async function loadStored(replace = false) {  // replace: also when an analysis 
     V.preview = r; V.cand = cand; followDetection(r);
     if (V.filtered) renderChannels(); renderCellColor(); syncMode(); syncLayers(); previewInfo();
     status(`From the analysis on the Results page (same settings) · ${r.cells} cells`);
+    if (V.follow && hasTracks()) {  // the cell of the track that was selected in the frame before
+      const i = r.table.track.indexOf(V.follow), k = r.binning / r.pixel_size;
+      if (i >= 0) selectCell(r.table.cell[i], [r.table.x[i] * k + r.border + r.offset[0], r.table.y[i] * k + r.border + r.offset[1]]);
+    }
     return true;
   } catch { return false; /* nothing stored: the image waits for Preview this image */ }
 }
@@ -1157,7 +1161,8 @@ function selectCell(id, pt) {
   else if (removed) $("cell-info").replaceChildren(el("div", { textContent: `Cell ${V.sel} is removed from the analysis.` }));
   else if (row >= 0) showCell(Object.entries(p.table).filter(([name, col]) => !["x", "y"].includes(name) && col[row] !== null && col[row] !== "")
     .map(([name, col]) => el("tr", {}, el("td", { textContent: name.replaceAll("_", " ") }), el("td", { textContent: fmt(col[row]) }))));
-  else $("cell-info").replaceChildren(el("div", { textContent: `Cell ${V.sel} is not in the tables (for example on the image edge).` }));
+  if (row >= 0 && !removed && hasTracks() && p.table.track[row] > 0) $("cell-info").append(trackInfo(p.table.track[row]));
+  if (row >= 0 || removed || !V.sel) { /* shown above */ } else $("cell-info").replaceChildren(el("div", { textContent: `Cell ${V.sel} is not in the tables (for example on the image edge).` }));
   syncShapes();
 }
 async function toggleCell() {
@@ -1287,6 +1292,9 @@ function setT(t) {
   if (!V.info) return;
   t = Math.min(V.info.frames - 1, Math.max(0, t)); if (t === V.t) return;
   const had = V.preview && { kind: lastKind() };
+  // a selected cell of a track stays selected in the other frame (the cell of the same track there)
+  const row = V.sel && hasTracks() ? V.preview.table.cell.indexOf(V.sel) : -1;
+  V.follow = row >= 0 ? V.preview.table.track[row] : 0;
   V.t = t; $("t").value = t; V.preview = null; V.cand = []; V.sel = 0; V.multi.clear(); if (V.filtered) renderChannels(); renderCellColor(); syncMode(); syncLayers(); previewInfo(); selectCell(0, null);
   // the analysis in the results folder (with the current settings) is shown when there is one; else, with Live
   // on, a frame of an image that was analyzed in the viewer is analyzed too
@@ -1334,9 +1342,35 @@ async function syncTracks() {
   }
   if (TRACKS.id !== key || !V.preview) return;
   const k = p.binning / p.pixel_size;
-  viewer.tracks = { on: $("show-tracks").checked, list: TRACKS.list, t: V.t + 1, tail: +$("tracks-mode").value,
+  const row = V.sel && p.table.cell ? p.table.cell.indexOf(V.sel) : -1;
+  viewer.tracks = { on: $("show-tracks").checked, list: TRACKS.list, t: V.t + 1, tail: +$("tracks-mode").value, sel: row >= 0 ? p.table.track[row] : 0,
     px: (x) => x * k + p.border + p.offset[0], py: (y) => y * k + p.border + p.offset[1] };
   viewer.requestDraw();
+}
+// the track of the selected cell: where it comes from, where it divides, and its foci over time (click: that frame)
+function trackInfo(id) {
+  const list = TRACKS.list || [], tr = list.find((x) => x.id === id);
+  const box = el("div", { class: "track-info" });
+  if (!tr) return box;
+  const kids = list.filter((x) => x.parent === id), first = tr.f[0], last = tr.f.at(-1), frames = V.info.frames;
+  box.append(el("div", { class: "track-head" }, el("b", { textContent: `Track ${id}` }), ` · frames ${first}–${last}`,
+    tr.parent ? ` · from track ${tr.parent} (division at frame ${first})` : "",
+    kids.length ? ` · divides at frame ${Math.min(...kids.map((k) => k.f[0]))} into ${kids.map((k) => k.id).join(" and ")}` : ""));
+  for (const [col, n] of Object.entries(tr.foci)) {
+    const ch = +col.replace("foci_ch", ""), W = 260, H = 56, top = Math.max(1, ...n), X = (f) => 6 + (W - 12) * (f - 1) / Math.max(frames - 1, 1), Y = (v) => H - 14 - (H - 22) * v / top;
+    const svgNS = "http://www.w3.org/2000/svg", svg = document.createElementNS(svgNS, "svg");
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("class", "spark");
+    const add = (tag, attrs) => { const e = document.createElementNS(svgNS, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); svg.append(e); return e; };
+    add("line", { x1: X(V.t + 1), x2: X(V.t + 1), y1: 4, y2: H - 12, class: "spark-now" });
+    add("polyline", { points: tr.f.map((f, i) => `${X(f)},${Y(n[i])}`).join(" "), fill: "none", stroke: hex(fociColor(ch)), "stroke-width": 1.6 });
+    tr.f.forEach((f, i) => add("circle", { cx: X(f), cy: Y(n[i]), r: f === V.t + 1 ? 3 : 1.6, fill: hex(fociColor(ch)) }));
+    add("text", { x: 2, y: 10, class: "spark-text" }).textContent = `${top}`;
+    add("text", { x: 2, y: H - 2, class: "spark-text" }).textContent = "frame 1";
+    add("text", { x: W - 2, y: H - 2, class: "spark-text", "text-anchor": "end" }).textContent = `${frames}`;
+    svg.onclick = (e) => { const r = svg.getBoundingClientRect(), f = Math.round(1 + (frames - 1) * ((e.clientX - r.left) / r.width * W - 6) / (W - 12)); setT(f - 1); };
+    box.append(el("div", { class: "spark-title", textContent: `Foci in channel ${ch} over time (click: go to that frame)` }), svg);
+  }
+  return box;
 }
 $("show-tracks").checked = store("fa.show-tracks") !== false;
 $("show-tracks").onchange = (e) => { store("fa.show-tracks", e.target.checked); syncTracks(); };

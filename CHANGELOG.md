@@ -48,6 +48,9 @@ Every entry says whether results change.
 - Viewer, tracked time-lapses: the numbers of the cells are their tracks, the same in every frame; **Tracks**
   (key T) draws the tracks from center to center (the last 10 or 3 frames, or whole), with the divisions;
   **Color cells by: track** gives every track its own color in every frame. Results do not change.
+- Selected cell, in a tracked time-lapse: its track (frames, the track it came from, its division) and a small
+  graph of its foci per frame (click: go to that frame); the selection follows the track to other frames.
+  Results do not change.
 
 ## 2.0.0b16 (2026-12-10)
 

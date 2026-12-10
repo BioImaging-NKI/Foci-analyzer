@@ -384,8 +384,8 @@ export class Viewer {
     for (const tr of tk.list) {
       const f = tr.f;
       if (f[0] > tk.t && tk.tail) continue;
-      const col = trackColor(tr.id);
-      for (const [future, width] of tk.tail ? [[false, 1.6]] : [[true, 1], [false, 1.6]]) {
+      const col = trackColor(tr.id), w = tr.id === tk.sel ? 2.2 : 1;  // the track of the selected cell: wider
+      for (const [future, width] of (tk.tail ? [[false, 1.6]] : [[true, 1], [false, 1.6]]).map(([a, b]) => [a, b * w])) {
         ctx.beginPath(); let moved = false;
         for (let i = 0; i < f.length; i++) {
           if (f[i] < from || (future ? f[i] < tk.t : f[i] > tk.t)) continue;

@@ -205,6 +205,11 @@ button.small-btn:hover { background: var(--accent); color: #fff; }
 #cell-legend { margin-top: 5px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 #cell-legend .ramp { flex: 1; height: 8px; border-radius: 4px; background: linear-gradient(90deg, #3b1a8c, #219e8c, #fce824); }
 #image-select { max-width: 260px; }
+.track-info { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--line); font-size: 12px; }
+.track-info .spark { width: 100%; height: 56px; cursor: pointer; display: block; }
+.spark-title { margin-top: 6px; color: var(--muted); }
+.spark-now { stroke: var(--muted); stroke-dasharray: 2 2; }
+.spark-text { font-size: 9px; fill: var(--muted); }
 .tracks-row { display: flex; align-items: center; gap: 8px; }
 .tracks-row select { font-size: 12px; padding: 1px 4px; }
 .alpha-row { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 12px; }

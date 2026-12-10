@@ -115,6 +115,11 @@ in `cells.tsv`). **Image info** above it gives the size of the image and its pix
 the file gives them, and the totals of the image: cells, foci per channel, the noise and threshold, and the
 colocalization.
 
+In a tracked time-lapse (from the results folder), **Selected cell** also shows its track: the frames it is in,
+the track it split off from and where it divides, and a small graph of its number of foci per frame (the dot
+is the frame shown; click the graph to go to that frame). Its track is drawn wider, and when you go to another
+frame the cell of the same track stays selected.
+
 <figure markdown>
 ![The numbers of the selected cell](../images/selected_cell.png){ width="280" }
 </figure>
