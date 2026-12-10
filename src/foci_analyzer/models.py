@@ -415,9 +415,8 @@ def segment(img: np.ndarray, second: np.ndarray | None, cal, seg, notes: list[st
     d = seg.diameter / cal.pixel_size if seg.diameter > 0 else 0
     params = {"model": seg.model, "diameter": d, "prob": seg.probability, "pixel_size": cal.pixel_size if cal.unit == "µm" else None,
               "nuclei": second is None, "anisotropy": cal.z_spacing / cal.pixel_size}
-    if seg.method == "cellpose":
-        p = min(max(seg.probability, 1e-3), 1 - 1e-3)
-        params["cellprob"] = -math.log(p / (1 - p))  # 0.5 is the Cellpose default of 0; lower finds more
+    if seg.method == "cellpose":  # Cellpose's own thresholds
+        params["cellprob"], params["flow"] = seg.cell_probability, seg.flow_threshold
     f = cal.pixel_size / NETWORK_PIXEL if cal.unit == "µm" else 1.0
     f = f if f < 0.8 else 1.0  # only finer images are made smaller
     if seg.method == "instanseg":

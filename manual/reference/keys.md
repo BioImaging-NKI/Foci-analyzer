@@ -18,10 +18,11 @@ On the **Analyze** page, when no text box has the focus. The keys are also shown
 | ++r++ | Raw or Filtered image of the foci channels |
 | ++comma++ ++period++ | previous and next slice |
 | ++bracket-left++ ++bracket-right++ | previous and next time frame; in an image without frames, previous and next slice |
+| ++page-up++ ++page-down++ | previous and next image of the list |
 | ++x++ | remove the selected cell (or cells) from the analysis, or put them back |
-| ++ctrl+z++ ++ctrl+y++ | undo the last removal of cells (or putting them back), and do it again |
+| ++ctrl+z++ ++ctrl+y++ | undo the last removal of cells (or putting them back, also all at once), and do it again |
 | ++0++ | Fit: the whole image |
-| ++esc++ | close a help text; clear a selection of several cells; leave full screen |
+| ++esc++ | close a help text; clear the selection of cells; leave full screen |
 | ++f11++ | Full screen on or off (on every page; also the button **Full screen** at the top right) |
 
 Mouse: wheel to zoom, drag to move, click a cell to select it. **Ctrl** + wheel: Z slice; **Alt** + wheel: time

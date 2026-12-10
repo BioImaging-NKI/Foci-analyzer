@@ -761,6 +761,47 @@ class App:
         out["changed"] = n
         return out
 
+    def removed_counts(self, image_id: str) -> dict:
+        """How many cells are removed by hand: in this image (all its frames) and in all images, and in how many."""
+        df = self.removed_table()
+        return {"image": int((df["image"] == image_id).sum()), "all": len(df), "images": int(df["image"].nunique())}
+
+    def reset_cells(self, body: dict) -> dict:
+        """Put all cells removed by hand back: in one image (all its frames) or in all images. The rows that were
+        taken out come back to the browser, so that the putting back can be undone (restore_cells)."""
+        folder = self.results_folder()
+        if not folder:
+            raise ApiError("there is no results folder: add images on the Experiment page first")
+        image_id, t = body.get("path", ""), int(body.get("t", 0))
+        df = self.removed_table()
+        out = df["image"] == image_id if body.get("scope") == "image" else pd.Series(True, index=df.index)
+        rows = df[out][curation.COLUMNS].astype({"image": str}).values.tolist()
+        return self._set_removed(folder, df[~out].reset_index(drop=True), image_id, t, {"rows": rows, "changed": len(rows)})
+
+    def restore_cells(self, body: dict) -> dict:
+        """Remove again the cells of rows that reset_cells took out (undo)."""
+        folder = self.results_folder()
+        if not folder:
+            raise ApiError("there is no results folder: add images on the Experiment page first")
+        try:
+            rows = pd.DataFrame([[str(i), int(f), float(x), float(y), int(z)] for i, f, x, y, z in body.get("rows", [])],
+                                columns=curation.COLUMNS)
+        except (TypeError, ValueError) as e:
+            raise ApiError(str(e)) from e
+        df = self.removed_table()
+        df = rows if df.empty else pd.concat([df, rows], ignore_index=True).drop_duplicates(ignore_index=True)
+        return self._set_removed(folder, df, body.get("path", ""), int(body.get("t", 0)), {"changed": len(rows)})
+
+    def _set_removed(self, folder, df, image_id: str, t: int, out: dict) -> dict:
+        curation.save(folder, df)
+        self._removed = (folder, df)
+        self.removed_version += 1
+        r = self.last_result(image_id, t) if image_id else None
+        if r is not None:
+            out["preview"] = self._payload(r, stored=False)
+        out["counts"] = self.removed_counts(image_id)
+        return out
+
     def estimate(self, body: dict) -> dict:
         """Foci size and threshold for one foci channel, in the cells of the last analysis of the shown frame."""
         image_id, t = body.get("path", ""), int(body.get("t", 0))
@@ -1630,6 +1671,7 @@ def make_handler(app: App):
                 "/api/candidates": lambda: self._binary(app.candidates(q)),
                 "/api/contours": lambda: self._binary(app.contours(q)),
                 "/api/analyzed": lambda: self._json(app.analyzed()),
+                "/api/cells/removed": lambda: self._json(app.removed_counts(q.get("path", ""))),
                 "/api/program/install": lambda: self._json(app.install),
                 "/api/program": lambda: self._json(app.program_info()),
                 "/api/report": lambda: self._send(200, report.build(app, home()).encode("utf-8"), "text/plain; charset=utf-8"),
@@ -1672,6 +1714,8 @@ def make_handler(app: App):
                 "/api/update/start": lambda: app.start_update(),
                 "/api/cells/toggle": lambda: app.toggle_cell(body),
                 "/api/cells/set": lambda: app.set_cells(body),
+                "/api/cells/reset": lambda: app.reset_cells(body),
+                "/api/cells/restore": lambda: app.restore_cells(body),
                 "/api/estimate": lambda: app.estimate(body),
                 "/api/estimate/iterations": lambda: app.estimate_iterations(body),
                 "/api/batch/start": lambda: app.start_batch(body),

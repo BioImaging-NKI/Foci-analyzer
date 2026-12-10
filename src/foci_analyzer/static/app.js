@@ -166,7 +166,53 @@ function tintSelect() {
   const sel = $("image-select"), im = S.images.find((x) => x.id === sel.value);
   sel.style.setProperty("--g", im ? condColor(condIndex(im.condition)) : "transparent");
   sel.classList.toggle("cond-tint", !!im);
+  const i = S.images.indexOf(im);
+  $("image-prev").disabled = !S.images.length || i === 0 || !im;
+  $("image-next").disabled = !S.images.length || i === S.images.length - 1;
+  refreshRemoved();
 }
+// the previous or the next image of the list (buttons beside the list, Page Up and Page Down)
+function stepImage(d) {
+  const i = S.images.findIndex((x) => x.id === V.id), j = i < 0 ? 0 : i + d;
+  if (j >= 0 && j < S.images.length && j !== i) openImage(S.images[j].id);
+}
+$("image-prev").onclick = () => stepImage(-1);
+$("image-next").onclick = () => stepImage(1);
+// Cells removed by hand, in this image and in all images, with buttons to put them all back
+var removedAsk = 0;  // var: tintSelect can run before this line
+async function refreshRemoved() {
+  const ask = ++removedAsk;
+  try {
+    const c = await (await api(`/api/cells/removed?path=${encodeURIComponent(shownId())}`)).json();
+    if (ask === removedAsk) showRemoved(c);
+  } catch { /* no results folder yet */ }
+}
+function shownId() { return $("image-select").value || ""; }  // set before V.id while an image opens
+function showRemoved(c) {
+  const box = $("removed-cells");
+  box.hidden = !c || !c.all;
+  if (box.hidden) return;
+  const cells = (n) => `${n} ${n === 1 ? "cell" : "cells"}`;
+  const here = shownId() ? `${c.image ? cells(c.image) : "none"} in this image · ` : "";
+  $("removed-text").textContent = `Removed by hand: ${here}${cells(c.all)} in ${c.images === 1 ? "1 image" : `${c.images} images`} in total.`;
+  $("reset-image").hidden = !shownId() || !c.image;
+  $("reset-all").hidden = !c.all;
+}
+async function resetCells(scope) {
+  if (scope === "all" && !confirm("Put every cell removed by hand back in the analysis, in all images of the experiment?\n\nCtrl+Z undoes this.")) return;
+  try {
+    const r = await (await api("/api/cells/reset", { scope, path: shownId(), t: V.t })).json();
+    if (r.changed) remember({ reset: scope, id: V.id, t: V.t, rows: r.rows, n: r.changed });
+    afterCells(r);
+    status(r.changed ? `${r.changed} ${r.changed === 1 ? "cell is" : "cells are"} back in the analysis${scope === "all" ? " (all images)" : ""} (Analyze all images again to update the tables in the results folder)` : "No cells to put back");
+  } catch (e) { status(e.message, true); }
+}
+function afterCells(r) {  // the answer of a reset or restore: the analysis shown and the counts
+  if (r.preview && V.preview) { V.preview = r.preview; V.multi.clear(); renderCellColor(); syncLayers(); previewInfo(); selectCell(0, null); }
+  showRemoved(r.counts);
+}
+$("reset-image").onclick = () => resetCells("image");
+$("reset-all").onclick = () => resetCells("all");
 // green: in the results folder with the current settings (Analyze all images); blue: analyzed in the viewer
 // with the current settings (Analyze this image); gray: analyzed, but with other settings
 const viewed = {};  // image id: the settings it was analyzed with in the viewer (this session)
@@ -394,7 +440,7 @@ function control(f, group, sectionKey, index) {
   if (off) { input.disabled = true; if (range) range.disabled = true; }
   const iters = sectionKey === "foci_general" && f.key === "iterations";
   return el("div", { class: `field${f.type === "bool" ? " check" : ""}${range ? " slider" : ""}${off ? " off" : ""}` },
-    el("label", { htmlFor: id }, marks, f.label, marks.reset), helpIcon(f.help),
+    el("label", { htmlFor: id }, marks, f.label, marks.reset), helpIcon(f.help, f.link, f.link && f.link.includes("cellpose") ? "The Cellpose settings ↗" : "More ↗"),
     el("div", { class: "control" }, input, f.unit ? el("span", { class: "unit", textContent: f.unit }) : null,
       iters ? el("button", { class: "small-btn", textContent: "Estimate", title: ITER_HELP, onclick: estimateIterations }) : null), range,
     lock3d ? el("div", { class: "sub", textContent: "The cells are segmented in 3D, so the foci are detected in 3D too. Set 'Segment in' to 2D to use a projection." }) : null,
@@ -674,10 +720,10 @@ function layersFor(z, ahead) {
     const k = V.preview.key, ks = V.preview.seg_key || k, by = $("cell-color").value, smooth = $("smooth").checked; let key;
     if (by === "label") {  // every cell its own color: where one cell ends and the next begins
       key = `l|cells|${z}|${ks}`;
-      layers.push({ type: "value", key, prevKey: slot("value", key), url: region("/api/overlay?kind=cells"), alpha: 0.5, cat: true, on: true });
+      layers.push({ type: "value", key, prevKey: slot("value", key), url: region("/api/overlay?kind=cells"), alpha: cellAlpha(), cat: true, on: true });
     } else if (by) {  // under the outlines: every cell filled with the color of one of its numbers
       key = `v|${by}|${z}|${k}`;
-      layers.push({ type: "value", key, prevKey: slot("value", key), url: region(`/api/overlay?kind=value&col=${encodeURIComponent(by)}`), alpha: 0.6, range: V.vr, on: true });
+      layers.push({ type: "value", key, prevKey: slot("value", key), url: region(`/api/overlay?kind=value&col=${encodeURIComponent(by)}`), alpha: cellAlpha(), range: V.vr, on: true });
     }
     key = `l|cells|${z}|${ks}`;
     layers.push({ type: "labels", key, prevKey: slot("cells", key), url: region("/api/overlay?kind=cells"),
@@ -958,7 +1004,8 @@ function colourGroups(names) {
   for (const n of names) {
     let m;
     const co = COLOC.find(([re]) => re.test(n));
-    if (n === "area") add("Cell", n, "area");
+    if (n === "area") add("Cell", n, names.includes("volume") ? "area (in the projection)" : "area");
+    else if (n === "volume") add("Cell", n, "volume");
     else if ((m = n.match(/^mean_ch(\d+)$/))) add("Cell", n, `mean intensity ch${m[1]}`);
     else if ((m = n.match(/^foci_ch(\d+)_?(.*)$/))) add(`Foci in channel ${m[1]}`, n, `ch${m[1]}: ${FOCI[m[2]] || m[2].replaceAll("_", " ")}`);
     else if (co) add("Colocalization", n, n.replace(co[0], co[1]));
@@ -975,7 +1022,13 @@ function renderCellColor() {
   sel.value = names.includes(keep) || (keep === "label" && names.length) ? keep : "";
   cellLegend();
 }
+// how strongly the cells are filled with the colors of Color cells by (kept for the next time)
+function cellAlpha() { const a = store("fa.cellAlpha"); return typeof a === "number" ? a : 0.6; }
+$("cell-alpha").value = Math.round(100 * cellAlpha());
+$("cell-alpha").oninput = (e) => { store("fa.cellAlpha", +e.target.value / 100); $("cell-alpha-val").textContent = `${e.target.value} %`; syncLayers(); };
+$("cell-alpha-val").textContent = `${$("cell-alpha").value} %`;
 function cellLegend() {
+  $("cell-alpha-row").hidden = !$("cell-color").value;
   const by = $("cell-color").value, v = by && by !== "label" && V.preview && V.preview.table[by] ? V.preview.table[by].filter((x) => typeof x === "number") : [];
   $("cell-legend").hidden = !v.length;
   if (!v.length) return;
@@ -1075,7 +1128,7 @@ async function toggleCell() {
       const points = [...V.multi.values()].map(([x, y]) => [x, y, z]);
       const r = await (await api("/api/cells/set", { path: V.id, t: V.t, remove: !back, points })).json();
       remember({ id: V.id, t: V.t, points, remove: !back, n: r.changed });
-      V.preview = r; V.multi.clear(); renderCellColor(); syncLayers(); previewInfo(); selectCell(0, null);
+      V.preview = r; V.multi.clear(); renderCellColor(); syncLayers(); previewInfo(); selectCell(0, null); refreshRemoved();
       status(back ? `${r.changed} cells are back in the analysis`
         : `${r.changed} cells removed from the analysis; remembered in the results folder (Analyze all images again to update its tables)`);
     } catch (e) { status(e.message, true); }
@@ -1087,7 +1140,7 @@ async function toggleCell() {
     const z = V.mode === "slice" ? V.z : -1;
     const r = await (await api("/api/cells/toggle", { path: V.id, t: V.t, x: V.selPt[0], y: V.selPt[1], z })).json();
     remember({ id: V.id, t: V.t, points: [[V.selPt[0], V.selPt[1], z]], remove: r.toggled === "removed", n: 1, cell });
-    V.preview = r; renderCellColor(); syncLayers(); previewInfo(); selectCell(cell, V.selPt);
+    V.preview = r; renderCellColor(); syncLayers(); previewInfo(); selectCell(cell, V.selPt); refreshRemoved();
     status(r.toggled === "removed" ? `Cell ${cell} removed from the analysis; remembered in the results folder (Analyze all images again to update its tables)`
       : `Cell ${cell} is back in the analysis`);
   } catch (e) { status(e.message, true); }
@@ -1097,6 +1150,7 @@ $("toggle-cell").onclick = toggleCell;
 const UNDO = { back: [], forth: [] };
 function remember(step) { UNDO.back.push(step); UNDO.back.splice(0, UNDO.back.length - 50); UNDO.forth = []; syncUndo(); }
 function stepText(step, redo) {
+  if (step.reset) return redo ? `put ${step.n} removed ${step.n === 1 ? "cell" : "cells"} back again` : `remove the ${step.n} ${step.n === 1 ? "cell" : "cells"} again that were put back`;
   const what = step.n === 1 ? (step.cell ? `cell ${step.cell}` : "1 cell") : `${step.n} cells`;
   return (redo ? step.remove : !step.remove) ? `remove ${what} from the analysis again` : `put ${what} back in the analysis`;
 }
@@ -1112,13 +1166,22 @@ async function undoCells(redo) {
   const from = redo ? UNDO.forth : UNDO.back, to = redo ? UNDO.back : UNDO.forth;
   const step = from.at(-1);
   if (!step) return status(redo ? "Nothing to do again" : "Nothing to undo: no cells were removed or put back");
+  if (step.reset) {  // putting all back, in one image or in all images
+    try {
+      const r = await (await api(redo ? "/api/cells/reset" : "/api/cells/restore",
+        redo ? { scope: step.reset, path: step.id, t: V.t } : { rows: step.rows, path: V.id, t: V.t })).json();
+      from.pop(); to.push(step); syncUndo(); afterCells(r);
+      status(`${redo ? "Done again" : "Undone"}: ${step.n} ${step.n === 1 ? "cell is" : "cells are"} ${redo ? "back in" : "removed from"} the analysis`);
+    } catch (e) { status(e.message, true); }
+    return;
+  }
   if (step.id !== V.id) return status("That was in another image: open it to undo", true);
   if (step.t !== V.t) return status(`That was in frame ${step.t + 1}: go there to undo`, true);
   const remove = redo ? step.remove : !step.remove;
   try {
     const r = await (await api("/api/cells/set", { path: step.id, t: step.t, remove, points: step.points })).json();
     from.pop(); to.push(step); syncUndo();
-    V.preview = r; V.multi.clear(); renderCellColor(); syncLayers(); previewInfo(); selectCell(0, null);
+    V.preview = r; V.multi.clear(); renderCellColor(); syncLayers(); previewInfo(); selectCell(0, null); refreshRemoved();
     const what = step.n === 1 ? (step.cell ? `Cell ${step.cell}` : "1 cell") : `${step.n} cells`;
     status(`${redo ? "Done again" : "Undone"}: ${what} ${remove ? (step.n === 1 ? "is" : "are") + " removed from" : (step.n === 1 ? "is" : "are") + " back in"} the analysis`);
   } catch (e) { status(e.message, true); }
@@ -1366,7 +1429,7 @@ function renderOverlays() {
 
 document.addEventListener("keydown", (e) => {
   if (otherTab || $("page-analyze").hidden || e.ctrlKey || e.metaKey || e.altKey) return;
-  if (e.key === "Escape" && V.multi.size) { V.multi.clear(); selectCell(0, null); return; }
+  if (e.key === "Escape" && (V.multi.size || V.sel)) { V.multi.clear(); selectCell(0, null); return; }
   const tag = e.target.tagName, type = e.target.type;
   if (tag === "SELECT" || tag === "TEXTAREA" || (tag === "INPUT" && !["checkbox", "range", "color"].includes(type))) return;
   const toggle = (id) => { $(id).checked = !$(id).checked; $(id).onchange({ target: $(id) }); };
@@ -1378,6 +1441,7 @@ document.addEventListener("keydown", (e) => {
   else if (k === "r") nextFiltered();
   else if (k === "n") toggle("show-numbers"); else if (k === "e") toggle("smooth"); else if (k === "s") runPreview(true);
   else if (k === "x") toggleCell();
+  else if (k === "pageup") stepImage(-1); else if (k === "pagedown") stepImage(1);
   else if (k === "," || (k === "[" && !frames)) stepZ(-1); else if (k === "." || (k === "]" && !frames)) stepZ(1);
   else if (k === "[") setT(V.t - 1); else if (k === "]") setT(V.t + 1); else if (k === "0") viewer.fit();
   else return;

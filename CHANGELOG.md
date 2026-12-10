@@ -2,6 +2,23 @@
 
 Every entry says whether results change.
 
+## Next
+
+- Viewer: the arrows ‹ › beside the image list (or Page Up and Page Down) open the previous or the next image.
+  Results do not change.
+- Cells removed by hand: under **Selected cell**, a line counts them in the image shown and in all images,
+  with **Put back in this image** and **Put back in all images…** (Ctrl+Z undoes both). Results change only
+  when you put cells back (after **Analyze all images** again).
+- Viewer: Esc also clears the selection of a single cell; **Color cells by** has an **Opacity** slider; for
+  cells segmented in 3D, *volume* is under *Cell* and *area* says it is the area in the projection. Results do
+  not change.
+- Cellpose: the *Probability threshold* worked the wrong way round (lower found fewer objects, and 0 found
+  hardly any). Cellpose now has its own two settings, as in Cellpose itself: **Cell probability threshold**
+  (−6 to 6, default 0; lower finds more and larger objects) and the new **Flow threshold** (default 0.4; higher
+  keeps more, also odd-shaped objects; 0 keeps all). Their help links to the Cellpose documentation. A
+  probability threshold set before for Cellpose is not taken over. **Results change** for Cellpose when the
+  probability threshold was not 0.5.
+
 ## 2.0.0b16 (2026-12-10)
 
 - Settings page: the table of the neural networks fits in the window again; a long Python path is cut off (the

@@ -68,12 +68,18 @@ def test_read_without_calibration(tmp_path):
     assert data.shape == (1, 1, 1, 6, 7) and info.unit == "px" and info.pixel_size is None
 
 
-@pytest.mark.skipif(not (TESTDATA / "3-channel" / "Foci_02.tif").exists(), reason="no test data")
+# Foci_02 (3 channels) and its channel 2 alone: in TestData of the repository, or in the folder of test images
+_FOCI_02 = next(((a, b) for a, b in [(TESTDATA / "3-channel" / "Foci_02.tif", TESTDATA / "1-channel" / "Foci_02_channel2.tif"),
+                                     (Path("D:/Surfdrive/DATA/foci_test/Foci_02.tif"), Path("D:/Surfdrive/DATA/foci_test/Foci_02_channel2.tif"))]
+                 if a.exists() and b.exists()), None)
+
+
+@pytest.mark.skipif(_FOCI_02 is None, reason="no test data")
 def test_read_test_data():
-    data, info = read_image(TESTDATA / "3-channel" / "Foci_02.tif")
+    data, info = read_image(_FOCI_02[0])
     assert data.shape == (1, 3, 8, 1024, 1024) and info.unit == "µm"
     assert info.pixel_size == pytest.approx(0.2403, abs=1e-3) and info.z_spacing == pytest.approx(0.7553, abs=1e-3)
-    data1, _ = read_image(TESTDATA / "1-channel" / "Foci_02_channel2.tif")
+    data1, _ = read_image(_FOCI_02[1])
     assert data1.shape == (1, 1, 8, 1024, 1024)  # 8 slices, not 8 channels
     assert np.array_equal(data1[0, 0], data[0, 1])
 

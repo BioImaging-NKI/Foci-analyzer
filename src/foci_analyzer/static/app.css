@@ -205,6 +205,14 @@ button.small-btn:hover { background: var(--accent); color: #fff; }
 #cell-legend { margin-top: 5px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 #cell-legend .ramp { flex: 1; height: 8px; border-radius: 4px; background: linear-gradient(90deg, #3b1a8c, #219e8c, #fce824); }
 #image-select { max-width: 260px; }
+.alpha-row { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 12px; }
+.alpha-row input { flex: 1; }
+.alpha-row #cell-alpha-val { min-width: 3.2em; text-align: right; color: var(--muted); }
+#image-nav { display: inline-flex; gap: 3px; align-items: stretch; }
+#image-nav .icon-btn { font-size: 18px; padding: 0 8px; }
+.removed-cells { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--line, #444); font-size: 12px; }
+.removed-cells .row { margin-top: 4px; gap: 6px; flex-wrap: wrap; }
+.removed-cells button { font-size: 12px; padding: 2px 8px; }
 .toggles { display: flex; gap: 10px; }
 .toggles label { white-space: nowrap; }
 .seg button { border-radius: 0; margin-left: -1px; } .seg button:first-child { border-radius: 6px 0 0 6px; margin-left: 0; }

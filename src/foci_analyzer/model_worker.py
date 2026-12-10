@@ -143,7 +143,8 @@ def cellpose(arrays, p):
     model = _models[key]
     three_d = img.shape[0] > 1
     x = img if three_d else img[0]
-    kw = {"diameter": p.get("diameter") or None, "cellprob_threshold": float(p.get("cellprob", 0.0)), "batch_size": 32}
+    kw = {"diameter": p.get("diameter") or None, "cellprob_threshold": float(p.get("cellprob", 0.0)),
+          "flow_threshold": float(p.get("flow", 0.4)), "batch_size": 32}
     if second is not None:
         s = second if three_d else second[0]
         x = np.stack([x, s], axis=1 if three_d else 0)  # Z, C, Y, X or C, Y, X

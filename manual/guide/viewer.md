@@ -35,6 +35,7 @@ resolution that the zoom needs.
 - The image list above the viewer chooses the image. A ✓ marks analyzed images: green, in the results
   folder with the current settings; blue, analyzed in the viewer with the current settings; gray, analyzed
   with other settings.
+  The arrows ‹ › beside it (or ++page-up++ and ++page-down++) open the previous or the next image.
 
 All keys: [Keys](../reference/keys.md).
 
@@ -90,10 +91,11 @@ choice.
   merged image). That fill appears from a zoom of 150%: further out it would hide the foci.
 - **Color cells by**: fills every cell with a color for one of its numbers (for example the number of
   foci), from dark blue (lowest) to yellow (highest). The numbers are grouped: *Cell* (area, mean intensity
-  per channel), *Foci in channel N* (number of foci, their total and mean intensity and size), and
+  per channel; for cells segmented in 3D also the volume, and the area is that in the projection), *Foci in channel N* (number of foci, their total and mean intensity and size), and
   *Colocalization* (Pearson correlation, colocalizing foci, shares, Manders coefficients, chance level). Drag the two ends of the slider below the color
   scale to change its range. *label* gives every cell its own color, which shows where one cell ends and
-  the next begins; useful to judge a 3D segmentation slice by slice.
+  the next begins; useful to judge a 3D segmentation slice by slice. The **Opacity** slider sets how strongly
+  the cells are filled (0 % shows only the image); it is kept for the next time.
 
 ## The selected cell
 
@@ -118,12 +120,16 @@ will do.
 Several cells at once: hold **Ctrl** and click cells to add them to the selection (or drop one again), or hold
 **Shift** and drag a box: the cells whose center lies in it are added. All selected cells get a yellow outline,
 and the button says, for example, **Remove 6 cells from the analysis** (or **Put 6 cells back** when they are
-all removed). ++esc++ or a click without Ctrl clears the selection.
+all removed). ++esc++ or a click without Ctrl clears the selection, also of a single cell.
 
 Removed cells are remembered in the results folder, in `removed_cells.tsv`, as the points you clicked. So a
 removed cell stays removed when the image is analyzed again, even with other segmentation settings: the
 cell at that point is left out. Run **Analyze all images** again to update the tables in the results
 folder. A different results folder starts without removed cells.
+
+To start over: under **Selected cell**, a line counts the removed cells in the image shown and in all images.
+**Put back in this image** puts back every removed cell of the image (all its frames); **Put back in all
+images…** does so for the whole experiment, after asking. ++ctrl+z++ undoes both.
 
 ## Saving pictures
 

@@ -82,7 +82,7 @@
   <section id="viewer">
     <div id="viewer-bar">
       <div class="bar-row" id="bar-act">
-      <select id="image-select" title="Image"></select>
+      <span id="image-nav"><button id="image-prev" class="icon-btn" title="Previous image (Page Up)" aria-label="Previous image">&#x2039;</button><select id="image-select" title="Image"></select><button id="image-next" class="icon-btn" title="Next image (Page Down)" aria-label="Next image">&#x203A;</button></span>
       <button id="segment-now" title="Find only the nuclei or cells of the shown image, without the foci, to try the segmentation settings quickly (key S). Estimate works on them too. Nothing is written to the results folder."><span id="segment-label">Segment nuclei</span> <kbd>S</kbd></button>
       <button id="analyze-now" class="primary" title="Analyze the shown image with the current settings and show the result in the image (key A). Nothing is written to the results folder.">Analyze this image <kbd>A</kbd></button>
       <label id="part-wrap" hidden title="For images larger than 1024 × 1024 pixels: segment or analyze (and deconvolve) only the part that is visible in the viewer when the button is pressed, at least 1024 × 1024 pixels, which is much faster. On by default for large images and stacks; your choice is kept for the next images. The numbers can differ a little from those of the whole image, because the noise is then estimated in that part only. Cells found before with the same settings are kept: a part inside a part segmented before is not segmented again. Analyze all images always uses whole images."><input type="checkbox" id="part"> Visible part only</label>
@@ -100,7 +100,7 @@
       <span id="zoom-wrap" class="muted" hidden title="Zoom: 100% shows one image pixel on one screen pixel">Zoom <span id="zoom"></span></span>
       <button id="fit" title="Show the whole image (key 0)">Fit <kbd>0</kbd></button>
       <button id="zoom100" title="One image pixel on one screen pixel, around the middle of the view">100%</button>
-      <span class="help" data-help="Wheel: zoom. Ctrl + wheel: Z slice. Alt + wheel: time frame. Drag: move. Click a cell: its numbers on the right. Keys: S segment the nuclei or cells only, A analyze this image, L live, 1-9 channels on/off, C cells, F foci, M foci markers, P slice or projection, R raw or filtered image, , and . previous and next slice, [ and ] previous and next frame (or slice, when there is no time-lapse), 0 fit. The viewer loads large images in tiles at the resolution that is needed."></span>
+      <span class="help" data-help="Wheel: zoom. Ctrl + wheel: Z slice. Alt + wheel: time frame. Drag: move. Click a cell: its numbers on the right. Keys: S segment the nuclei or cells only, A analyze this image, L live, 1-9 channels on/off, C cells, F foci, M foci markers, P slice or projection, R raw or filtered image, , and . previous and next slice, [ and ] previous and next frame (or slice, when there is no time-lapse), Page Up and Page Down previous and next image, 0 fit. The viewer loads large images in tiles at the resolution that is needed."></span>
       </div>
     </div>
     <div id="canvas-wrap">
@@ -136,6 +136,9 @@
         <div id="cell-color-wrap" hidden>
           <label for="cell-color" title="Fill every cell with a color for one of its numbers, for example the number of foci or the share of colocalizing foci">Color cells by</label>
           <select id="cell-color"></select>
+          <div id="cell-alpha-row" class="alpha-row" hidden title="How strongly the cells are filled with the colors: 0 % shows only the image, 100 % only the colors">
+            <span>Opacity</span><input type="range" id="cell-alpha" min="0" max="100" step="5" value="60" aria-label="Opacity of the cell colors"><span id="cell-alpha-val"></span>
+          </div>
           <div id="cell-legend" hidden>
             <div class="legend-row"><span id="legend-lo"></span><span class="ramp"></span><span id="legend-hi"></span></div>
             <div class="dual" title="Drag the two ends to choose the values at the ends of the color scale">
@@ -162,10 +165,11 @@
       <div id="preview-info" class="muted"></div>
     </div>
     <div class="section">
-      <h3>Selected cell <span class="help" data-help="Click a cell in the image to see its numbers. 'Remove from the analysis' (key X) leaves the cell and its foci out of the tables; it gets a red outline. This is remembered in the results folder (removed_cells.tsv, as the clicked points), so the cell stays out when the image is analyzed again, also with other settings. Press it again to put the cell back. Several cells at once: Ctrl + click adds or drops a cell, Shift + drag draws a box that adds the cells whose center is in it, Esc clears the selection; then one press removes them all. Analyze all images again to update the tables in the results folder. The arrows (Ctrl+Z, Ctrl+Y) undo the last removal or putting back, and do it again."></span>
+      <h3>Selected cell <span class="help" data-help="Click a cell in the image to see its numbers. 'Remove from the analysis' (key X) leaves the cell and its foci out of the tables; it gets a red outline. This is remembered in the results folder (removed_cells.tsv, as the clicked points), so the cell stays out when the image is analyzed again, also with other settings. Press it again to put the cell back. Several cells at once: Ctrl + click adds or drops a cell, Shift + drag draws a box that adds the cells whose center is in it, Esc clears the selection; then one press removes them all. Analyze all images again to update the tables in the results folder. The arrows (Ctrl+Z, Ctrl+Y) undo the last removal or putting back, and do it again. At the bottom: how many cells are removed, here and in all images, with buttons to put them all back."></span>
         <span class="undo-redo"><button id="undo-cells" class="icon-btn" disabled aria-label="Undo">&#x21B6;</button><button id="redo-cells" class="icon-btn" disabled aria-label="Redo">&#x21B7;</button></span></h3>
       <div id="cell-info" class="muted"></div>
       <div id="cell-actions" class="row" hidden><button id="toggle-cell">Remove from the analysis <kbd>X</kbd></button></div>
+      <div id="removed-cells" class="removed-cells" hidden><span id="removed-text"></span><span class="row"><button id="reset-image" title="Put every cell removed by hand in this image back in the analysis (all its frames)">Put back in this image</button><button id="reset-all" title="Put every cell removed by hand back in the analysis, in all images of the experiment">Put back in all images…</button></span></div>
     </div>
   </aside>
 </main>

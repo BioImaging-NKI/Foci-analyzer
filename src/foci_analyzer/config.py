@@ -17,7 +17,7 @@ import tomli_w
 def opt(default: Any, label: str, help: str = "", *, advanced: bool = False, choices: list[str] | None = None,
         min: float | None = None, max: float | None = None, step: float | None = None, unit: str = "",
         slider: bool = False, when: dict | None = None, off_when: dict | None = None, catalog: bool = False,
-        range_of: str | None = None, zero: str | None = None, group: str | None = None):
+        range_of: str | None = None, zero: str | None = None, group: str | None = None, link: str | None = None):
     """A setting with what the window needs to show it. `help` is the context help (the ? in the form).
 
     `when` names settings of the same group and the values for which this one is shown; `off_when` those for
@@ -27,10 +27,11 @@ def opt(default: Any, label: str, help: str = "", *, advanced: bool = False, cho
     two as one slider with two ends when both are shown. `zero`: the word the form shows instead of 0 (an empty
     field means 0), for settings where 0 means automatic, none or no limit. `group`: advanced settings of one
     topic (such as deconvolution) are shown together under this subheading, after the other advanced settings.
+    `link`: a web page with more about the setting, linked from its help.
     """
     meta = {"label": label, "help": help, "advanced": advanced, "choices": choices, "min": min, "max": max,
             "step": step, "unit": unit, "slider": slider, "when": when, "off_when": off_when,
-            "catalog": catalog, "range_of": range_of, "zero": zero, "group": group}
+            "catalog": catalog, "range_of": range_of, "zero": zero, "group": group, "link": link}
     return field(default=default, metadata=meta)
 
 
@@ -88,7 +89,18 @@ class SegmentationSettings:
                           "was trained on. Set it when the automatic choice is off.",
                           advanced=True, min=0, unit="µm", when={"method": ["cellpose", "instanseg", "stardist"]}, zero="auto")
     probability: float = opt(0.5, "Probability threshold", "Lower finds more and larger objects.",
-                             advanced=True, min=0, max=1, step=0.05, when={"method": ["cellpose", "instanseg", "stardist"]})
+                             advanced=True, min=0, max=1, step=0.05, when={"method": ["instanseg", "stardist"]})
+    cell_probability: float = opt(0.0, "Cell probability threshold", "Cellpose: which pixels belong to an object, "
+                                  "on the scale of the network (0, the Cellpose default, is a probability of 50 %). "
+                                  "Lower finds more and larger objects, also faint ones; higher finds fewer and "
+                                  "smaller ones. Useful values lie between about -3 and 3.", advanced=True, min=-6,
+                                  max=6, step=0.5, when={"method": ["cellpose"]}, link="https://cellpose.readthedocs.io/en/latest/settings.html")
+    flow_threshold: float = opt(0.4, "Flow threshold", "Cellpose: how well the shape of a found object must agree "
+                                "with the flows the network predicts for it (the largest error allowed). Higher "
+                                "keeps more objects, also odd-shaped ones; lower keeps only well-formed ones. 0 "
+                                "keeps all. 0.4 is the Cellpose default. Not used for a stack of 20 slices or more, "
+                                "which is segmented in full 3D.", advanced=True, min=0, max=3, step=0.1,
+                                when={"method": ["cellpose"]}, link="https://cellpose.readthedocs.io/en/latest/settings.html")
     threshold_factor: float = opt(1.0, "Threshold", "For 'threshold': the Otsu threshold of the image times this "
                                   "factor. Higher makes the objects smaller and splits more of them; lower makes "
                                   "them larger.", advanced=True, min=0.2, max=3, step=0.05, unit="× Otsu",
