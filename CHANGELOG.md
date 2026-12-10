@@ -2,6 +2,31 @@
 
 Every entry says whether results change.
 
+## 2.0.0b16 (2026-12-10)
+
+- Settings page: the table of the neural networks fits in the window again; a long Python path is cut off (the
+  whole path shows when you point at it). Results do not change.
+- Updates: **Automatically check for updates** and **Check for updates now**; the link to the manual reads
+  **User manual**. Results do not change.
+- Images that **Analyze all images** could not analyze are listed in a box under the buttons: names in bold,
+  images with the same problem together, one problem per line. The box with these buttons is now called
+  **Analyze and save results**. Results do not change.
+- A brighter logo, for dark backgrounds such as the taskbar: lighter magenta, blue and green.
+  Results do not change.
+- **Estimate** (deconvolution iterations): when the best number is 1 or 2, the note says that deconvolution hardly
+  helps the image, and whether its pixels or slices are coarse for it (more than twice the ideal size at that
+  NA), for example when the pixel size is wrong. Results do not change.
+- Deconvolution: when neither the file nor the settings give the numerical aperture, NA 1.40 (oil) is assumed for
+  widefield too, no longer estimated from the pixel size (a camera can bin, so that often came out far too low
+  and gave far too many iterations). **Results change** for widefield images without an NA in the file and in
+  the settings; the remark says "NA 1.40 assumed". A note on coarse pixels or slices now also comes with a
+  higher estimate.
+- The outlines of the cells no longer blink when only foci settings (such as the threshold) change.
+- The card right of the viewer is called **Image info**; it shows the size and pixel size (X, Y and Z) of the image,
+  and colocalization has a head of its own. The cards there are as wide as the settings on the left, and a
+  scroll bar no longer narrows them. Where the deconvolution ran (graphics card or processor) is no longer
+  shown there. Results do not change.
+
 ## 2.0.0b15 (2026-12-10)
 
 - **InstanSeg outlines are smooth**: its models are trained at 0.5 µm per pixel; the image is now scaled to that

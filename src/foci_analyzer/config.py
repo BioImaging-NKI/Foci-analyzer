@@ -77,9 +77,9 @@ class SegmentationSettings:
                      "not installed are grayed out (install it on the Settings page).", catalog=True,
                      when={"method": ["cellpose", "instanseg", "stardist"]})
     diameter: float = opt(0.0, "Expected diameter", "The typical diameter of the nuclei or cells. Empty (auto): Cellpose 3 "
-                          "(nuclei, cyto3) estimates it first, shown under This image; CellposeSAM (Cellpose 4) and "
+                          "(nuclei, cyto3) estimates it first, shown under Image info; CellposeSAM (Cellpose 4) and "
                           "tissuenet see the image as it is, and when the objects they find are outside 5 to 100 µm "
-                          "they segment once more for objects of about 25 µm (both said under This image). A wrong "
+                          "they segment once more for objects of about 25 µm (both said under Image info). A wrong "
                           "number misleads CellposeSAM too: leave it empty, or set the real size. Every model keeps "
                           "its own number (a model not used before starts at auto). StarDist is given the image at 0.25 µm per pixel and, when the nuclei then "
                           "come out smaller than 16 or larger than 120 pixels, at the scale where they are closest "
@@ -150,7 +150,7 @@ class FociGeneralSettings:
                           "number for all images of an experiment.", advanced=True, min=0, max=200, when={"deconvolve": [True]},
                           zero="auto", group="Deconvolution")
     numerical_aperture: float = opt(0.0, "Numerical aperture", "Of the objective, for the PSF. Empty (auto): from the file, "
-                                    "or estimated (from the pixel size) when the file does not say.", advanced=True,
+                                    "or 1.40 (an oil objective) when the file does not say.", advanced=True,
                                     min=0, max=1.7, step=0.05, when={"deconvolve": [True]}, zero="auto",
                                     group="Deconvolution")
     immersion: str = opt("from file", "Immersion", "The immersion medium of the objective, for the PSF. 'from "

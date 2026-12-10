@@ -144,6 +144,11 @@ details.advanced > summary { cursor: pointer; color: var(--muted); font-size: 12
 #progress-bar { height: 100%; width: 0; background: var(--accent); transition: width .3s; }
 #progress-text { flex-basis: 100%; font-size: 12.5px; }
 #progress-text:empty { display: none; }
+/* the errors of Analyze all images */
+.run-errors { margin-top: 6px; padding: 6px 8px; border: 1px solid var(--danger); border-radius: 6px; color: var(--text); max-height: 40vh; overflow: auto; }
+.run-errors-title { color: var(--danger); font-weight: 600; margin-bottom: 4px; }
+.run-error + .run-error { margin-top: 6px; padding-top: 6px; border-top: 1px dotted var(--line); }
+.run-error ul { margin: 2px 0 0; padding-left: 1.2em; color: var(--muted); }
 
 #viewer { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
 /* two rows: what acts (image, segment, analyze), then what the viewer shows */
@@ -178,7 +183,8 @@ button.small-btn:hover { background: var(--accent); color: #fff; }
 #save-note { margin-top: 6px; font-size: 12.5px; overflow-wrap: anywhere; }
 #save-note button { padding: 0 6px; font-size: 12px; margin-left: 4px; }
 #z, #t { width: 110px; vertical-align: middle; }
-#display { width: 285px; flex: none; overflow-y: auto; font-size: 13px; }
+/* as wide as the settings on the left; the room of the scroll bar is kept, so it does not narrow the cards */
+#display { width: 340px; flex: none; overflow-y: auto; scrollbar-gutter: stable; font-size: 13px; }
 #overlays label { display: block; margin: 3px 0; }
 #foci-toggles label { margin-left: 22px; }
 #foci-toggles:empty { display: none; }
@@ -231,6 +237,10 @@ button.small-btn:hover { background: var(--accent); color: #fff; }
 #preview-info table.kv td { border: 0; padding: 1px 10px 1px 0; vertical-align: top; }
 #preview-info table.kv td:first-child { white-space: nowrap; }
 #preview-info table.kv td:last-child { color: var(--text); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+#preview-info table.kv.facts { margin: 0 0 6px; }
+#preview-info table.kv.facts td:first-child { padding-left: 0; width: 5.6em; }
+#preview-info .info-coloc { margin: 4px 0 0 14px; font-size: 12.5px; }
+#preview-info .info-coloc b { white-space: nowrap; }
 #preview-info .info-notes { margin: 8px 0 0; padding-left: 16px; font-size: 12.5px; }
 #preview-info .info-notes li { margin: 2px 0; }
 .channel { padding: 5px 0 7px; border-top: 1px solid var(--line); }
@@ -290,8 +300,9 @@ button.small-btn:hover { background: var(--accent); color: #fff; }
 details.advanced .subhead { margin: 10px 0 2px; padding-top: 6px; border-top: 1px dotted var(--line); color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; }
 
 /* Settings page: environments of the networks */
-#program td.own { display: flex; gap: 4px; align-items: center; }
-#program td.own input { flex: 1; min-width: 8em; }
+#program td.own { white-space: nowrap; }
+#program td.own > div { display: flex; gap: 4px; align-items: center; min-width: 19em; }
+#program td.own input { flex: 1; min-width: 6em; }
 .env-finder { margin-top: 12px; }
 .env-finder .row { gap: 8px; align-items: center; }
 .env-table { margin-top: 8px; }
@@ -308,4 +319,5 @@ button.danger { background: var(--danger); border-color: var(--danger); color: #
 #program th:nth-child(1), #program td:nth-child(1), #program td:nth-child(2) { white-space: nowrap; }
 #program td:nth-child(3) { min-width: 15em; }
 #program td:nth-child(4) { min-width: 9em; }
-#program td.path { max-width: 30vw; }
+/* max-width 0 with width 100%: the path takes what is left of the row and is cut off (the whole path is in its tooltip) */
+#program td.path { max-width: 0; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

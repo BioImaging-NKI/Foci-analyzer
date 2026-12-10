@@ -1,5 +1,7 @@
 """Deconvolution: the PSF model and Richardson-Lucy (numpy; the PyTorch path runs the same code)."""
 
+import dataclasses
+
 import numpy as np
 import pytest
 
@@ -164,8 +166,10 @@ def test_resolve_from_file_and_estimates():
     info.optics, info.colors = None, [None, "#ff00ff"]
     g = config.FociGeneralSettings(microscope="widefield")
     o, notes = dv.resolve(info, cal, g, config.FociChannelSettings(channel=2))
-    assert o.NA == 1.4 and o.immersion_index == 1.518 and o.emission == pytest.approx(0.67)  # 100 nm pixels: 60x
-    assert dv.estimated_na(0.1625, "widefield") == 1.3 and dv.estimated_na(0.65, "widefield") == 0.45
+    assert o.NA == 1.4 and o.immersion_index == 1.518 and o.emission == pytest.approx(0.67)
+    assert any("NA 1.40 assumed" in n for n in notes)
+    coarse = dataclasses.replace(cal, pixel_size=0.65)  # not from the pixel size: a camera can bin
+    assert dv.resolve(info, coarse, g, config.FociChannelSettings(channel=2))[0].NA == 1.4
     assert dv.wavelength_of_color("#00ff00") == 520 and dv.wavelength_of_color("#808080") is None
 
 
@@ -370,6 +374,7 @@ def test_estimate_iterations_in_the_window(tmp_path, monkeypatch):
     r = app.estimate_iterations({"path": app.images[0].id, "t": 0})
     assert 5 <= r["iterations"] <= 200 and r["iterations"] % 5 == 0
     assert r["channels"][0]["channel"] == 2 and r["channels"][0]["where"] == "processor"
+    assert r["coarse"] is None  # 0.1 µm pixels, 0.3 µm slices: fine for NA 1.4
     s["foci_general"]["microscope"] = "from file"  # a TIFF does not say
     app.settings = config.from_dict(s)
     with pytest.raises(ApiError, match="widefield or confocal"):
@@ -381,3 +386,14 @@ def test_estimate_iterations_in_the_window(tmp_path, monkeypatch):
     with pytest.raises(ApiError, match="Foci channel 1 is set to channel 3, but this image has only 2 channels: "
                                        "choose a channel from 1 to 2"):
         app.estimate_iterations({"path": app.images[0].id, "t": 0})
+
+
+def test_coarse_sampling():
+    """Pixels or slices more than twice what deconvolution needs (Nyquist) are said, with what it needs."""
+    oil = dv.Optics("widefield", 1.4, 1.518, 0.52)
+    assert dv.coarse_sampling(oil, 0.1, 0.3) is None
+    words = dv.coarse_sampling(oil, 0.24, 0.76, na_estimated=True)
+    assert words.startswith("pixels of 0.24 µm and slices 0.76 µm apart are coarse for deconvolution")
+    assert "ideally about 0.09 and 0.28 µm at NA 1.40, assumed" in words
+    assert dv.coarse_sampling(oil, 0.1, 0.8).startswith("slices 0.80 µm apart are")
+    assert dv.coarse_sampling(dv.Optics("widefield", 0.8, 1.0, 0.52), 0.24, 0.76) is None  # a dry 0.8 needs less

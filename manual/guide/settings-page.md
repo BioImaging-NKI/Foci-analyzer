@@ -65,8 +65,8 @@ settings and experiment).
 ## Updates
 
 Foci Analyzer can look on GitHub whether there is a newer version: in the background when it starts and
-while it runs (at most every 6 hours) if **Look for a newer version by itself** is on, and at once with
-**Check for updates**. Only the question goes to GitHub; nothing about you or your images.
+while it runs (at most every 6 hours) if **Automatically check for updates** is on, and at once with
+**Check for updates now**. Only the question goes to GitHub; nothing about you or your images.
 
 A newer version is offered in a window with its release notes:
 
@@ -80,7 +80,7 @@ A copy that was not installed with the setup or `install.sh` (a developer's copy
 a link instead; update it with `git pull`.
 
 Under the buttons are links to Foci Analyzer on GitHub (releases, and where to report problems or ask
-questions) and to this manual.
+questions) and to this user manual.
 
 ## Problem report
 

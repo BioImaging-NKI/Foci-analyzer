@@ -91,8 +91,9 @@ choice.
 ## The selected cell
 
 Click a cell: its outline turns yellow, and **Selected cell** on the right lists its numbers (the same as
-in `cells.tsv`). **This image** above it gives the totals of the image: cells, foci per channel, the noise
-and threshold, and the colocalization.
+in `cells.tsv`). **Image info** above it gives the size of the image and its pixel size (X × Y, and Z for a stack), as
+the file gives them, and the totals of the image: cells, foci per channel, the noise and threshold, and the
+colocalization.
 
 <figure markdown>
 ![The numbers of the selected cell](../images/selected_cell.png){ width="280" }

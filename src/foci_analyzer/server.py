@@ -810,12 +810,14 @@ class App:
         if problems:
             raise ApiError("no estimate: " + "; ".join(problems))
         prepared, cal, _ = pipeline._prepare(im.data[min(t, im.info.frames - 1)], im.info, s)
-        channels, notes = [], []
+        channels, notes, coarse = [], [], None
         for fc in s.foci:
             optics, why = deconvolution.resolve(im.info, cal, s.foci_general, fc)
             if optics is None:
                 notes.append(f"channel {fc.channel}: " + "; ".join(why))
                 continue
+            coarse = coarse or deconvolution.coarse_sampling(optics, cal.pixel_size, cal.z_spacing,
+                                                             any(w.startswith("NA ") for w in why))
             k = deconvolution.psf(optics, cal.pixel_size, cal.z_spacing, prepared.shape[1])
             try:
                 r = deconvolution.estimate_iterations(prepared[fc.channel - 1], k)
@@ -826,7 +828,8 @@ class App:
         if not channels:
             raise ApiError("no estimate: " + "; ".join(notes))
         mean = sum(c["best"] for c in channels) / len(channels)
-        return {"iterations": max(5, min(200, int(5 * round(mean / 5)))), "channels": channels, "notes": notes}
+        return {"iterations": max(5, min(200, int(5 * round(mean / 5)))), "channels": channels, "notes": notes,
+                "coarse": coarse}
 
     def unused_for(self) -> float:
         """Seconds since the last request of a window: 0 while there has never been one (started without a window,
@@ -899,7 +902,7 @@ class App:
             for c in channels:
                 c["foci"] = int((r.foci["channel"] == c["channel"]).sum())
         cells = len(r.cells) if "cell" in r.cells else int(r.labels.max())
-        return {"key": r.key, "cells": cells, "channels": channels, "removed": r.removed,
+        return {"key": r.key, "seg_key": f"{r.seg_key or r.key}|{r.offset}", "cells": cells, "channels": channels, "removed": r.removed,
                 "outside": 0 if self.settings.foci_general.whole_image else self.settings.foci_general.outside_distance,
                 "remarks": r.remarks, "pixel_size": r.cal.pixel_size, "binning": r.binning, "border": r.border,
                 "table": _columns(r.cells), "coloc": coloc, "dimension": self.settings.foci_general.dimension, "offset": list(r.offset),

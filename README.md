@@ -6,7 +6,7 @@
 
 Detection, quantification and colocalization of foci in nuclei and cells, in a browser window on your own
 computer. Python successor of the [Foci Analyzer](https://imagej.net/plugins/foci-analyzer) Fiji macro.
-The manual: <https://bioimaging-nki.github.io/Foci-analyzer/>.
+The user manual: <https://bioimaging-nki.github.io/Foci-analyzer/>.
 
 ## Download
 

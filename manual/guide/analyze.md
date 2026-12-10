@@ -95,6 +95,9 @@ cannot be written, a channel used twice, and, in the first image of every condit
 have, a missing pixel size, or deconvolution that is not possible (for example a TIFF that does not say whether
 the microscope is widefield or confocal).
 
+Images that could not be analyzed are listed under the buttons when the analysis is done, with what went wrong:
+images with the same problem together, one problem per line.
+
 **Analyze all images** analyzes several images side by side (fewer when a neural network is used; see
 [The Settings page](settings-page.md)). A progress bar shows how far it is and about how long it will still take
 (from the images done so far); **Cancel** in the status bar stops it. When it is done while the window is not in

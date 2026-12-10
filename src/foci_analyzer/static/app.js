@@ -461,8 +461,13 @@ async function estimateIterations() {
   try {
     const r = await (await api("/api/estimate/iterations", { path: V.id, t: V.t })).json();
     const per = r.channels.map((c) => `channel ${c.channel}: ${c.best === c.stopped_at ? `${c.best} or more` : c.best}`).join(", ");
-    iterEstimate = { value: r.iterations, text: `Estimated: ${r.iterations} iterations (${per}; on the ${r.channels[0].where}).`
-      + `${r.notes.length ? ` ${r.notes.join("; ")}.` : ""} Use the same number for all images of an experiment.` };
+    const notes = r.notes.length ? ` ${r.notes.join("; ")}.` : "";
+    // best after 1 or 2 iterations in every channel: deconvolution hardly changes the image; say why, if we can
+    const hardly = r.channels.every((c) => c.best <= 2);
+    iterEstimate = { value: r.iterations, text: hardly
+      ? `Deconvolution hardly helps this image: best after ${Math.max(...r.channels.map((c) => c.best))} iteration${r.channels.some((c) => c.best > 1) ? "s" : ""} (${r.iterations}, the lowest, is set).${notes} `
+        + (r.coarse ? `The ${r.coarse}: check the pixel size, or switch deconvolution off.` : "Switch it off, or check the microscope settings.")
+      : `Estimated: ${r.iterations} iterations (${per}).${notes}${r.coarse ? ` The ${r.coarse}: check the pixel size.` : ""} Use the same number for all images of an experiment.` };
     S.settings.foci_general.iterations = r.iterations;
     renderSettings(); settingsChanged(0, true);
     status(iterEstimate.text);
@@ -665,15 +670,16 @@ function layersFor(z, ahead) {
     return { type: "image", key, prevKey: slot(`i${c}`, key), url: region(`/api/image/region?c=${c}`), lo: ch.lo, hi: ch.hi, color: ch.color, on: ch.on };
   });
   if (V.preview) {
-    const k = V.preview.key, by = $("cell-color").value, smooth = $("smooth").checked; let key;
+    // the cells: by the key of the segmentation, so they are not loaded again (and do not blink) when only foci change
+    const k = V.preview.key, ks = V.preview.seg_key || k, by = $("cell-color").value, smooth = $("smooth").checked; let key;
     if (by === "label") {  // every cell its own color: where one cell ends and the next begins
-      key = `l|cells|${z}|${k}`;
+      key = `l|cells|${z}|${ks}`;
       layers.push({ type: "value", key, prevKey: slot("value", key), url: region("/api/overlay?kind=cells"), alpha: 0.5, cat: true, on: true });
     } else if (by) {  // under the outlines: every cell filled with the color of one of its numbers
       key = `v|${by}|${z}|${k}`;
       layers.push({ type: "value", key, prevKey: slot("value", key), url: region(`/api/overlay?kind=value&col=${encodeURIComponent(by)}`), alpha: 0.6, range: V.vr, on: true });
     }
-    key = `l|cells|${z}|${k}`;
+    key = `l|cells|${z}|${ks}`;
     layers.push({ type: "labels", key, prevKey: slot("cells", key), url: region("/api/overlay?kind=cells"),
       color: [1, 1, 1, 0.85], fill: 0, on: $("show-cells").checked && !smooth });
     V.preview.channels.forEach((ch, i) => {
@@ -706,7 +712,9 @@ function layersFor(z, ahead) {
 }
 // outlines as polygons, asked once per plane; until they are there the previous ones stay
 function polys(kind, extra = "") {
-  const z = shownZ(), name = kind + extra, k = `${name}|${z}|${V.preview.key}|${V.id}|${V.t}`;
+  // the outlines of the cells follow the segmentation only; the rest (foci, reach) every analysis
+  const pk = kind === "cells" && V.preview.seg_key ? V.preview.seg_key : V.preview.key;
+  const z = shownZ(), name = kind + extra, k = `${name}|${z}|${pk}|${V.id}|${V.t}`;
   const have = V.polys[k];
   if (have === undefined) {
     V.polys[k] = null;
@@ -719,7 +727,7 @@ function polys(kind, extra = "") {
       });
   }
   // until they are there: those of another slice of the same analysis (not of an analysis before: elsewhere)
-  const same = `${V.preview.key}|${V.id}|${V.t}`, prev = V.polysPrev[name];
+  const same = `${pk}|${V.id}|${V.t}`, prev = V.polysPrev[name];
   if (have) V.polysPrev[name] = { same, polys: have };
   return have || (prev && prev.same === same ? prev.polys : null);
 }
@@ -832,12 +840,25 @@ function countAbove(pts, thr) {  // heights are sorted from high to low
   while (lo < hi) { const m = (lo + hi) >> 1; if (pts[m * 6 + 3] >= thr) lo = m + 1; else hi = m; }
   return lo;
 }
+// the size and pixel size of the shown image, as the file gives them (before XY binning)
+function imageFacts() {
+  const i = V.info; if (!i) return null;
+  const n = (v) => v >= 10 ? fmt(v) : v.toPrecision(3);
+  const size = `${i.width} × ${i.height} px` + (i.slices > 1 ? ` · ${i.slices} slices` : "") + ` · ${i.channels} ${i.channels === 1 ? "channel" : "channels"}`
+    + (i.frames > 1 ? ` · ${i.frames} time points` : "");
+  const px = !i.pixel_size || i.unit !== "µm" ? "not in the file" : `${n(i.pixel_size)} × ${n(i.pixel_size)} µm`
+    + (i.slices > 1 ? (i.z_spacing ? ` · Z ${n(i.z_spacing)} µm` : " · Z not in the file") : "");
+  const binned = S.settings.image.xy_binning > 1 && i.pixel_size ? ` (analyzed binned ${S.settings.image.xy_binning} × ${S.settings.image.xy_binning}: ${n(i.pixel_size * S.settings.image.xy_binning)} µm)` : "";
+  return el("table", { class: "kv facts" },
+    el("tr", {}, el("td", { textContent: "Size" }), el("td", { textContent: size })),
+    el("tr", {}, el("td", { textContent: "Pixel size" }), el("td", { textContent: px + binned })));
+}
 function previewInfo() {
-  const p = V.preview, box = $("preview-info");
-  if (!p) { box.replaceChildren(V.id ? "Not analyzed yet. Check the settings, then press Analyze this image (A)." : ""); return; }
+  const p = V.preview, box = $("preview-info"), facts = imageFacts();
+  if (!p) { box.replaceChildren(...[facts, V.id ? el("div", { textContent: "Not analyzed yet. Check the settings, then press Analyze this image (A)." }) : null].filter(Boolean)); return; }
   if (p.deconvolve_only) {  // only deconvolved, to look at: no cells or foci yet
-    box.replaceChildren(el("div", {}, "Deconvolved only. Press Analyze this image (A) for the cells and foci."),
-      ...p.remarks.map((r) => el("div", { textContent: r })));
+    box.replaceChildren(...[facts, el("div", {}, "Deconvolved only. Press Analyze this image (A) for the cells and foci."),
+      ...p.remarks.map((r) => el("div", { textContent: r }))].filter(Boolean));
     return;
   }
   // the remarks of a foci channel ("channel 2: …", "channel 2 deconvolved: …") go with that channel
@@ -850,10 +871,11 @@ function previewInfo() {
     // "widefield, NA 1.30, …, on the processor (NA 1.30 estimated …; emission 520 nm assumed …)": the optics on
     // one line, what was estimated or assumed on lines of their own
     const [main, notes] = splitNotes(m[3]);
-    rows.push(["Deconvolved", dots(main)], ...notes.map((n) => ["", n, "note"]));
+    // where it ran (graphics card or processor) does not change the result: left out here
+    rows.push(["Deconvolved", dots(main.replace(/, on the [^,]*$/, ""))], ...notes.map((n) => ["", n, "note"]));
   }
   const kv = (rows) => el("table", { class: "kv" }, rows.filter(Boolean).map(([k, v, c]) => el("tr", { class: c || "" }, el("td", { textContent: k }), el("td", { textContent: v }))));
-  const lines = [p.stored ? el("div", { class: "sub", style: "margin-left:0", textContent: "From the analysis on the Results page:" }) : null,
+  const lines = [facts, p.stored ? el("div", { class: "sub", style: "margin-left:0", textContent: "From the analysis on the Results page:" }) : null,
     p.part ? el("div", { class: "sub", style: "margin-left:0", textContent: "Of the part inside the dashed frame only:" }) : null,
     el("div", { class: "info-head" }, el("b", { textContent: `${big(p.cells)} ${p.cells === 1 ? "cell" : "cells"}` }))];
   p.channels.forEach((ch, i) => {
@@ -865,11 +887,16 @@ function previewInfo() {
         el("b", { textContent: `Channel ${ch.channel}` }), el("b", { class: "count", textContent: `${live ? "≈ " : ""}${big(n)} foci` })),
       kv([["Per cell", fmt(n / Math.max(1, p.cells))], ...thr, ...(perChannel[ch.channel] || [])])));
   });
-  for (const c of p.coloc || []) lines.push(el("div", {}, `Channel ${c.a} foci on a channel ${c.b} focus: `,
-    el("b", { textContent: `${c.with} of ${c.n} (${Math.round(100 * c.with / c.n)} %)` }),
-    c.chance !== null ? el("div", { class: "sub", textContent: `by chance about ${Math.round(100 * c.chance)} %` }) : null));
-  if ((p.coloc || []).length) lines.push(el("div", { class: "sub", textContent: "Map (key O): white outline with a black edge = colocalizing focus; filled in the mix of both colors (when zoomed in) = where foci of two channels overlap." }));
-  else if (p.channels.length > 1 && !S.settings.colocalization.enabled) lines.push(el("div", { class: "sub", textContent: "Colocalization is switched off (see the settings on the left)." }));
+  // colocalization: a part of its own, as the channels
+  const coloc = p.coloc || [], colocOff = p.channels.length > 1 && !S.settings.colocalization.enabled;
+  if (coloc.length || colocOff) lines.push(el("div", { class: "info-channel" },
+    el("div", { class: "info-head" }, el("b", { textContent: "Colocalization" })),
+    ...coloc.map((c) => el("div", { class: "info-coloc" }, `Channel ${c.a} foci on a channel ${c.b} focus: `,
+      el("b", { textContent: `${c.with} of ${c.n} (${Math.round(100 * c.with / c.n)} %)` }),
+      c.chance !== null ? el("div", { class: "sub", textContent: `by chance about ${Math.round(100 * c.chance)} %` }) : null)),
+    el("div", { class: "sub", textContent: coloc.length
+      ? "Map (key O): white outline with a black edge = colocalizing focus; filled in the mix of both colors (when zoomed in) = where foci of two channels overlap."
+      : "Switched off (see the settings on the left)." })));
   if ((p.removed || []).length) lines.push(el("div", { class: "sub", style: "margin-left:0", textContent: `${p.removed.length} ${p.removed.length === 1 ? "cell" : "cells"} removed by hand (red outline), not counted` }));
   if (general.length) lines.push(el("ul", { class: "info-notes" }, general.map((r) => el("li", { textContent: r }))));
   box.replaceChildren(...lines.filter(Boolean));
@@ -1380,8 +1407,27 @@ function showProgress(b) {
   $("progress-bar").style.width = `${b.total ? 100 * b.done / b.total : 0}%`;
   const parts = [b.current, b.reused ? `${b.reused} from before` : "", timeLeft(b.left)].filter(Boolean).join(" · ");
   if (b.running) status(`Analyzing ${b.total === (S.images.length || b.total) ? "all images" : "images"}: ${b.done} of ${b.total}${parts ? ` · ${parts}` : ""}`, false, b.total ? b.done / b.total : -1, true);
-  $("progress-text").textContent = b.running ? `${b.done} of ${b.total} images${parts ? ` · ${parts}` : ""}`
-    : b.errors && b.errors.length ? b.errors.join("\n") : "";
+  if (b.running) $("progress-text").textContent = `${b.done} of ${b.total} images${parts ? ` · ${parts}` : ""}`;
+  else $("progress-text").replaceChildren(...runErrors(b));
+}
+/* the errors of Analyze all images: images with the same problems together, their names in bold, a problem a line */
+function runErrors(b) {
+  const failed = b.failed || [], other = (b.errors || []).filter((e) => !failed.some((f) => e.startsWith(`${f.image}: `)));
+  if (!failed.length && !other.length) return [];
+  const groups = new Map();
+  for (const f of failed) {
+    const key = f.problems.join("\n");
+    if (!groups.has(key)) groups.set(key, { images: [], problems: f.problems });
+    groups.get(key).images.push(f.image);
+  }
+  const upper = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+  const n = failed.length;
+  return [el("div", { class: "run-errors" },
+    n ? el("div", { class: "run-errors-title", textContent: `${n === 1 ? "1 image" : `${n} images`} could not be analyzed` }) : "",
+    ...[...groups.values()].map((g) => el("div", { class: "run-error" },
+      el("div", {}, ...g.images.flatMap((name, i) => [i ? ", " : "", el("b", { textContent: name })])),
+      el("ul", {}, g.problems.map((t) => el("li", { textContent: upper(t) }))))),
+    ...other.map((t) => el("div", { class: "run-error", textContent: upper(t) })))];
 }
 async function poll() {
   clearTimeout(pollTimer);
@@ -1575,8 +1621,8 @@ async function loadProgram(change) {
           el("td", { textContent: n.label || n.name }), el("td", {}, version(n)),
           el("td", { class: n.error ? "bad" : "", textContent: device(n) }), el("td", { textContent: framework(n) }),
           el("td", { class: "path", textContent: n.python, title: n.python + (n.python_version ? `\nPython ${n.python_version}` : "") }),
-          el("td", { class: "own" }, inputs[n.name] = el("input", { type: "text", value: p.pythons[n.name] || "", placeholder: "the same as the others", "aria-label": `Environment for ${n.name}`,
-            onchange: apply }), browse(inputs[n.name])))))),
+          el("td", { class: "own" }, el("div", {}, inputs[n.name] = el("input", { type: "text", value: p.pythons[n.name] || "", placeholder: "the same as the others", "aria-label": `Environment for ${n.name}`,
+            onchange: apply }), browse(inputs[n.name]))))))),
       upgradesBox(p),
       el("pre", { id: "program-log", hidden: !(p.install.running || p.install.ok === false) || !p.install.lines.length, textContent: p.install.lines.join("\n") }),
       el("div", { class: "row" }, el("label", { textContent: "Environment of the networks" }), helpIcon("The folder of the Python environment that holds the networks, for example C:/PythonProjects/Cellpose4/.venv or D:/FociAnalyzer/models-env (its python.exe is found in it; giving the python.exe works too). Empty = the environment installed with Foci Analyzer. A conda environment works too (…/envs/name). A network can have its own in the table above."),
@@ -1784,7 +1830,7 @@ function renderUpdate(u) {
     u.newer ? el("button", { textContent: "Show the new version…", onclick: () => showUpdate(true) }) : "",
     el("div", { class: "links" }, el("a", { href: `https://github.com/${u.repository || "BioImaging-NKI/Foci-analyzer"}`, target: "_blank", rel: "noopener", textContent: "Foci Analyzer on GitHub" }),
       " (releases, questions and problems) · ",
-      el("a", { href: "https://bioimaging-nki.github.io/Foci-analyzer/", target: "_blank", rel: "noopener", textContent: "Manual" })));
+      el("a", { href: "https://bioimaging-nki.github.io/Foci-analyzer/", target: "_blank", rel: "noopener", textContent: "User manual" })));
 }
 function showUpdate(asked) {
   if (!U || !U.newer || (!asked && (!U.show || updateLater))) return;

@@ -46,6 +46,7 @@ class Progress:
     total: int = 0
     current: str = ""
     errors: list[str] = field(default_factory=list)
+    failed: list[dict] = field(default_factory=list)  # the images of errors: {"image", "problems"}, for the window
     stop: bool = False
     finished: float = 0.0
     reused: int = 0  # images whose tables of an earlier run still fit (taken over, not analyzed)
@@ -60,7 +61,7 @@ class Progress:
 
     def to_dict(self) -> dict:
         return {"running": self.running, "done": self.done, "total": self.total, "current": self.current,
-                "errors": self.errors, "finished": self.finished, "reused": self.reused, "left": self.left()}
+                "errors": self.errors, "failed": self.failed, "finished": self.finished, "reused": self.reused, "left": self.left()}
 
 
 def _replace(path: Path, write) -> None:
@@ -329,6 +330,7 @@ def run(images: list[ImageEntry], s: config.Settings, folder: str, results: Resu
         compute_lock: threading.Lock, labels: bool = False, save_images: bool | str = False) -> None:
     """Analyze the images one after another (meant for a thread); an image that fails is reported and skipped."""
     progress.running, progress.done, progress.total, progress.errors, progress.stop = True, 0, len(images), [], False
+    progress.failed = []
     progress.reused, progress.started = 0, time.time()
     cells, foci, per_image = [], [], {}
     try:
@@ -362,7 +364,9 @@ def run(images: list[ImageEntry], s: config.Settings, folder: str, results: Resu
                 except OSError:
                     pass  # only needed to continue a stopped run
             except Exception as e:  # noqa: BLE001  one unreadable image must not stop the run
-                progress.errors.append(f"{entry.name}: {report.explain(e)}")
+                why = report.explain(e)
+                progress.errors.append(f"{entry.name}: {why}")
+                progress.failed.append({"image": entry.name, "problems": why.split("; ")})
                 if not isinstance(e, ValueError):  # unexpected: the details in the log, for a problem report
                     import traceback
                     report.note(f"Analyze all images, {entry.name}: {type(e).__name__}: {e}\n"

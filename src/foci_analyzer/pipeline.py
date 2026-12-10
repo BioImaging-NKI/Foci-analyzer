@@ -89,6 +89,7 @@ class FrameResult:
     # the deconvolved foci channels by what they depend on (decon_id), with the remark where they were computed:
     # a part inside this one cuts them from here instead of deconvolving again (server.App.frame)
     decon: dict = field(default_factory=dict)
+    seg_key: str = ""  # of the segmentation: the same while only foci settings change (the viewer keeps the outlines)
 
 
 def _prepare(data: np.ndarray, info: ImageInfo, s: Settings):
@@ -283,7 +284,8 @@ def analyze_frame(cache: StageCache, image_key: str, data: np.ndarray, info: Ima
                                   lambda: _cell_base(data, labels, n_cells, cal, [], []),
                                   f"Measuring the {what}", (3, steps))
         cells = cells[cells["area"] > 0].reset_index(drop=True)
-        return FrameResult(k_seg, cal, s.image.xy_binning, border, labels, [], cells, pd.DataFrame(), remarks)
+        return FrameResult(k_seg, cal, s.image.xy_binning, border, labels, [], cells, pd.DataFrame(), remarks,
+                           seg_key=k_seg)
 
     for fc in s.foci:
         if fc.channel > data.shape[0]:
@@ -433,7 +435,7 @@ def analyze_frame(cache: StageCache, image_key: str, data: np.ndarray, info: Ima
     if only_candidates:
         empty = pd.DataFrame()
         return FrameResult("", cal, s.image.xy_binning, border, labels, channels, empty, empty, remarks,
-                           grown=grown, grown_by=out, decon=found)
+                           grown=grown, grown_by=out, decon=found, seg_key=k_seg)
 
     pairs = [c.channel for c in channels] if s.colocalization.enabled else []
     _, base = cache.run("cells", {"pairs": pairs, "dim": general.dimension}, (k_seg,),
@@ -447,7 +449,7 @@ def analyze_frame(cache: StageCache, image_key: str, data: np.ndarray, info: Ima
                                   "Making the tables", (steps, steps))
     remarks = remarks + saturation_notes(foci, data.dtype)
     return FrameResult(key, cal, s.image.xy_binning, border, labels, channels, cells, foci, remarks,
-                       grown=grown, grown_by=out, decon=found)
+                       grown=grown, grown_by=out, decon=found, seg_key=k_seg)
 
 
 def saturation_notes(foci: pd.DataFrame, dtype) -> list[str]:

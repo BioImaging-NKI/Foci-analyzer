@@ -64,7 +64,6 @@ def iterations_for(modality: str, dimension: str, setting: int = 0, pixel_size: 
 
 # ---------------------------------------------------------------- the optics of a channel
 IMMERSION_INDEX = {"oil": 1.518, "silicone": 1.406, "glycerol": 1.47, "water": 1.333, "air": 1.0}
-CAMERA_PIXEL = 6.5  # µm: most scientific cameras (sCMOS); for estimating the magnification from the pixel size
 
 
 def wavelength_of_color(color: str | None) -> float | None:
@@ -82,16 +81,25 @@ def wavelength_of_color(color: str | None) -> float | None:
     return float(np.interp(hue, hs, ws))
 
 
-def estimated_na(pixel_size: float, modality: str) -> float:
-    """The NA of the objective that most likely took an image with this pixel size (widefield: camera pixel /
-    magnification). For a confocal image the pixel size says nothing about the objective: NA 1.4."""
-    if modality == "confocal":
-        return 1.4
-    mag = CAMERA_PIXEL / pixel_size
-    for m, na in ((80, 1.45), (50, 1.4), (30, 1.3), (15, 0.8), (8, 0.45)):
-        if mag >= m:
-            return na
-    return 0.3
+ASSUMED_NA = 1.4  # when neither the file nor the settings give it: an oil objective, as usual for foci. Not from the
+# pixel size: a camera can bin, a confocal zoom, so the pixel size says little about the objective
+
+
+def coarse_sampling(optics: Optics, pixel_size: float, z_spacing: float, na_estimated: bool = False) -> str | None:
+    """Words when the pixels or slices are more than twice as large as ideal for deconvolution (Nyquist: lateral
+    emission / 4 NA, axial emission / 2 (n - sqrt(n² - NA²))): then it can put little light back. None if fine."""
+    NA, n = optics.NA, optics.immersion_index
+    lateral = optics.emission / (4 * NA)
+    axial = optics.emission / (2 * (n - (max(n * n - NA * NA, 0.0)) ** 0.5))
+    have, need = [], []
+    if pixel_size > 2 * lateral:
+        have.append(f"pixels of {pixel_size:.2f} µm"); need.append(f"{lateral:.2f}")
+    if z_spacing > 2 * axial:
+        have.append(f"slices {z_spacing:.2f} µm apart"); need.append(f"{axial:.2f}")
+    if not have:
+        return None
+    return (f"{' and '.join(have)} are coarse for deconvolution "
+            f"(ideally about {' and '.join(need)} µm at NA {NA:.2f}{', assumed' if na_estimated else ''})")
 
 
 def estimated_immersion(NA: float) -> str:
@@ -121,8 +129,8 @@ def resolve(info, cal, general, fc) -> tuple[Optics | None, list[str]]:
                        "choose it under Foci (Microscope)")]
     NA = general.numerical_aperture or f.get("NA")
     if not NA:
-        NA = estimated_na(cal.pixel_size, modality)
-        notes.append(f"NA {NA:.2f} estimated" + (" from the pixel size" if modality == "widefield" else ""))
+        NA = ASSUMED_NA
+        notes.append(f"NA {NA:.2f} assumed (not in the file)")
     if general.immersion != "from file":
         n = IMMERSION_INDEX[general.immersion]
     elif f.get("immersion_index"):

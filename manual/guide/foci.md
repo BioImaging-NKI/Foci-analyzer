@@ -53,7 +53,7 @@ A local maximum of the filtered image becomes a focus when its height is at leas
 uneven staining). The noise is the typical size of those random ups and downs inside the cells: 1.4826 times
 the median absolute deviation of the filtered image, which equals the standard deviation for pure noise but
 is hardly raised by the foci themselves. So a threshold of 8 means: eight times higher than the usual ups and
-downs. **This image** on the right of the viewer shows the noise and the threshold of the shown image.
+downs. **Image info** on the right of the viewer shows the noise and the threshold of the shown image.
 
 Because the threshold is relative to the noise, the same value works for images of different brightness or
 exposure. Lower values find more and fainter foci, but also more peaks that are only noise; higher values
@@ -194,7 +194,7 @@ focus* removes large bright blobs (debris, nucleoli, whole bright cells) that ar
   pan-nuclear staining in some cells): a cell with a noisy background then needs higher foci.
 - `fixed value`: one absolute threshold, in the units of the filtered image, for all images (*Fixed
   threshold*). The fair choice when conditions differ strongly in foci numbers, so that the noise itself
-  differs between them. **This image** shows the value that the threshold of the current image comes to,
+  differs between them. **Image info** shows the value that the threshold of the current image comes to,
   which is a good starting value.
 
 ## Settings for all foci channels (section Foci)
@@ -239,7 +239,7 @@ Foci Analyzer chooses everything else:
 
 - **The PSF** is computed from the optics: the kind of microscope, the numerical aperture, the immersion, the
   emission wavelength and, for a confocal, the excitation wavelength and the pinhole. CZI, LIF and OME-TIFF
-  files store these. What the file does not say is estimated (the numerical aperture from the pixel size, the
+  files store these. What the file does not say is assumed or estimated (the numerical aperture 1.40, the
   wavelength from the channel color), and the remarks of the image name every estimate. When even the kind
   of microscope is unknown (plain TIFF), choose it under **Microscope**. The advanced settings
   *Numerical aperture*, *Immersion* and, per foci channel, *Emission wavelength* overrule the file.
@@ -251,7 +251,9 @@ Foci Analyzer chooses everything else:
   It works on a small, bright part of the image only (a few seconds on the graphics card, about a minute on
   the processor) and does not deconvolve the image itself; press **Analyze this image** to see the result.
   Estimate on a few typical images and use one number for the whole experiment, so all conditions are
-  deconvolved alike. How it works: [How the analysis works](../reference/analysis.md#the-number-of-iterations).
+  deconvolved alike. When the best number is 1 or 2, deconvolution hardly helps the image; the note then says so,
+  and whether the pixels or slices are too large for it (more than twice the ideal size at the NA of the
+  objective; this is also said with a higher number), as when the pixel size in the file is wrong. How it works: [How the analysis works](../reference/analysis.md#the-number-of-iterations).
 - **Detect foci on image** says which image the foci are found in:
     - `deconvolved` (the default): their positions, heights (compared with the threshold) and extents all come
       from the filtered deconvolved image. **Filtered** then shows that image.
