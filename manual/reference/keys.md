@@ -26,4 +26,4 @@ On the **Analyze** page, when no text box has the focus. The keys are also shown
 | ++f11++ | Full screen on or off (on every page; also the button **Full screen** at the top right) |
 
 Mouse: wheel to zoom, drag to move, click a cell to select it. **Ctrl** + wheel: Z slice; **Alt** + wheel: time
-frame. **Ctrl** + click: add a cell to the selection or drop it; **Shift** + drag: select the cells in a box.
+frame (with only slices or only frames, both wheels step through those). **Ctrl** + click: add a cell to the selection or drop it; **Shift** + drag: select the cells in a box.

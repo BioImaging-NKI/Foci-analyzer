@@ -1,6 +1,6 @@
 # Questions and problems
 
-Something else, or none of this helps? Save a problem report (Settings page,
+Something else, or none of this helps? Save a problem report (Preferences page,
 [Problem report](../guide/settings-page.md#problem-report)) and send it to whoever helps you, or attach it
 to an issue on GitHub.
 
@@ -25,7 +25,7 @@ take seconds. Foci Analyzer starts the networks in use when the window opens, to
 
 ## Are the networks using the graphics card?
 
-The [Settings page](../guide/settings-page.md) says per network whether it runs on the graphics card or the
+The [Preferences page](../guide/settings-page.md) says per network whether it runs on the graphics card or the
 processor. StarDist always runs on the processor on Windows (fast enough; the version of TensorFlow that can
 use the graphics card is a hundred times slower there).
 

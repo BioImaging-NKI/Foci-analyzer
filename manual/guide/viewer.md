@@ -11,7 +11,8 @@ resolution that the zoom needs.
   screen pixel. *Zoom*, left of these buttons, shows the current zoom.
 - When part of the image is outside the view, an overview in the top right corner shows the whole image with
   the visible part outlined; click or drag in it to go elsewhere. Saved views leave it out.
-- **Ctrl** + wheel: the next or previous Z slice; **Alt** + wheel: the next or previous time frame.
+- **Ctrl** + wheel: the next or previous Z slice; **Alt** + wheel: the next or previous time frame. In a
+  time-lapse of single planes both step through the frames, in a stack without frames both through the slices.
 - The buttons after **View** change only what the viewer shows, not the analysis.
 - **Slice** and **Max projection** (++p++ switches): one Z slice or the brightest value over Z. A stack opens
   on its middle slice. When the foci are detected on a projection, the viewer shows that projection after
@@ -81,11 +82,13 @@ choice.
 - **Foci markers** (++m++): a dot on every focus, in the same lighter tint. The dots follow the threshold slider at once; the outlines
   when the analysis has been repeated. When zoomed in, a ring with a black and white edge marks a focus that
   colocalizes with a focus of another channel.
-- **Numbers** (++n++): the number of every cell, as in the tables, when it is large enough on the screen.
+- **Numbers** (++n++): the number of every cell, as in the tables. When zoomed out so far that more than one in
+  ten numbers in view would not fit in its cell, none are shown.
 - **Smooth outlines** (++e++): outlines as smooth lines instead of along the pixel edges. The nuclei or cells
   become splines: a neural network segments at a scale of its own, so their outlines often show the steps of
   a coarser grid, which the spline rounds off (it keeps the area of the outline). The saved overlays for Fiji
   always have these spline outlines. Only the drawing changes: the measurements use the pixels as segmented.
+  Zoomed out, outlines smaller than about 2 screen pixels are left out (the foci markers still show them).
 - **Colocalization** (++o++): colocalizing foci get a white outline with a black edge; where foci of two
   channels lie on top of each other is filled in the mix of their colors (green and red give yellow, as in a
   merged image). That fill appears from a zoom of 150%: further out it would hide the foci.

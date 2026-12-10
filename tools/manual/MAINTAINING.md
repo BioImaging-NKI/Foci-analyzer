@@ -25,7 +25,7 @@ Microsoft Edge (`channel="msedge"`): no browser download.
 | `app.html`, `app.js`, `viewer.js`: viewer, channels, overlays, selected cell, removal, Save | `guide/viewer.md`, `reference/keys.md` |
 | keys (`keydown` in `app.js`) | `reference/keys.md`, `guide/viewer.md` |
 | `static/results.js` | `guide/results.md` |
-| Settings page (`loadProgram` in `app.js`, `server.program_info`) | `guide/settings-page.md` |
+| Preferences page (`loadProgram` in `app.js`, `server.program_info`) | `guide/settings-page.md` |
 | `config.py` (labels, help, defaults) | regenerate `reference/settings.md`; `grep -rn "<label>" manual/` |
 | `models.py` CATALOG / DOCS | regenerate `reference/models.md` |
 | `pipeline.py`, `analysis.py` (methods) | `reference/analysis.md`, `help/faq.md` |
@@ -75,7 +75,7 @@ print(c.groupby("image").size().to_dict(), c.groupby("image")[["foci_ch2", "foci
 | `viewer_cells.png` | zoomed in on the largest nucleus (selected, yellow), its nearest neighbor removed (red), Numbers and Smooth outlines on |
 | `selected_cell.png` | the Selected cell section of that nucleus |
 | `results.png` | the Results page after **Analyze all images** |
-| `settings_page.png` | the Settings page (lists this computer's graphics card and paths) |
+| `settings_page.png` | the Preferences page (lists this computer's graphics card and paths) |
 | `logo.png` | copy of `src/foci_analyzer/static/logo.png` |
 | `logo-320.png` | `installer/logo-512.png` made smaller, for the home page |
 | `home_experiment.png`, `home_results.png` | 16:10 crops of `experiment.png` and `results.png` for the cards of the home page (`home_crop` in the script) |

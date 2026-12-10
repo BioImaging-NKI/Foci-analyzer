@@ -16,7 +16,7 @@ Open the [latest release](https://github.com/BioImaging-NKI/Foci-analyzer/releas
 - **Windows**: `FociAnalyzer-Setup-<version>.exe`
 - **macOS and Linux**: *Source code (zip)* or *Source code (tar.gz)*
 
-Once installed, Foci Analyzer checks for new versions itself (Settings page, *Updates*).
+Once installed, Foci Analyzer checks for new versions itself (Preferences page, *Updates*).
 
 ## Install
 
@@ -47,7 +47,7 @@ and Linux `.venv/bin/python`) runs every installed network on a made-up image.
    them (your own Cellpose environment can be given there).
 
 Images: TIFF (ImageJ, OME), Zeiss CZI, Leica LIF, Imaris IMS, Nikon ND2 and DeltaVision DV; other formats through
-Bio-Formats (installed from the Settings page); 2D, stacks, time-lapse.
+Bio-Formats (installed from the Preferences page); 2D, stacks, time-lapse.
 
 ## For developers
 
@@ -63,7 +63,7 @@ builds and tries the installers when run by hand or for a version tag.
 
 The networks live in separate environments next to the program environment: `models-env` (PyTorch: Cellpose,
 InstanSeg, Spotiflow, Trackastra) and `stardist-env` (TensorFlow 2.15: StarDist). Another Python can be given
-on the Settings page, or with `FOCI_ANALYZER_MODELS_PYTHON`.
+on the Preferences page, or with `FOCI_ANALYZER_MODELS_PYTHON`.
 
 ## License
 

@@ -86,7 +86,9 @@ class ChannelResult:
                     out["deconvolved"] = at(np.asarray(self.deconvolved, np.float32).max(0))
                 if self.filtered is not None:
                     F, div = self.filtered
-                    out["filtered"] = at(np.asarray(F, np.float32).max(0) / div)
+                    # div is a number, or per cell an image (Z or 1, Y, X): divide before the projection
+                    out["filtered"] = at(np.max(np.asarray(F, np.float32) / div, axis=0) if np.ndim(div)
+                                         else np.asarray(F, np.float32).max(0) / div)
                 self._spots = out
             if key[1:3] != (None, None):
                 _SPOTS_MADE[key] = self._spots

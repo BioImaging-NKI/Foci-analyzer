@@ -18,7 +18,7 @@ and the threshold with its slider. The advanced settings are under <b>Advanced</
 |---|---|---|---|
 | How spots are found | a filter makes spots of the *Foci size* stand out; every local maximum higher than *Threshold* × the noise is a focus | the same at several sizes in a range; each focus is found at the size where it stands out most | the neural network [Spotiflow](https://weigertlab.org/spotiflow/) finds spots and gives each a probability; those above *Spotiflow probability* are foci |
 | You set | *Foci size*, *Threshold* (and the filter) | *Foci size range*, *Threshold* | *Spotiflow probability*, the model; *Foci size* only sets the scale |
-| Needs | nothing extra | nothing extra; about 3 to 5 times the time of watershed | Spotiflow installed (Settings page) |
+| Needs | nothing extra | nothing extra; about 3 to 5 times the time of watershed | Spotiflow installed (Preferences page) |
 | Strong in | foci of one typical size, also large or irregular ones; full control; 3D | foci of very different sizes in one image: one focus per large focus, and the small ones still found; a size per focus | small, round, diffraction-limited spots (FISH-like); uneven background; little tuning |
 | Weaker in | very uneven background, spots of very different sizes | long or irregular foci (only fairly round peaks count); slower on large stacks | large or irregular foci, which are not what it was trained on |
 | Extent of a focus | grown from its peak (see *Focus extent*) | grown from its peak down to half of its own height above the background | the same way, on the filtered image at the *Foci size* |
@@ -268,7 +268,7 @@ Foci Analyzer chooses everything else:
 - **The intensities** of the foci are always measured in the raw image, so they stay comparable with
   images that were not deconvolved.
 
-It runs on the graphics card when the neural networks are installed (Settings page), else on the processor:
+It runs on the graphics card when the neural networks are installed (Preferences page), else on the processor:
 from about 15 seconds to a few minutes per channel, depending on the size of the stack. The result is kept, so
 changing the threshold or the foci size afterwards does not deconvolve again. **Deconvolved** next to **Raw**
 and **Filtered** in the viewer (++r++) shows the deconvolved image.

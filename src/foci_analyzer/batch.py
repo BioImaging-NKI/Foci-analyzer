@@ -36,7 +36,7 @@ from .experiment import ImageEntry
 from .io import read_image
 from .stages import StageCache
 
-WORKERS = 0  # images analyzed at the same time; 0 = chosen from the number of processors (Settings page)
+WORKERS = 0  # images analyzed at the same time; 0 = chosen from the number of processors (Preferences page)
 
 
 @dataclass
@@ -101,7 +101,7 @@ def segmentation_fingerprint(entry: ImageEntry, s: config.Settings) -> str | Non
 
 
 def _network(s: config.Settings) -> list:
-    """The network that segments, with its versions (an upgrade from the Settings page can change the result)."""
+    """The network that segments, with its versions (an upgrade from the Preferences page can change the result)."""
     method = s.segmentation.method
     if method not in ("cellpose", "stardist", "instanseg"):
         return []

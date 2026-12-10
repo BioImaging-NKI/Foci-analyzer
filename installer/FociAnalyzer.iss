@@ -470,7 +470,7 @@ begin
     'environment: from another Foci Analyzer (for example one installed once for everybody on a server), or ' +
     'from a venv or conda environment of your own. What was found on this computer is filled in; the arrow ' +
     'lists all that were found. Give the folder of an environment, or leave a box empty; this can be changed ' +
-    'later on the Settings page.';
+    'later on the Preferences page.';
   for i := 0 to NetCount - 1 do
   begin
     OwnLabel[i] := TNewStaticText.Create(OwnPage);

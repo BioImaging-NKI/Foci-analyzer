@@ -75,7 +75,7 @@ class SegmentationSettings:
                                  "edge has an incomplete foci count.", advanced=True)
     model: str = opt("", "Model", "The pretrained model of the network, or a model of your own (the last choice). "
                      "Cellpose 3 and Cellpose 4 models run in environments of their own; models of a network that is "
-                     "not installed are grayed out (install it on the Settings page).", catalog=True,
+                     "not installed are grayed out (install it on the Preferences page).", catalog=True,
                      when={"method": ["cellpose", "instanseg", "stardist"]})
     diameter: float = opt(0.0, "Expected diameter", "The typical diameter of the nuclei or cells. Empty (auto): Cellpose 3 "
                           "(nuclei, cyto3) estimates it first, shown under Image info; CellposeSAM (Cellpose 4) and "

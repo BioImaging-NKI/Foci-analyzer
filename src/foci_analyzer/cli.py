@@ -71,7 +71,7 @@ UNUSED_STOP = float(os.environ.get("FOCI_ANALYZER_UNUSED_STOP") or 12 * 3600)
 
 
 def own_window_wanted() -> bool:
-    """The choice on the Settings page (Program): a window of its own (the default) or a tab."""
+    """The choice on the Preferences page (Program): a window of its own (the default) or a tab."""
     try:
         home = Path(os.environ.get("FOCI_ANALYZER_HOME") or Path.home() / ".foci_analyzer")
         return bool(json.loads((home / "program.json").read_text(encoding="utf-8")).get("window", True))

@@ -36,7 +36,8 @@ Two marks compare a setting with two different things:
 - An **orange dot** before a setting: it was changed since the analysis that the Results page shows (usually the
   latest **Analyze all images**), so its results no longer fit these settings. Hover over the dot to see the
   value in that analysis; a click sets the setting back to it. While there are dots, a line above the settings
-  says so.
+  says so, with **Set all back**: all settings as in that analysis, so the viewer shows what it found again
+  (outlines, foci, numbers) without analyzing. **Undo** then brings your changes back.
 - **↺** after the name, while the mouse is on a setting: the setting differs from its **default**. Hover over it
   to see the default; a click sets the setting back to the default.
 
@@ -77,13 +78,14 @@ the nuclei or cells, without the foci. Use it to try the segmentation settings q
 foci channel works on these cells too, and **Analyze this image** afterwards does not segment again.
 
 **Live**: after the first analysis of an image, every change of a setting analyzes it again (segments it
-again, when it was segmented only).
+again, when it was segmented only). An image (or a frame of a time-lapse) that is in the results folder with the
+current settings is never analyzed again: the viewer shows what **Analyze all images** found, also when you
+go to another frame, and also when you set the settings back to those of that analysis.
 
-**Visible part only** appears for images larger than 1024 × 1024 pixels, right of **Analyze this image**: the
+**Visible part only** appears for images wider or higher than 1024 pixels, right of **Analyze this image**: the
 preview then segments, deconvolves and analyzes only the part that is visible in the viewer (a dashed frame;
-at least 1024 × 1024 pixels), which is much faster. It is on by default for images of 6 megapixels or more
-(pixels × slices, so also for a 2048 × 2048 stack); once you switch it on or off, that choice is kept for the
-next images. The nuclei or cells found are kept: as long as the segmentation settings stay the same, a part that
+at least 512 × 512 pixels), which is much faster. Every image opens with it on when it has 6 megapixels or more
+(pixels × slices, so also for a 2048 × 2048 stack), and off when smaller. The nuclei or cells found are kept: as long as the segmentation settings stay the same, a part that
 lies inside a part segmented before takes its cells from there instead of segmenting again (cells cut by the
 edge of the new part are left out, as with *Remove objects on the image edge*). The numbers can differ a little from
 those of the whole image, because the noise is estimated in that part only. **Analyze all images** always
@@ -99,7 +101,7 @@ Images that could not be analyzed are listed under the buttons when the analysis
 images with the same problem together, one problem per line.
 
 **Analyze all images** analyzes several images side by side (fewer when a neural network is used; see
-[The Settings page](settings-page.md)). A progress bar shows how far it is and about how long it will still take
+[The Preferences page](settings-page.md)). A progress bar shows how far it is and about how long it will still take
 (from the images done so far); **Cancel** in the status bar stops it. When it is done while the window is not in
 front, a short sound and a notice of the system say so (the browser asks once whether Foci Analyzer may show
 notices); the same after installing or upgrading a network.

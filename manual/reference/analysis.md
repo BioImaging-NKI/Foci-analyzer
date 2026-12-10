@@ -14,7 +14,7 @@ size and Z spacing come from the file; a stack without a Z spacing gets the pixe
 The nuclei channel, or the cell channel when one is set, is segmented:
 
 - **StarDist**, **Cellpose**, **InstanSeg**: neural networks, each in a Python environment of its own (see
-  [The Settings page](../guide/settings-page.md)). Images sampled finer than 0.25 µm per pixel are made
+  [The Preferences page](../guide/settings-page.md)). Images sampled finer than 0.25 µm per pixel are made
   smaller for the network, and the outlines are scaled back. With a cell channel, Cellpose and InstanSeg
   also get the nuclei channel. StarDist works best on nuclei of a few tens of pixels: when its nuclei come
   out smaller than 16 or larger than 120 pixels, the image is also tried at ¼, ½, 2 and 4 times that size, and

@@ -107,7 +107,7 @@ def note(text: str) -> None:
     _write(text, tag="[window]")
 
 
-HELP = "If it keeps happening, save a problem report (Settings page) and send it to whoever helps you."
+HELP = "If it keeps happening, save a problem report (Preferences page) and send it to whoever helps you."
 
 
 def explain(e: BaseException) -> str:

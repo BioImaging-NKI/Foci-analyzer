@@ -229,7 +229,7 @@ function analyzedTitle(id) {
 async function refreshAnalyzed() {
   try {
     const before = JSON.stringify(S.analyzed.settings || null);
-    S.analyzed = await (await api("/api/analyzed")).json(); renderImages();
+    S.analyzed = await (await api("/api/analyzed")).json(); renderImages(); markLegend();
     if (JSON.stringify(S.analyzed.settings || null) !== before) renderSettings();  // other marks: a new run
   } catch { /* not important */ }
 }
@@ -280,11 +280,14 @@ function adoptSettings(server) {
   if (redraw) renderSettings();
 }
 function settingsChanged(delay = 300, full = false) {
-  clearTimeout(changeTimer); checkSettings();
+  clearTimeout(changeTimer); checkSettings(); settingsBefore = null;
   changeTimer = setTimeout(async () => {
     updateChannelColors(); renderOverlays(); syncMode(); segmentLabel();
     // the preview request also saves the settings; Live repeats what was done last (segmenting only, or all)
-    if (V.id && V.preview && $("live").checked) return runPreview(full ? false : lastKind());
+    if (V.id && V.preview && $("live").checked) {
+      if (await loadStored(true)) { refreshAnalyzed(); return; }  // back at the settings of the analysis in the results folder
+      return runPreview(full ? false : lastKind());
+    }
     try {
       adoptSettings(await (await api("/api/settings", { settings: S.settings })).json());
       status(V.id ? "Settings saved · press Analyze this image (A) to see their effect" : "Settings saved");
@@ -343,11 +346,41 @@ function changeMarks(fields, group, sectionKey, index) {
 // settings says so whenever a dot is shown.
 function markLegend() {
   const legend = $("mark-legend"), n = $("settings").querySelectorAll(".mark.run").length;
-  legend.hidden = !n;
-  if (!n) return;
+  const differs = !!(S.analyzed && S.analyzed.settings && !S.analyzed.current);
+  const of = S.analyzed && S.analyzed.when ? ` of ${S.analyzed.when}` : "";
+  if (!differs && settingsBefore) {  // just set back: the changes can be had again
+    legend.hidden = false;
+    legend.replaceChildren(`The settings of the analysis${of} (Results page) are in use again. `,
+      el("button", { class: "small-btn", textContent: "Undo", title: "The settings as they were before Set all back", onclick: undoSetBack }));
+    return;
+  }
+  legend.hidden = !n && !differs;
+  if (legend.hidden) return;
+  const back = el("button", { class: "small-btn", textContent: "Set all back", title: `Use the settings of the analysis${of} on the Results page again: the viewer then shows what it found (outlines, foci) for the images it analyzed, without analyzing again. Undo brings your changes back.`, onclick: setAllBack });
   legend.replaceChildren(el("span", { class: "mark run static" }),
-    ` ${n === 1 ? "A setting differs" : `${n} settings differ`} from the analysis${S.analyzed.when ? ` of ${S.analyzed.when}` : ""} (Results page); click a dot to set it back. `,
-    el("span", { class: "reset-sample", textContent: "↺" }), " (pointing at a setting): back to the default.");
+    n ? ` ${n === 1 ? "A setting differs" : `${n} settings differ`} from the analysis${of} (Results page); click a dot to set it back, or `
+      : ` The settings differ from the analysis${of} (Results page): `, back,
+    n ? el("span", {}, ". ", el("span", { class: "reset-sample", textContent: "↺" }), " (pointing at a setting): back to the default.") : "");
+}
+// Set all back: the settings of the analysis on the Results page; Undo: the settings before that
+var settingsBefore = null;  // var: markLegend can run before this line
+async function setAllBack() {
+  const before = JSON.parse(JSON.stringify(S.settings));
+  try {
+    const s = await (await api("/api/results/use-settings", {})).json();
+    settingsBefore = before;
+    useAnalysisSettings(s);
+    status(`The settings of the analysis${S.analyzed.when ? ` of ${S.analyzed.when}` : ""} are in use again`);
+  } catch (e) { status(e.message, true); }
+}
+function undoSetBack() {
+  if (!settingsBefore) return;
+  S.settings = settingsBefore; settingsBefore = null;
+  renderSettings(); settingsChanged(0);
+}
+function useAnalysisSettings(settings) {  // the viewer shows what that analysis found in the image
+  S.settings = settings; renderSettings(); updateChannelColors(); segmentLabel(); refreshAnalyzed();
+  V.preview = null; V.cand = []; renderCellColor(); syncMode(); syncLayers(); previewInfo(); loadStored();
 }
 // the model of each segmentation method: switching the method takes its own model back (its default at first)
 // and every model its own Expected diameter: a model not used before starts at auto (0). Both kept for next time.
@@ -393,7 +426,7 @@ function modelControl(f, group, id, sectionKey, index) {
     if (e.target.value === OWN) { own.hidden = false; path.focus(); } else { own.hidden = true; save(e.target.value); renderSettings(); } } },
   list.map((m) => el("option", { value: m.name, disabled: !installed(m.network) && m.name !== v,
     textContent: m.label + (installed(m.network) ? (m.name === "cpsam_v2" && S.gpu && S.gpu.cellpose4 === false ? " · slow without a modern graphics card" : "")
-      : m.network === "cellpose3" && installed("cellpose") ? " · needs Cellpose 3" : " · not installed (Settings page)") })),
+      : m.network === "cellpose3" && installed("cellpose") ? " · needs Cellpose 3" : " · not installed (Preferences page)") })),
   el("option", { value: OWN, textContent: "Own model…" }));
   sel.value = known ? v : OWN;
   sel.title = known ? list.find((m) => m.name === v).label : "Own model";  // the box is narrow: the whole name
@@ -645,9 +678,9 @@ async function openImage(id, analyze = false) {
     $("viewer-empty").hidden = true; showCell(null);
     // offered when the visible part can be smaller than the image (it is at least 1024 × 1024 pixels); on by
     // default for a large image or stack, or as chosen last
-    const offered = info.width > PART_MIN || info.height > PART_MIN, chosen = store("fa.part");
+    const offered = info.width > PART_OFFER || info.height > PART_OFFER;
     $("part-wrap").hidden = !offered;
-    $("part").checked = offered && (typeof chosen === "boolean" ? chosen : info.width * info.height * info.slices >= LARGE);
+    $("part").checked = offered && info.width * info.height * info.slices >= LARGE;
     viewer.setImage(info.width, info.height); viewer.pixelSize = info.pixel_size; viewer.unit = info.unit;
     renderCellColor(); renderColorMode(); renderChannels(); syncMode(); syncLayers(); viewer.fit(); status("");
     previewInfo();
@@ -670,15 +703,15 @@ function saveDisplay() {
   if (V.info) store("fa.display", { n: V.info.channels, dtype: V.info.dtype, scale: V.info.scale, ch: V.ch.map((c) => ({ on: c.on, lo: c.lo, hi: c.hi })) });
 }
 // the result of the last batch run for this image and frame, when it used the current settings
-async function loadStored() {
-  const id = V.id, t = V.t;
+async function loadStored(replace = false) {  // replace: also when an analysis is shown
+  const id = V.id, t = V.t, shown = V.preview;
   if (!id) return;
   try {
     const r = await (await api("/api/preview", { path: id, t, settings: S.settings, stored: true })).json();
-    if (!r.stored || id !== V.id || t !== V.t || V.preview) return false;
+    if (!r.stored || id !== V.id || t !== V.t || V.preview !== (replace ? shown : null)) return false;
     const cand = await Promise.all(r.channels.map(async (ch) =>
       new Float32Array(await (await api(`/api/candidates?path=${encodeURIComponent(id)}&t=${t}&ch=${ch.channel}`)).arrayBuffer())));
-    if (id !== V.id || t !== V.t || V.preview) return;
+    if (id !== V.id || t !== V.t || V.preview !== (replace ? shown : null)) return false;
     V.preview = r; V.cand = cand; followDetection(r);
     if (V.filtered) renderChannels(); renderCellColor(); syncMode(); syncLayers(); previewInfo();
     status(`From the analysis on the Results page (same settings) · ${r.cells} cells`);
@@ -810,7 +843,8 @@ viewer.onview = () => {
 
 // For a large image the preview can be limited to what is visible (the part is fixed when the analysis starts).
 const LARGE = 6e6;  // pixels (× slices): from here on "Visible part only" is on by default
-const PART_MIN = 1024;  // pixels: the visible part is made at least this wide and high (enough for the noise)
+const PART_MIN = 512;  // pixels: the visible part is made at least this wide and high (enough for the noise)
+const PART_OFFER = 1024;  // pixels: Visible part only is offered for images wider or higher than this
 function visiblePart() {
   if (!V.info || $("part-wrap").hidden || !$("part").checked) return null;
   const { s, tx, ty } = viewer.view, [w, h] = viewer.size();
@@ -1248,14 +1282,18 @@ function setT(t) {
   t = Math.min(V.info.frames - 1, Math.max(0, t)); if (t === V.t) return;
   const had = V.preview && { kind: lastKind() };
   V.t = t; $("t").value = t; V.preview = null; V.cand = []; V.sel = 0; V.multi.clear(); if (V.filtered) renderChannels(); renderCellColor(); syncMode(); syncLayers(); previewInfo(); selectCell(0, null);
-  // with Live on, a frame of an image that was analyzed in the viewer is analyzed too (unless a batch run has it)
-  if (had && $("live").checked) runPreview(had.kind);
-  else loadStored().then((ok) => { if (!ok && t === V.t && !V.preview && $("live").checked && viewed[V.id]) runPreview(); });
+  // the analysis in the results folder (with the current settings) is shown when there is one; else, with Live
+  // on, a frame of an image that was analyzed in the viewer is analyzed too
+  loadStored().then((ok) => { if (!ok && t === V.t && !V.preview && $("live").checked && (had || viewed[V.id])) runPreview(had ? had.kind : false); });
 }
 $("mode").addEventListener("click", (e) => { if (e.target.dataset.mode) setMode(e.target.dataset.mode); });
 $("z").addEventListener("input", (e) => setZ(+e.target.value));
 $("t").addEventListener("change", (e) => setT(+e.target.value));
-viewer.onstep = (axis, d) => axis === "z" ? stepZ(d) : setT(V.t + d);
+viewer.onstep = (axis, d) => {  // Ctrl + wheel: Z, Alt + wheel: T; with only one of the two, both wheels step that one
+  if (V.info && axis === "z" && V.info.slices === 1) axis = "t";
+  else if (V.info && axis === "t" && V.info.frames === 1) axis = "z";
+  if (axis === "z") stepZ(d); else setT(V.t + d);
+};
 // play through the time frames, 4 per second, round and round
 let playing = null;
 function play(on) {
@@ -1269,7 +1307,6 @@ $("t-play").onclick = () => play(!playing);
 $("fit").onclick = () => viewer.fit();
 $("zoom100").onclick = () => viewer.zoomTo(1);
 $("image-select").onchange = (e) => openImage(e.target.value);
-$("part").onchange = (e) => store("fa.part", e.target.checked);  // kept for the next images
 $("analyze-now").onclick = () => runPreview();
 $("segment-now").onclick = () => runPreview(true);
 segmentLabel();
@@ -1467,12 +1504,12 @@ function settingsProblems() {
     const entry = (S.catalog.models[seg.method] || []).find((m) => m.name === seg.model);
     const net = entry ? entry.network : seg.method;
     const name = { stardist: "StarDist", cellpose: "Cellpose", cellpose3: "Cellpose 3", cellpose4: "Cellpose 4", instanseg: "InstanSeg" }[net];
-    if (name && !installed(net)) out.cells.push(`${name} is not installed: install it on the Settings page, or choose another Method (Nuclei / cells)`);
+    if (name && !installed(net)) out.cells.push(`${name} is not installed: install it on the Preferences page, or choose another Method (Nuclei / cells)`);
     if (seg.method === "stardist" && img.nuclei_channel && img.cell_channel)
       out.cells.push("StarDist uses one channel: choose Cellpose or InstanSeg for cells with their nuclei, or set the Nuclei channel or the Cell channel to none");
     if (seg.method === "labels from file" && !String(seg.labels_folder || "").trim()) out.cells.push("Labels from file: choose the Labels folder (Nuclei / cells)");
   }
-  if ((s.foci || []).some((f) => f.method === "spotiflow") && !installed("spotiflow")) out.foci.push("Spotiflow is not installed: install it on the Settings page, or choose another foci method");
+  if ((s.foci || []).some((f) => f.method === "spotiflow") && !installed("spotiflow")) out.foci.push("Spotiflow is not installed: install it on the Preferences page, or choose another foci method");
   const n = V.info && V.info.channels;
   if (n) {
     const have = `this image has only ${n} channel${n === 1 ? "" : "s"}`;
@@ -1664,7 +1701,7 @@ $("cancel").onclick = async () => {
 };
 
 // ---------------------------------------------------------------- settings page
-function goBioformats() {  // the Bio-Formats card of the Settings page, for files that need it
+function goBioformats() {  // the Bio-Formats card of the Preferences page, for files that need it
   showPage("settings");
   const card = $("bioformats-card");
   card.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -1686,7 +1723,7 @@ function renderBioformats(p) {
 
 let programSeq = 0, envRedraw = null;
 async function loadProgram(change) {
-  status("Asking the networks which versions they have…", false, -1);
+  status(change && change.ask_again ? "Asking the networks which versions they have…" : "Reading the networks…", false, -1);
   const seq = ++programSeq;
   try {
     const p = await (await api("/api/program", change)).json();
@@ -1765,6 +1802,7 @@ function envFinder(p, inputs, apply) {
     el("div", { class: "row" },
       el("button", { textContent: "Find environments", title: "Look for environments with networks on this computer: other Foci Analyzer installations and conda environments", onclick: () => searchEnvs({}) }),
       el("button", { textContent: "Look in a folder…", title: "Choose a folder: an environment, or a folder that holds environments", onclick: () => searchEnvs({ browse: true }) }),
+      el("button", { textContent: "Ask the networks again", title: "The versions and the graphics card of every network are remembered, also after a restart, and asked again by themselves when something is installed in their environment. This asks them now.", onclick: () => loadProgram({ ask_again: true }) }),
       helpIcon("Instead of installing the networks for every user, use them from another environment: for example a Foci Analyzer installed once with its networks in a shared folder (D:/FociAnalyzer) on a server, or a conda environment with Cellpose. Use takes all networks of that environment; a network button takes only that one. When a network is found in several environments, choose the one you want.")),
     rows.length ? el("table", { class: "env-table" }, el("thead", {}, el("tr", {}, ["Environment", "Found in", "Networks (click one to use only that)", ""].map((h) => el("th", { textContent: h })))),
       el("tbody", {}, ...rows)) : envFound ? el("div", { class: "muted", textContent: `No environments with networks found${envFound.folder ? ` in ${envFound.folder}` : " on this computer"}.` }) : "");
@@ -1833,8 +1871,8 @@ async function installNetwork(name, label, body = { network: name }) {
       const log = $(name === "bioformats" ? "bioformats-log" : "program-log");
       if (log) { log.hidden = false; log.textContent = st.lines.join("\n"); log.scrollTop = log.scrollHeight; }
       if (st.running) { status(`Installing ${label}… ${st.lines.at(-1) || ""}`, false, -1); setTimeout(poll, 1500); return; }
-      status(st.ok ? `${label} is installed` : `Installing ${label} failed: see the messages on the Settings page`, !st.ok);
-      tellDone(st.ok ? `${label} is installed` : `Installing ${label} failed`, st.ok ? "Foci Analyzer can use it now." : "See the messages on the Settings page.");
+      status(st.ok ? `${label} is installed` : `Installing ${label} failed: see the messages on the Preferences page`, !st.ok);
+      tellDone(st.ok ? `${label} is installed` : `Installing ${label} failed`, st.ok ? "Foci Analyzer can use it now." : "See the messages on the Preferences page.");
       loadProgram();
       if (st.ok && name === "bioformats") scan();  // the files that needed it are images now
     } catch (e) { status(e.message, true); }
@@ -1984,7 +2022,7 @@ $("upd-check").onclick = async () => {
   } catch (e) { status(e.message, true); }
 };
 
-// ---------------------------------------------------------------- the problem report (Settings page)
+// ---------------------------------------------------------------- the problem report (Preferences page)
 async function problemReport() {
   status("Collecting the problem report (asks the networks and the graphics card)…", false, -1);
   const text = await (await api("/api/report")).text();
@@ -2053,10 +2091,7 @@ initResults({
   // another run on the Results page: the marks in the settings and the checks in the image list follow it
   runChanged: () => refreshAnalyzed(),
   // its settings: the viewer shows what that run found in the image
-  useSettings: (settings) => {
-    S.settings = settings; renderSettings(); updateChannelColors(); segmentLabel(); refreshAnalyzed();
-    V.preview = null; V.cand = []; renderCellColor(); syncMode(); syncLayers(); previewInfo(); loadStored();
-  },
+  useSettings: (settings) => { settingsBefore = null; useAnalysisSettings(settings); },
 });
 (async () => {
   try {

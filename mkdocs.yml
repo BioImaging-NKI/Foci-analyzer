@@ -46,7 +46,7 @@ nav:
       - Foci detection: guide/foci.md
       - The viewer: guide/viewer.md
       - The Results page: guide/results.md
-      - The Settings page: guide/settings-page.md
+      - The Preferences page: guide/settings-page.md
       - The results folder: guide/output-folder.md
   - Reference:
       - All settings: reference/settings.md

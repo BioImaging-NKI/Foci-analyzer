@@ -1,5 +1,5 @@
 """Which versions to install in the network environments: the newest PyTorch that fits this computer's
-graphics card, and upgrades of the networks from the Settings page. Only the standard library (install.py runs
+graphics card, and upgrades of the networks from the Preferences page. Only the standard library (install.py runs
 with nothing else).
 
 PyTorch comes from its own download site, one build per CUDA version (cu126, cu128, ...) or for the processor

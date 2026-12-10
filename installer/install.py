@@ -33,7 +33,7 @@ NETWORKS = ("stardist", "cellpose", "cellpose4", "instanseg", "spotiflow", "trac
 TORCH_NETWORKS = ("cellpose", "instanseg", "spotiflow", "trackastra")
 WINDOWS, MAC = sys.platform == "win32", sys.platform == "darwin"
 # versions tested together; a newer TensorFlow is a hundred times slower on Windows. PyTorch: the newest that
-# fits the graphics card (versions.py); the networks can be upgraded later from the Settings page
+# fits the graphics card (versions.py); the networks can be upgraded later from the Preferences page
 PACKAGES = {"cellpose": ["cellpose==3.1.1.3"], "instanseg": ["instanseg-torch==0.1.2"],
             "spotiflow": ["spotiflow==0.6.5", "csbdeep"], "trackastra": ["trackastra==0.5.6"]}
 CELLPOSE4 = ["cellpose==4.2.1.1"]  # its own environment: Cellpose 3 and 4 cannot be installed together

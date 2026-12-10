@@ -107,7 +107,7 @@ def test_bioformats_not_installed(tmp_path, monkeypatch):
     p = tmp_path / "a.oib"
     p.write_bytes(b"x")
     assert ".oib" in EXTENSIONS
-    with pytest.raises(bioformats.NotInstalled, match="Settings page"):
+    with pytest.raises(bioformats.NotInstalled, match="Preferences page"):
         read_image(p)
     images, remarks = experiment.scan([experiment.Condition("c", [str(tmp_path)], "*", False)])
     assert not images and any("Bio-Formats, which is not installed" in r for r in remarks)

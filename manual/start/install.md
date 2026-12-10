@@ -13,7 +13,7 @@ the driver version and the generation of the card, chooses the build for the new
 (CUDA 12 needs a driver of version 528 or newer, CUDA 13 version 580), and then runs a test on the card. When
 that fails it installs the tested PyTorch 2.6 (CUDA 12.4) instead. Without an NVIDIA card it installs PyTorch
 for the processor. The networks themselves come in tested versions. The
-[Settings page](../guide/settings-page.md) shows what each network uses, and can upgrade them later.
+[Preferences page](../guide/settings-page.md) shows what each network uses, and can upgrade them later.
 
 ## Download
 
@@ -73,7 +73,7 @@ On a Mac with an Intel processor, CZI files cannot be read.
 
 ## Adding networks later
 
-On the [Settings page](../guide/settings-page.md), a network that is not installed has an **Install**
+On the [Preferences page](../guide/settings-page.md), a network that is not installed has an **Install**
 button. You can also point Foci Analyzer to a Python environment of your own there.
 
 ## Removing

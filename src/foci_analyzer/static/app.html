@@ -15,7 +15,7 @@
     <button data-page="experiment" class="on">Experiment</button>
     <button data-page="analyze">Analyze</button>
     <button data-page="results">Results</button>
-    <button data-page="settings">Settings</button>
+    <button data-page="settings">Preferences</button>
   </nav>
   <button id="fullscreen" title="Use the whole screen (F11). Esc or F11 goes back.">Full screen</button>
   <button id="theme" title="Dark, as the computer (auto), or light">Theme: dark</button>
@@ -85,7 +85,7 @@
       <span id="image-nav"><button id="image-prev" class="icon-btn" title="Previous image (Page Up)" aria-label="Previous image">&#x2039;</button><select id="image-select" title="Image"></select><button id="image-next" class="icon-btn" title="Next image (Page Down)" aria-label="Next image">&#x203A;</button></span>
       <button id="segment-now" title="Find only the nuclei or cells of the shown image, without the foci, to try the segmentation settings quickly (key S). Estimate works on them too. Nothing is written to the results folder."><span id="segment-label">Segment nuclei</span> <kbd>S</kbd></button>
       <button id="analyze-now" class="primary" title="Analyze the shown image with the current settings and show the result in the image (key A). Nothing is written to the results folder.">Analyze this image <kbd>A</kbd></button>
-      <label id="part-wrap" hidden title="For images larger than 1024 × 1024 pixels: segment or analyze (and deconvolve) only the part that is visible in the viewer when the button is pressed, at least 1024 × 1024 pixels, which is much faster. On by default for large images and stacks; your choice is kept for the next images. The numbers can differ a little from those of the whole image, because the noise is then estimated in that part only. Cells found before with the same settings are kept: a part inside a part segmented before is not segmented again. Analyze all images always uses whole images."><input type="checkbox" id="part"> Visible part only</label>
+      <label id="part-wrap" hidden title="For images wider or higher than 1024 pixels: segment or analyze (and deconvolve) only the part that is visible in the viewer when the button is pressed, at least 512 × 512 pixels, which is much faster. On when a large image or stack opens. The numbers can differ a little from those of the whole image, because the noise is then estimated in that part only. Cells found before with the same settings are kept: a part inside a part segmented before is not segmented again. Analyze all images always uses whole images."><input type="checkbox" id="part"> Visible part only</label>
       <label title="After the first analysis of an image: repeat it after every change of a setting (key L)"><input type="checkbox" id="live" checked> Live <kbd>L</kbd></label>
       </div>
       <!-- what the viewer shows: changes nothing in the analysis -->

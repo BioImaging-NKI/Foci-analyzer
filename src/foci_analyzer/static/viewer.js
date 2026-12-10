@@ -346,6 +346,27 @@ export class Viewer {
     ctx.drawImage(this.canvas, 0, 0); ctx.drawImage(this.top, 0, 0);
     return out.toDataURL("image/png");
   }
+  // all outlines of a set as one path in image pixels, for a zoom level: points closer together than about half a
+  // screen pixel are left out, and outlines smaller than 2 screen pixels too (the markers still show those foci)
+  _overview(polys, s) {
+    const lod = Math.round(Math.log2(s) * 2) / 2, k = Math.pow(2, lod);
+    this._paths = this._paths || new WeakMap();
+    const have = this._paths.get(polys);
+    if (have && have.lod === lod) return have.path;
+    const path = new Path2D(), tol = 0.5 / k;
+    for (const poly of polys) {
+      const b = poly.bb, p = poly.pts;
+      if (Math.max(b[2] - b[0], b[3] - b[1]) * k < 2) continue;
+      let lx = p[0], ly = p[1]; path.moveTo(lx, ly);
+      for (let i = 2; i < p.length; i += 2) {
+        if (Math.abs(p[i] - lx) < tol && Math.abs(p[i + 1] - ly) < tol && i < p.length - 2) continue;
+        lx = p[i]; ly = p[i + 1]; path.lineTo(lx, ly);
+      }
+      path.closePath();
+    }
+    this._paths.set(polys, { lod, path });
+    return path;
+  }
   _top(dpr, cw, ch) {
     const ctx = this.top.getContext("2d"); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, cw, ch);
     if (!this.W) return;
@@ -361,6 +382,16 @@ export class Viewer {
     ctx.lineJoin = "round";
     for (const sh of this.shapes) {
       if (!sh.on || !sh.polys) continue;
+      if (s <= 1 && !sh.only) {  // zoomed out: most outlines are in view; one path in image pixels, made once per zoom level
+        const path = this._overview(sh.polys, s);
+        ctx.setTransform(dpr * s, 0, 0, dpr * s, dpr * tx, dpr * ty);
+        if (sh.fill) { ctx.fillStyle = sh.fill; ctx.fill(path, "evenodd"); }
+        ctx.setLineDash((sh.dash || []).map((d) => d / s));
+        if (sh.halo) { ctx.strokeStyle = "#000"; ctx.lineWidth = (sh.width + sh.halo) / s; ctx.stroke(path); }
+        ctx.strokeStyle = sh.stroke; ctx.lineWidth = sh.width / s; ctx.stroke(path);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        continue;
+      }
       const path = new Path2D(); let any = false;
       for (const poly of sh.polys) {
         const b = poly.bb;
@@ -376,7 +407,13 @@ export class Viewer {
     ctx.setLineDash([]);
     // the number of every cell that is large enough on the screen
     const nb = this.numbers;
-    if (nb && nb.on && nb.polys) {
+    let fit = 0, small = 0;  // when a share of the numbers in view would not fit, none are shown (not a random few)
+    if (nb && nb.on && nb.polys) for (const poly of nb.polys) {
+      const b = poly.bb;
+      if (b[2] < vx0 || b[0] > vx1 || b[3] < vy0 || b[1] > vy1) continue;
+      if (Math.min(b[2] - b[0], b[3] - b[1]) * s < 16) small++; else fit++;
+    }
+    if (nb && nb.on && nb.polys && small <= 0.1 * (fit + small)) {
       ctx.font = "600 12px system-ui, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
       ctx.lineWidth = 3; ctx.strokeStyle = "rgba(0,0,0,.85)";
       for (const poly of nb.polys) {

@@ -72,6 +72,19 @@ else:
 """
 
 
+def _env_stamp(py: str) -> list:
+    """What changes when something is installed in the environment of this python: the times of its python and
+    of its packages folder(s)."""
+    exe = Path(py)
+    out = []
+    for f in [exe, *[d for base in {exe.parent, exe.parent.parent} for d in [base / "Lib" / "site-packages", *base.glob("lib/python3*/site-packages")]]]:
+        try:
+            out.append([str(f), f.stat().st_mtime_ns])
+        except OSError:
+            pass
+    return out
+
+
 def home() -> Path:
     """Where the window keeps its last settings and experiment."""
     return Path(os.environ.get("FOCI_ANALYZER_HOME") or Path.home() / ".foci_analyzer")
@@ -224,7 +237,7 @@ class App:
         threading.Thread(target=go, daemon=True).start()
 
     def program_info(self) -> dict:
-        """For the Settings page: which networks there are, from which Python, and whether they use the GPU."""
+        """For the Preferences page: which networks there are, from which Python, and whether they use the GPU."""
         asked: dict[str, dict] = {}
         rows = []
         # While a network is installed, its environment is not asked: a network process started now would
@@ -233,10 +246,7 @@ class App:
         for op in [] if busy else models.NETWORKS:
             py = models.python_for(op)
             if py not in asked:
-                try:
-                    asked[py] = models.versions(py) if py else {"error": "no Python with the networks"}
-                except ValueError as e:
-                    asked[py] = {"error": str(e)}
+                asked[py] = self._versions(py) if py else {"error": "no Python with the networks"}
             info = asked[py]
             version = info.get({"instanseg": "instanseg-torch", "cellpose4": "cellpose"}.get(op, op))
             error = info.get("error")
@@ -258,7 +268,7 @@ class App:
                 "bioformats": {"installed": bioformats.installed(), "python": bioformats.python(),
                                "version": None if busy else bioformats.version()}}
 
-    # ---- installing a network from the Settings page (installer/install.py --networks-only)
+    # ---- installing a network from the Preferences page (installer/install.py --networks-only)
     @staticmethod
     def _installer() -> tuple[str, str, str] | None:
         """(uv, install.py, the program folder) when networks can be installed from the window."""
@@ -366,7 +376,38 @@ class App:
             models.stop_all()
         batch.WORKERS = int(self.program.get("workers", 0) or 0)
 
+    # What the networks of an environment answered (versions, graphics card) is kept in versions.json in the home
+    # folder, also after a restart, and asked again only when the environment changed: its packages folder (a
+    # package installed, updated or removed) or its python, the GPU option, or Foci Analyzer's version.
+    def _versions(self, py: str) -> dict:
+        stamp = _env_stamp(py) + [bool(self.program.get("gpu", True)), __version__]
+        cache_file = home() / "versions.json"
+        try:
+            cache = json.loads(cache_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            cache = {}
+        if py in cache and cache[py].get("stamp") == stamp and not getattr(self, "_ask_again", False):
+            return cache[py]["info"]
+        try:
+            info = models.versions(py)
+        except ValueError as e:
+            return {"error": str(e)}  # not kept: asked again next time
+        if not info.get("error"):
+            cache[py] = {"stamp": stamp, "info": info}
+            try:
+                home().mkdir(parents=True, exist_ok=True)
+                cache_file.write_text(json.dumps(cache), encoding="utf-8")
+            except OSError:
+                pass
+        return info
+
     def set_program(self, body: dict) -> dict:
+        if body.get("ask_again"):  # the button on the page: ask every environment again
+            self._ask_again = True
+            try:
+                return self.program_info()
+            finally:
+                self._ask_again = False
         pythons = body.get("pythons") if isinstance(body.get("pythons"), dict) else {}
         try:
             workers = max(0, min(32, int(body.get("workers", self.program.get("workers", 0)) or 0)))
@@ -1159,13 +1200,13 @@ class App:
             op = models.network_of(seg.method, seg.model)
             if not have.get(op):
                 warnings.append(f"{seg.method.capitalize() if seg.method != 'stardist' else 'StarDist'} is not installed "
-                                "(Settings page): the nuclei or cells cannot be found")
+                                "(Preferences page): the nuclei or cells cannot be found")
         if nuclei and seg.method == "labels from file" and not (seg.labels_folder and Path(seg.labels_folder).is_dir()):
             warnings.append("Segmentation 'labels from file': the labels folder is not set or does not exist")
         if any(f.method == "spotiflow" for f in s.foci) and not have.get("spotiflow"):
-            warnings.append("Spotiflow is not installed (Settings page): its foci channels cannot be analyzed")
+            warnings.append("Spotiflow is not installed (Preferences page): its foci channels cannot be analyzed")
         if s.timelapse.tracking == "trackastra" and not have.get("trackastra"):
-            warnings.append("Trackastra is not installed (Settings page): the cells cannot be tracked with it")
+            warnings.append("Trackastra is not installed (Preferences page): the cells cannot be tracked with it")
         chans = [f.channel for f in s.foci]
         for c in sorted({c for c in chans if chans.count(c) > 1}):
             warnings.append(f"channel {c} is analyzed for foci more than once")

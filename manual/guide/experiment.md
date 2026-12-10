@@ -57,7 +57,7 @@ Olympus `.oib`, `.oif`, `.oir` and `.vsi`, Huygens and other `.ics`, Zeiss `.zvi
 and `.stk`, Slidebook `.sld`, Volocity `.mvd2`, Abberior `.obf` and `.msr`, Gatan `.dm3` and `.dm4`, Hamamatsu
 `.ndpi` and `.dcimg`, and more. Bio-Formats runs in Java and is not installed with Foci Analyzer. When files in
 the experiment need it, the image list says so with a button **Install Bio-Formats…**, which leads to the
-Settings page. Installing takes a minute or two and about 120 MB (Java included); the files then appear in the
+Preferences page. Installing takes a minute or two and about 120 MB (Java included); the files then appear in the
 list. The pixel size, the channel colors and the microscope optics come from the OME metadata that
 Bio-Formats gives.
 

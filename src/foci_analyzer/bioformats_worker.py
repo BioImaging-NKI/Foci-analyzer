@@ -51,7 +51,7 @@ def _jvm():
     import jpype
     if not _jvm_started:
         if not JAR.is_file() or not JAVA_HOME_FILE.is_file():
-            raise RuntimeError("Bio-Formats is not set up: install it again on the Settings page")
+            raise RuntimeError("Bio-Formats is not set up: install it again on the Preferences page")
         home = JAVA_HOME_FILE.read_text(encoding="utf-8").strip()
         os.environ["JAVA_HOME"] = home
         jvm = next((str(p) for p in (Path(home) / "bin" / "server" / "jvm.dll", Path(home) / "lib" / "server" / "libjvm.so",

@@ -1,9 +1,9 @@
 """Bio-Formats (Java) for the file types Foci Analyzer has no reader of its own for.
 
 Bio-Formats runs in a process of its own (bioformats_worker.py) with the Python of the environment `bioformats-env`
-next to the program environment, which holds JPype, a Java runtime and the Bio-Formats jar. The Settings page installs
+next to the program environment, which holds JPype, a Java runtime and the Bio-Formats jar. The Preferences page installs
 it (`install`); a file that needs it while it is not installed gives `NotInstalled`, which the window turns into a
-pointer to the Settings page.
+pointer to the Preferences page.
 """
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ class NotInstalled(ValueError):
 
     def __init__(self, path: str | Path):
         super().__init__(f"{Path(path).suffix} files are read with Bio-Formats, which is not installed: install it on "
-                         "the Settings page (Bio-Formats, about 120 MB)")
+                         "the Preferences page (Bio-Formats, about 120 MB)")
 
 
 def target() -> Path:

@@ -75,7 +75,7 @@ def render_models() -> str:
     lines = ["<!-- Made by tools/manual/gen_reference.py from models.py: do not edit by hand. -->", "",
              "# Models", "",
              ("The pretrained models that the **Model** lists offer, per network. A model needs its network to be "
-             "installed (see [The Settings page](../guide/settings-page.md)); models of a network that is not "
+             "installed (see [The Preferences page](../guide/settings-page.md)); models of a network that is not "
              "installed are grayed out. *Own model…*, at the bottom of every list, takes the folder or file of a "
              "model you trained yourself."), ""]
     names = {"stardist": "StarDist", "cellpose": "Cellpose", "instanseg": "InstanSeg", "spotiflow": "Spotiflow"}

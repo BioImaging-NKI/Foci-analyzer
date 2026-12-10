@@ -148,3 +148,8 @@ def test_bright_spots_for_the_contrast():
     flat = pl.ChannelResult(3, "watershed", 1.0, 8.0, 1.0, "× noise", np.zeros((0, 3)), np.zeros(0), np.zeros(0))
     flat.raw = np.zeros((1, 64, 64), np.float32)
     assert flat.spots() is None
+    # the noise per cell: the divisor is an image (1, Y, X), also for a stack
+    per = pl.ChannelResult(4, "multi-scale", 1.0, 8.0, 1.0, "× noise", np.zeros((0, 3)), np.zeros(0), np.zeros(0))
+    stack = np.repeat(raw, 3, axis=0)
+    per.raw, per.filtered = stack, (stack - 100, np.full((1, 256, 256), 2.0, np.float32))
+    assert per.spots()["filtered"] == pytest.approx(sp["filtered"], rel=1e-3)

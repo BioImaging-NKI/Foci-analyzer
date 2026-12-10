@@ -25,8 +25,8 @@ from scipy import ndimage as ndi
 NETWORK_PIXEL = 0.25  # µm: images sampled finer than this are made smaller for the networks
 
 _workers: dict[str, Worker] = {}
-_pythons: dict[str, str] = {}  # chosen on the Settings page: "all" and, per network, another Python
-USE_GPU = True  # the Settings page can make the networks run on the processor
+_pythons: dict[str, str] = {}  # chosen on the Preferences page: "all" and, per network, another Python
+USE_GPU = True  # the Preferences page can make the networks run on the processor
 NETWORKS = ("cellpose", "cellpose4", "stardist", "instanseg", "spotiflow", "trackastra")
 # The pretrained models offered in the window, per network: (name, description, what it needs). The empty
 # name is the default of the method. Cellpose: "cellpose" runs on any version (Cellpose 4 then uses cpsam),
@@ -103,7 +103,7 @@ def _major(version: str | None) -> int:
 
 def gpu_ready() -> dict[str, bool]:
     """Per network whether it will run on the graphics card: a CUDA build of PyTorch (or a Mac with Apple
-    Silicon) and the graphics card switched on (Settings page). StarDist uses TensorFlow: on the processor on
+    Silicon) and the graphics card switched on (Preferences page). StarDist uses TensorFlow: on the processor on
     Windows and macOS."""
     mac = sys.platform == "darwin" and platform.machine() == "arm64"
     out = {}
@@ -278,7 +278,7 @@ def worker(op: str = "", python: str = "") -> Worker:
     python = python or python_for(op)
     if not python:
         raise ValueError("the neural networks are not installed: run 'install.bat' again and choose the networks, or give the Python of "
-                         "an environment that has them on the Settings page")
+                         "an environment that has them on the Preferences page")
     if not Path(python).is_file():
         raise ValueError(f"Python of the models not found: {python}")
     with _lock:

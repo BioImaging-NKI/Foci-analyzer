@@ -19,6 +19,27 @@ Every entry says whether results change.
   probability threshold set before for Cellpose is not taken over. **Results change** for Cellpose when the
   probability threshold was not 0.5.
 
+- Multi-scale foci with the noise per cell: the viewer stopped with "IndexError: index … is out of bounds".
+  Fixed. Results do not change.
+- Viewer: smooth outlines no longer slow down moving and zooming when zoomed out over many cells (the outlines
+  are drawn as one ready path per zoom level, and outlines smaller than 2 screen pixels are left out). Results
+  do not change.
+- Viewer: with only slices or only time frames, Ctrl + wheel and Alt + wheel both step through them. When more
+  than one in ten cell numbers in view would not fit, no numbers are shown. Results do not change.
+- **Visible part only**: at least 512 × 512 pixels (was 1024 × 1024), so faster; every large image opens with
+  it on (the choice is no longer carried over to the next images). Results do not change for whole images; a
+  smaller part can give slightly other numbers, since its noise is estimated in that part.
+
+- An image or time-lapse in the results folder with the current settings is no longer analyzed again in the
+  viewer with Live on (for example when going to another frame): the viewer shows what Analyze all images
+  found. Setting the settings back to those of that analysis shows it again, without analyzing. Results do not
+  change.
+- Above the settings, with the orange dots: **Set all back** (the settings of the analysis on the Results
+  page) and then **Undo**. Results do not change.
+- The Settings page is now called **Preferences**, so it is not mixed up with the analysis settings. The
+  versions of the networks are remembered, also after a restart, and asked again only when something is
+  installed in their environment (or with **Ask the networks again**). Results do not change.
+
 ## 2.0.0b16 (2026-12-10)
 
 - Settings page: the table of the neural networks fits in the window again; a long Python path is cut off (the

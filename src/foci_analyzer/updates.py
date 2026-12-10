@@ -1,7 +1,7 @@
 """Updates: is there a newer version on GitHub, and installing it.
 
 The check asks the GitHub API for the releases of the repository (nothing else is sent) at most every
-`CHECK_EVERY` seconds, in the background, and on the Settings page. The repository also holds the releases of the Fiji macro, so
+`CHECK_EVERY` seconds, in the background, and on the Preferences page. The repository also holds the releases of the Fiji macro, so
 only releases with the Windows setup attached (`FociAnalyzer-Setup-*.exe`) count.
 
 The update downloads the release's source archive into the installation folder and runs its
