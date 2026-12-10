@@ -54,7 +54,7 @@ class ImageSettings:
 class SegmentationSettings:
     """Nuclei / cells"""
     method: str = opt("stardist", "Method", "How nuclei or cells are found. StarDist, Cellpose and InstanSeg "
-                      "are neural networks and need the models to be installed. StarDist: nuclei only, fast and "
+                      "are neural networks and need the models to be installed. StarDist: nuclei, or round cells (a cell channel without a nuclei channel); fast and "
                       "robust. Cellpose: nuclei or cells, slower. InstanSeg: nuclei or cells, fast; made for "
                       "tissue as well. All three also segment stacks (see Segment in). 'threshold' smooths the image, applies an Otsu "
                       "threshold and splits touching objects on the distance map. 'labels from file' reads "
@@ -76,10 +76,16 @@ class SegmentationSettings:
                      "Cellpose 3 and Cellpose 4 models run in environments of their own; models of a network that is "
                      "not installed are grayed out (install it on the Settings page).", catalog=True,
                      when={"method": ["cellpose", "instanseg", "stardist"]})
-    diameter: float = opt(0.0, "Expected diameter", "The typical diameter of the nuclei or cells. Empty (auto): Cellpose "
-                          "estimates it (shown under This image; Cellpose 4 shows the median diameter it found); StarDist is given the image at 0.25 µm per pixel and, when the nuclei then "
+    diameter: float = opt(0.0, "Expected diameter", "The typical diameter of the nuclei or cells. Empty (auto): Cellpose 3 "
+                          "(nuclei, cyto3) estimates it first, shown under This image; CellposeSAM (Cellpose 4) and "
+                          "tissuenet see the image as it is, and when the objects they find are outside 5 to 100 µm "
+                          "they segment once more for objects of about 25 µm (both said under This image). A wrong "
+                          "number misleads CellposeSAM too: leave it empty, or set the real size. Every model keeps "
+                          "its own number (a model not used before starts at auto). StarDist is given the image at 0.25 µm per pixel and, when the nuclei then "
                           "come out smaller than 16 or larger than 120 pixels, at the scale where they are closest "
-                          "to 40 pixels. Set it when the automatic choice is off.",
+                          "to 40 pixels. InstanSeg is given the image at 0.5 µm per pixel, the size it is trained at; with a "
+                          "number here, at the scale where the objects look like the nuclei (9 µm) or cells (15 µm) it "
+                          "was trained on. Set it when the automatic choice is off.",
                           advanced=True, min=0, unit="µm", when={"method": ["cellpose", "instanseg", "stardist"]}, zero="auto")
     probability: float = opt(0.5, "Probability threshold", "Lower finds more and larger objects.",
                              advanced=True, min=0, max=1, step=0.05, when={"method": ["cellpose", "instanseg", "stardist"]})
@@ -109,7 +115,7 @@ class FociGeneralSettings:
     z_elongation: float = opt(2.0, "Axial elongation", "How much longer a focus is in Z than in XY because "
                               "of the microscope optics. Used for the filter size in Z (3D detection).",
                               advanced=True, min=0.5, max=10, step=0.5, unit="×")
-    deconvolve: bool = opt(False, "Deconvolve", "Deconvolve the foci channels before the foci are detected "
+    deconvolve: bool = opt(False, "Deconvolve the foci channels", "The foci channels are deconvolved before the foci are detected "
                            "(Richardson-Lucy, with the PSF computed from the optics in the file). It puts the "
                            "out-of-focus light back where it came from: foci stand out more against the haze of a "
                            "widefield image, and a projection of the stack is sharper. Only for stacks. Foci "

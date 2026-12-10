@@ -31,10 +31,28 @@ Some things to know:
 - **Foci channels**: **Add** adds a foci channel, **Remove** takes one away. Each foci channel has its own
   color in the panel and in the viewer.
 
-An orange dot before a setting says it was changed since the analysis that the Results page shows (usually the
-latest **Analyze all images**): its results no longer fit these settings. Hover over the dot to see the value
-in that analysis; a click sets the setting back to it. With the mouse on a setting that differs from its default, ↺ appears
-after its name: hover over it to see the default, click it to set the setting back to the default.
+Two marks compare a setting with two different things:
+
+- An **orange dot** before a setting: it was changed since the analysis that the Results page shows (usually the
+  latest **Analyze all images**), so its results no longer fit these settings. Hover over the dot to see the
+  value in that analysis; a click sets the setting back to it. While there are dots, a line above the settings
+  says so.
+- **↺** after the name, while the mouse is on a setting: the setting differs from its **default**. Hover over it
+  to see the default; a click sets the setting back to the default.
+
+So a setting can have a dot and no ↺ (it is at its default, but the analysis used another value), or ↺ and no
+dot (the analysis used this value too, and it is not the default); setting it back to the default can make a
+dot appear. A setting that depends on another one, such as the model of a segmentation method, only gets a dot
+when that other one is the same as in the analysis: otherwise the dot of that one says it already. Every
+segmentation method keeps its own model: switching from Cellpose to StarDist and back brings back the Cellpose
+model you had chosen; a method you have not used yet starts with its default model. Every model keeps its own
+*Expected diameter* in the same way: a model you have not used yet starts at auto.
+
+Settings that cannot work switch off the buttons that would fail, and a red box above the settings says why:
+a network that is not installed, StarDist with both a nuclei and a cell channel (StarDist sees one channel; a
+cell channel alone, for round cells, is fine), *labels from file* without a folder, or a channel that the image
+in the viewer does not have (only **Analyze this image** and **This image only**: other images may have more
+channels). Pointing at a switched-off button says the same.
 
 The settings are remembered when you close the window.
 

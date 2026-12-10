@@ -64,6 +64,8 @@
       <button id="load-settings" title="Load analysis settings from a file: one saved with Save settings, or the settings.toml in a results folder">Load settings…</button>
       <button id="save-settings" title="Save the analysis settings to a file, to use them again later or on another computer">Save settings…</button>
     </div>
+    <div id="mark-legend" hidden></div>
+    <div id="settings-problems" hidden></div>
     <div id="settings"></div>
     <div class="section" id="run-box">
       <div class="run-title">Results folder <span class="muted">· tables, then the Results page</span></div>
@@ -92,8 +94,8 @@
       <span id="mode-wrap" hidden title="Only what the viewer shows changes, not the analysis. Slice: one Z slice. Max projection: the brightest value over Z. A third choice appears when the foci are detected on another projection (key P)">
         <span class="seg view" id="mode"><button data-mode="slice">Slice</button><button data-mode="mip" class="on">Max projection</button><button data-mode="det" hidden></button></span> <kbd>P</kbd>
       </span>
-      <span id="filter-wrap" title="Only what the viewer shows changes, not the analysis. Raw: the image as recorded. Filtered: the foci channels as the foci are found in them, after the filter, as a percentage of the threshold (100 = exactly at the threshold), with a contrast of their own. Deconvolved: the deconvolved foci channels. Gray in italics: not there yet, a click computes it (key R)">
-        <span class="seg view" id="filter-mode"><button data-f="raw" class="on">Raw</button><button data-f="filtered">Filtered</button><button data-f="deconvolved" hidden>Deconvolved</button></span> <kbd>R</kbd>
+      <span id="filter-wrap" title="Only what the viewer shows changes, not the analysis. Raw: the image as recorded. Deconvolved: the deconvolved foci channels. Filtered: the foci channels after the filter, the image the foci are found in, as a percentage of the threshold (100 = exactly at the threshold), with a contrast of their own; with deconvolution (Detect foci on image: deconvolved) it is the deconvolved image that is filtered. Gray in italics: not there yet, a click computes it (key R)">
+        <span class="seg view" id="filter-mode"><button data-f="raw" class="on">Raw</button><button data-f="deconvolved" hidden>Deconvolved</button><button data-f="filtered">Filtered</button></span> <kbd>R</kbd>
       </span>
       <span id="zoom-wrap" class="muted" hidden title="Zoom: 100% shows one image pixel on one screen pixel">Zoom <span id="zoom"></span></span>
       <button id="fit" title="Show the whole image (key 0)">Fit <kbd>0</kbd></button>

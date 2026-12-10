@@ -101,3 +101,26 @@ def test_spline_rounds_off_the_pixel_steps_but_keeps_the_shape():
         return 0.5 * abs(np.dot(p[:, 0], np.roll(p[:, 1], 1)) - np.dot(p[:, 1], np.roll(p[:, 0], 1)))
 
     assert abs(area(smooth) / area(pts) - 1) < 0.03
+
+
+def test_stardist_on_a_cell_channel(monkeypatch):
+    """StarDist sees one channel: a cell channel alone (round cells) is segmented, a cell channel with the
+    nuclei next to it is refused, with what to do."""
+    from foci_analyzer import models
+    data, info, _ = synthetic()
+    seen = []
+
+    def fake(img, second, cal, seg, notes=None, stop=None, progress=None):
+        seen.append(second)
+        lab = np.zeros(img.shape, np.int32)
+        lab[:, 20:60, 20:70] = 1
+        return lab
+    monkeypatch.setattr(models, "segment", fake)
+    s = settings()
+    s = replace(s, image=replace(s.image, nuclei_channel=0, cell_channel=1),
+                segmentation=replace(s.segmentation, method="stardist"))
+    r = pipeline.analyze_frame(StageCache(), "k", data, info, s, segment_only=True)
+    assert r.labels.max() == 1 and seen == [None]
+    both = replace(s, image=replace(s.image, nuclei_channel=1, cell_channel=2))
+    with pytest.raises(ValueError, match="StarDist uses one channel.*set the Nuclei channel or the Cell channel to none"):
+        pipeline.analyze_frame(StageCache(), "k2", data, info, both, segment_only=True)

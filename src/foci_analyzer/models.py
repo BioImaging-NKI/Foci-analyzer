@@ -35,22 +35,22 @@ DOCS = {"stardist": "https://github.com/stardist/stardist#pretrained-models-for-
         "cellpose": "https://cellpose.readthedocs.io/en/latest/models.html",
         "instanseg": "https://github.com/instanseg/instanseg",
         "spotiflow": "https://weigertlab.org/spotiflow/pretrained.html"}
-CATALOG = {
-    "stardist": [("", "Versatile fluorescent nuclei (2D_versatile_fluo)", "stardist")],
-    "cellpose": [("", "Automatic: nuclei or cyto3 (Cellpose 3), CellposeSAM (Cellpose 4)", "cellpose"),
-                 ("nuclei", "Nuclei (Cellpose 3)", "cellpose3"),
-                 ("cyto3", "Cells, general (Cellpose 3)", "cellpose3"),
-                 ("tissuenet_cp3", "Tissue, cells and nuclei (Cellpose 3)", "cellpose3"),
-                 ("cpsam_v2", "CellposeSAM (Cellpose 4): any cell or nucleus; its diameter needs no estimate", "cellpose4"),
-                 ("cpdino-vitb", "CellposeDINO ViT-B (Cellpose 4; needs the dinov3 package, see the help)", "cellpose4")],
-    "instanseg": [("", "Fluorescent nuclei and cells (fluorescence_nuclei_and_cells)", "instanseg"),
-                  ("brightfield_nuclei", "Nuclei in brightfield (H&E, DAB)", "instanseg")],
-    "spotiflow": [("general", "General: spots from many microscopes (2D)", "spotiflow"),
-                  ("hybiss", "HybISS spots (2D)", "spotiflow"),
-                  ("synth_complex", "Synthetic spots with aberrations and background (2D)", "spotiflow"),
-                  ("fluo_live", "Live-cell fluorescence (2D)", "spotiflow"),
-                  ("synth_3d", "Synthetic 3D spots (3D stacks)", "spotiflow"),
-                  ("smfish_3d", "smFISH in 3D (3D stacks)", "spotiflow")],
+CATALOG = {  # the label starts with the name of the model, as the network calls it
+    "stardist": [("", "2D_versatile_fluo: fluorescent nuclei, versatile", "stardist")],
+    "cellpose": [("", "Automatic: nuclei, or cyto3 with a cell channel (Cellpose 3); cpsam (Cellpose 4)", "cellpose"),
+                 ("nuclei", "nuclei: nuclei (Cellpose 3)", "cellpose3"),
+                 ("cyto3", "cyto3: cells, general (Cellpose 3)", "cellpose3"),
+                 ("tissuenet_cp3", "tissuenet_cp3: tissue, cells and nuclei (Cellpose 3)", "cellpose3"),
+                 ("cpsam_v2", "cpsam_v2: CellposeSAM, any cell or nucleus (Cellpose 4; slow on a large stack in 3D)", "cellpose4"),
+                 ("cpdino-vitb", "cpdino-vitb: CellposeDINO ViT-B (Cellpose 4; needs the dinov3 package, see the help)", "cellpose4")],
+    "instanseg": [("", "fluorescence_nuclei_and_cells: fluorescent nuclei and cells", "instanseg"),
+                  ("brightfield_nuclei", "brightfield_nuclei: nuclei in brightfield (H&E, DAB)", "instanseg")],
+    "spotiflow": [("general", "general: spots from many microscopes (2D)", "spotiflow"),
+                  ("hybiss", "hybiss: HybISS spots (2D)", "spotiflow"),
+                  ("synth_complex", "synth_complex: synthetic spots with aberrations and background (2D)", "spotiflow"),
+                  ("fluo_live", "fluo_live: live-cell fluorescence (2D)", "spotiflow"),
+                  ("synth_3d", "synth_3d: synthetic 3D spots (3D stacks)", "spotiflow"),
+                  ("smfish_3d", "smfish_3d: smFISH in 3D (3D stacks)", "spotiflow")],
 }
 
 
@@ -137,8 +137,8 @@ def catalog() -> dict:
         version = None
     if version:
         models["cellpose"][0]["label"] = (
-            f"Automatic: CellposeSAM (Cellpose {version})" if _major(version) >= 4 else
-            f"Automatic: Nuclei, or Cells general with a cell channel (Cellpose {version}; diameter estimated)")
+            f"Automatic: cpsam, CellposeSAM (Cellpose {version}; slow on a large stack in 3D)" if _major(version) >= 4 else
+            f"Automatic: nuclei, or cyto3 with a cell channel (Cellpose {version}; diameter estimated)")
     return {"models": models, "docs": DOCS}
 
 
@@ -310,6 +310,10 @@ def versions(python: str = "") -> dict:
     return worker(python=python).call("ping")[1]
 
 
+INSTANSEG_PIXEL = 0.5  # µm: the pixel size the InstanSeg models are trained at (both of them)
+INSTANSEG_NUCLEUS, INSTANSEG_CELL = 9.0, 15.0  # µm: typical sizes in its training data (tissue)
+CELL_RANGE = (5.0, 100.0)  # µm: nuclei and cells are never smaller, rarely larger
+CELL_TYPICAL = 25.0  # µm: a typical cell, for a second try when the objects found are outside CELL_RANGE
 STARDIST_SIZE = 40.0  # px: the nucleus diameter StarDist is given when it has to be rescaled
 STARDIST_RANGE = (16, 120)  # px: nuclei in this range are left at their scale (76 px tested fine, 180 px not)
 
@@ -416,10 +420,47 @@ def segment(img: np.ndarray, second: np.ndarray | None, cal, seg, notes: list[st
         params["cellprob"] = -math.log(p / (1 - p))  # 0.5 is the Cellpose default of 0; lower finds more
     f = cal.pixel_size / NETWORK_PIXEL if cal.unit == "µm" else 1.0
     f = f if f < 0.8 else 1.0  # only finer images are made smaller
+    if seg.method == "instanseg":
+        # InstanSeg is trained at 0.5 µm per pixel, on nuclei of about 9 µm and cells of about 15 µm. Given the
+        # pixel size, it scales the image itself, but its labels come back enlarged pixel by pixel (jagged
+        # outlines). So the image is scaled here (to 0.5 µm, or with an Expected diameter so the objects have
+        # that typical size there), the labels enlarged smoothly, and InstanSeg told it is at 0.5 µm already.
+        typical = INSTANSEG_CELL if second is not None else INSTANSEG_NUCLEUS
+        if d > 0:
+            f = (typical / INSTANSEG_PIXEL) / d
+        elif cal.unit == "µm":
+            f = cal.pixel_size / INSTANSEG_PIXEL
+        else:
+            f = 1.0
+        f = min(f, 8000 / max(img.shape[1:]))
+        f = 1.0 if abs(f - 1) < 0.05 else f
+        params["pixel_size"] = INSTANSEG_PIXEL * f if (cal.unit == "µm" or d > 0) else None  # what it sees: 0.5 µm
     net = network_of(seg.method, seg.model)
     if seg.method != "stardist":
         found: dict = {}
         lab = _scaled(net, seg.method, img, second, params, f, found, stop, progress)
+        if seg.method == "cellpose" and d == 0 and not found.get("diameter") and cal.unit == "µm":
+            # Expected diameter auto, and this Cellpose does not estimate it (CellposeSAM, tissuenet): it saw the
+            # image as it is. Objects outside CELL_RANGE mean it saw them at a size it does not handle: once more,
+            # at the typical size, and the result closest to that is kept.
+            seen = typical_diameter(lab) * cal.pixel_size if lab.max() else 0.0
+            if not CELL_RANGE[0] <= seen <= CELL_RANGE[1]:
+                again = _scaled(net, seg.method, img, second, {**params, "diameter": CELL_TYPICAL / cal.pixel_size}, f,
+                                None, stop, progress and (lambda a, b, t: progress(a, b, f"{t} (again at {CELL_TYPICAL:g} µm)")))
+                other = typical_diameter(again) * cal.pixel_size if again.max() else 0.0
+                if abs(math.log(max(other, 1e-3) / CELL_TYPICAL)) < abs(math.log(max(seen, 1e-3) / CELL_TYPICAL)):
+                    if notes is not None:
+                        notes.append(f"Expected diameter auto: the objects found first were {seen:.1f} µm (outside "
+                                     f"{CELL_RANGE[0]:g}–{CELL_RANGE[1]:g} µm), so the image was segmented again for "
+                                     f"objects of about {CELL_TYPICAL:g} µm: {other:.1f} µm. Set the Expected diameter "
+                                     "if that is not right")
+                    return again
+                if notes is not None:
+                    notes.append(f"Expected diameter auto: the objects found were {seen:.1f} µm (outside "
+                                 f"{CELL_RANGE[0]:g}–{CELL_RANGE[1]:g} µm); segmenting again for objects of about "
+                                 f"{CELL_TYPICAL:g} µm gave {other:.1f} µm, further off, so the first result is kept. "
+                                 "Check the pixel size, or set the Expected diameter")
+                return lab
         if notes is not None and seg.method == "cellpose" and d == 0:  # Expected diameter: auto
             if found.get("diameter"):
                 notes.append(f"diameter estimated by Cellpose: {_um(found['diameter'], cal)} (Expected diameter: auto)")

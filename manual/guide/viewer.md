@@ -23,11 +23,12 @@ resolution that the zoom needs.
   Each time frame is analyzed on its own: with **Live** on, a frame you move to is analyzed as soon as the
   image has been analyzed in the viewer (or it is shown from the last **Analyze all images**); otherwise
   press **Analyze this image** (++a++) for it.
-- **Raw**, **Filtered** and **Deconvolved** (++r++ switches). A view that does not exist yet is gray, in
-  italics; a click computes it: *Deconvolved* only deconvolves the shown image (no cells, no foci),
-  *Filtered* analyzes it. *Deconvolved* is there when *Deconvolve* is on (Foci, Advanced).
-  *Filtered* shows the foci channels as
-  the foci are found in them: the image after the filter, in percent of the threshold (100 = exactly at the
+- **Raw**, **Deconvolved** and **Filtered** (++r++ switches), in the order the analysis makes them. A view that
+  does not exist yet is gray, in italics; a click computes it: *Deconvolved* only deconvolves the shown image
+  (no cells, no foci), *Filtered* analyzes it. *Deconvolved* is there when *Deconvolve the foci channels* is on
+  (Foci, Advanced). *Filtered* shows the foci channels as the foci are found in them; with deconvolution that is
+  the **deconvolved** image after the filter (with *Detect foci on image: deconvolved*; with *deconvolved, raw
+  heights* or *raw* it is the raw image). Pointing at **Filtered** says which. It is in percent of the threshold (100 = exactly at the
   threshold). A focus is a peak above 100. The filtered channels have a contrast of their own (0 to 300 % to
   start with); the other channels stay as recorded. Useful to choose the *Foci size* and the *Threshold*. A
   channel with Spotiflow has no filtered image.

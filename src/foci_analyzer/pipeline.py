@@ -150,6 +150,7 @@ def _segment(data: np.ndarray, cal: an.Calibration, s: Settings, name: str,
     ch = s.image.cell_channel or s.image.nuclei_channel
     notes: list[str] = []
     if ch == 0:
+        notes.append("no nuclei or cell channel (Image settings): the whole image counts as one cell")
         return np.ones((1, *data.shape[-2:]), np.int32), notes  # no cells: the whole image is one
     if ch > data.shape[0]:
         raise ValueError(f"the image has no channel {ch}")
@@ -161,8 +162,11 @@ def _segment(data: np.ndarray, cal: an.Calibration, s: Settings, name: str,
     elif seg.method == "labels from file":
         labels = _read_labels(seg.labels_folder, name, img.shape)
     else:
-        if seg.method == "stardist" and s.image.cell_channel:
-            raise ValueError("StarDist finds nuclei only: choose Cellpose or InstanSeg for a cell channel, or set the cell channel to 0")
+        # StarDist sees one channel: the cell channel alone (round cells) is fine, a cell channel with the nuclei
+        # next to it is for Cellpose and InstanSeg
+        if seg.method == "stardist" and s.image.cell_channel and s.image.nuclei_channel:
+            raise ValueError("StarDist uses one channel: choose Cellpose or InstanSeg for cells with their nuclei, or set "
+                             "the Nuclei channel or the Cell channel to none")
         second = data[s.image.nuclei_channel - 1] if s.image.cell_channel and s.image.nuclei_channel else None
         if second is not None and second.shape[0] != img.shape[0]:
             second = second.max(0)[None]

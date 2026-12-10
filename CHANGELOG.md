@@ -2,8 +2,42 @@
 
 Every entry says whether results change.
 
-## Next
+## 2.0.0b15 (2026-12-10)
 
+- **InstanSeg outlines are smooth**: its models are trained at 0.5 µm per pixel; the image is now scaled to that
+  by Foci Analyzer and the outlines enlarged smoothly, instead of by InstanSeg, which enlarged them pixel by
+  pixel (jagged outlines). The *Expected diameter* now works for InstanSeg: the image is scaled so the objects
+  look like the nuclei (9 µm) or cells (15 µm) it was trained on. Results of InstanSeg change a little (the
+  outlines).
+- While an image was analyzed or deconvolved, the image in the viewer was 3 pixels shorter (the Cancel button
+  made the status bar taller), so a fitted image no longer fitted and the overview in the corner appeared.
+- **Cellpose without its own diameter estimate** (CellposeSAM, tissuenet) and *Expected diameter* auto: when
+  the objects it finds are outside 5 to 100 µm, it segments once more for objects of about 25 µm and keeps the
+  result closest to that; *This image* says so. Every model keeps its own *Expected diameter*; a model not used
+  before starts at auto. CellposeSAM says in the model list that it is slow on a large stack in 3D. Results
+  can change only where the second try is taken.
+- **StarDist on a cell channel**: with a cell channel and no nuclei channel, StarDist segments the cells (for
+  round cells). With both channels it still refuses, and now says to set one of them to *none*.
+- With neither a nuclei nor a cell channel, *This image* says that the whole image counts as one cell.
+- **Settings that cannot work switch off the buttons** that would fail, with the reason in a red box above the
+  settings and on the buttons: a network that is not installed, StarDist with two channels, *labels from file*
+  without a folder, a channel the image in the viewer does not have. Results do not change.
+- The model lists start every model with its own name, as the network calls it (`nuclei`, `cyto3`,
+  `cpsam_v2`, `2D_versatile_fluo`, …); pointing at the list shows the whole name. CellposeSAM no longer says that
+  its diameter needs no estimate. The views above the image are now **Raw**, **Deconvolved**, **Filtered**, in
+  the order the analysis makes them (key R too); pointing at **Filtered** says which image is filtered: the
+  deconvolved one when the foci are detected in it. Results do not change.
+- Settings: while orange dots are shown, a line above the settings says what they mean (changed since the
+  analysis on the Results page; click to set back) and what ↺ means (back to the default). Each segmentation
+  method keeps its own model: switching from Cellpose to StarDist no longer leaves the Cellpose model in place
+  (which then showed as an own model), and switching back brings it back. A model only gets a dot when the
+  method is the same as in the analysis. *Deconvolve* is now called *Deconvolve the foci channels*. Results do
+  not change.
+- **This image** (Analyze page) is easier to read: per foci channel its count, then per cell, threshold and
+  noise in two columns, with the deconvolution and what was estimated or assumed for it on lines of their own.
+  Large counts have a space between the thousands (65 716).
+- `tools/download-counts.bat` (for the developers) shows how often each release was downloaded, as setup and as
+  update.
 - An update from within the program downloads the new version as a file attached to the release
   (`FociAnalyzer-<version>-source.zip`) instead of GitHub's archive of it: the same files, but GitHub counts
   these downloads, so the number of updates to a version can be seen next to the number of new installations.

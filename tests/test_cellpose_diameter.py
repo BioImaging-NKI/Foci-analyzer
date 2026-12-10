@@ -114,3 +114,55 @@ def test_typical_diameter_per_slice():
         lab[z][(yy - 50) ** 2 + (xx - 50) ** 2 < 20 ** 2] = 1
         lab[z][(yy - 140) ** 2 + (xx - 140) ** 2 < 20 ** 2] = 2
     assert abs(typical_diameter(lab) - 40) < 1
+
+
+class SizeWorker:
+    """CellposeSAM as seen from here: without a diameter it breaks the cells into bits of 2 px; with one, it finds
+    cells of that diameter. It estimates nothing itself."""
+
+    def __init__(self):
+        self.diameters = []
+
+    def call(self, op, arrays, params, progress=None):
+        img = arrays["img"]
+        self.diameters.append(params.get("diameter"))
+        r = params["diameter"] / 2 if params.get("diameter") else 1.0
+        yy, xx = np.indices(img.shape[1:])
+        lab = ((yy - img.shape[1] / 2) ** 2 + (xx - img.shape[2] / 2) ** 2 < r ** 2).astype(np.int32)[None]
+        return {"labels": np.repeat(lab, img.shape[0], 0)}, {"model": "cpsam", "diameter": None}
+
+
+def test_auto_diameter_tries_again_at_the_typical_size(monkeypatch):
+    """Expected diameter auto with a Cellpose that does not estimate it: objects outside 5 to 100 µm mean it saw
+    the cells at a size it does not handle, so it segments again for cells of 25 µm, and says so."""
+    w = SizeWorker()
+    monkeypatch.setattr(models, "worker", lambda *a, **k: w)
+    notes: list[str] = []
+    lab = models.segment(np.ones((1, 200, 200), np.float32), None, an.Calibration(0.5, 0.5, "µm"), _seg(), notes)
+    assert w.diameters == [0, 25.0 / 0.5]  # first as it is, then cells of 25 µm (50 px)
+    assert abs(models.typical_diameter(lab) * 0.5 - 25) < 1.5
+    assert len(notes) == 1 and "outside 5–100 µm" in notes[0] and "segmented again for objects of about 25 µm" in notes[0]
+
+
+def test_auto_diameter_in_the_range_is_kept(monkeypatch):
+    monkeypatch.setattr(models, "worker", lambda *a, **k: FakeWorker(diameter=None))  # 20 px at 0.5 µm: 10 µm
+    notes: list[str] = []
+    models.segment(np.ones((1, 100, 100), np.float32), None, an.Calibration(0.5, 0.5, "µm"), _seg(), notes)
+    assert len(notes) == 1 and notes[0].startswith("median diameter found by Cellpose: ")  # no second try
+
+
+def test_instanseg_gets_its_pixel_size(monkeypatch):
+    """InstanSeg is trained at 0.5 µm per pixel: the image is scaled to that here (its own enlarging of the labels
+    is pixel by pixel), and it is told it is there; with an Expected diameter, scaled so the nuclei are 9 µm."""
+    w = FakeWorker(diameter=None)
+    calls = []
+    orig = w.call
+    monkeypatch.setattr(w, "call", lambda op, arrays, params, progress=None: calls.append(params) or orig(op, arrays, params, progress))
+    monkeypatch.setattr(models, "worker", lambda *a, **k: w)
+    s = Settings()
+    s.segmentation.method = "instanseg"
+    models.segment(np.ones((1, 400, 400), np.float32), None, an.Calibration(0.1, 0.3, "µm"), s.segmentation)
+    assert w.seen[-1][1:] == (80, 80) and calls[-1]["pixel_size"] == 0.5  # 0.1 µm -> 0.5 µm: 5 times smaller
+    s.segmentation.diameter = 18.0  # nuclei of 18 µm: half the size, so they look like 9 µm nuclei at 0.5 µm
+    models.segment(np.ones((1, 400, 400), np.float32), None, an.Calibration(0.1, 0.3, "µm"), s.segmentation)
+    assert w.seen[-1][1:] == (40, 40) and abs(calls[-1]["pixel_size"] - 0.5) < 1e-9

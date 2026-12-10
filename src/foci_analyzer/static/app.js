@@ -234,7 +234,7 @@ function adoptSettings(server) {
   if (redraw) renderSettings();
 }
 function settingsChanged(delay = 300, full = false) {
-  clearTimeout(changeTimer);
+  clearTimeout(changeTimer); checkSettings();
   changeTimer = setTimeout(async () => {
     updateChannelColors(); renderOverlays(); syncMode(); segmentLabel();
     // the preview request also saves the settings; Live repeats what was done last (segmenting only, or all)
@@ -264,8 +264,14 @@ function changeMarks(fields, group, sectionKey, index) {
     return Array.isArray(run[sectionKey]) ? run[sectionKey][index] || null : run[sectionKey];
   };
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-  const text = (pick) => fields.map((f) => valueText(f, pick(f))).join(" – ");
-  const back = (pick) => { for (const f of fields) group[f.key] = pick(f); renderSettings(); settingsChanged(); };
+  const shownValue = (f, v) => (f.catalog ? modelLabel(group.method, v) : valueText(f, v));
+  const text = (pick) => fields.map((f) => shownValue(f, pick(f))).join(" – ");
+  const back = (pick, run) => {
+    const before = group.method;
+    for (const f of fields) group[f.key] = pick(f);
+    if (sectionKey === "segmentation" && fields.some((f) => f.key === "method")) methodChanged(group, before, run && run.method === group.method ? run.model : undefined);
+    renderSettings(); settingsChanged();
+  };
   box.refresh = () => {
     box.replaceChildren(); box.reset.replaceChildren();
     const run = lastGroup();
@@ -273,13 +279,51 @@ function changeMarks(fields, group, sectionKey, index) {
     if (!(sectionKey === "foci" && fields[0].key === "channel") && fields.some((f) => !same(group[f.key], f.default)))
       box.reset.append(el("button", { type: "button", class: "reset-default", textContent: "↺", "aria-label": "Set back to the default",
         title: `Default: ${text((f) => f.default)}. Click to set it back.`, onclick: () => back((f) => f.default) }));
-    if (run && fields.every((f) => f.key in run) && fields.some((f) => !same(group[f.key], run[f.key])))
+    // a setting that depends on another one (the model on the method, the microscope on Deconvolve) is only
+    // compared with the analysis when that one is the same: else the dot of that one says it already
+    const comparable = run && fields.every((f) => f.key in run
+      && (!f.catalog || run.method === group.method)
+      && Object.keys(f.when || {}).every((k) => same(run[k], group[k])));
+    if (comparable && fields.some((f) => !same(group[f.key], run[f.key])))
       box.append(el("button", { type: "button", class: "mark run", "aria-label": "Set back to the value of the analysis on the Results page",
         title: `Changed since the analysis${S.analyzed.when ? ` of ${S.analyzed.when}` : ""} shown on the Results page, which used ${text((f) => run[f.key])}. Click to set it back.`,
-        onclick: () => back((f) => run[f.key]) }));
+        onclick: () => back((f) => run[f.key], run) }));
+    queueMicrotask(markLegend);
   };
   box.refresh();
   return box;
+}
+// The orange dots compare with the analysis on the Results page, the ↺ with the default: a line above the
+// settings says so whenever a dot is shown.
+function markLegend() {
+  const legend = $("mark-legend"), n = $("settings").querySelectorAll(".mark.run").length;
+  legend.hidden = !n;
+  if (!n) return;
+  legend.replaceChildren(el("span", { class: "mark run static" }),
+    ` ${n === 1 ? "A setting differs" : `${n} settings differ`} from the analysis${S.analyzed.when ? ` of ${S.analyzed.when}` : ""} (Results page); click a dot to set it back. `,
+    el("span", { class: "reset-sample", textContent: "↺" }), " (pointing at a setting): back to the default.");
+}
+// the model of each segmentation method: switching the method takes its own model back (its default at first)
+// and every model its own Expected diameter: a model not used before starts at auto (0). Both kept for next time.
+const modelFor = store("fa.modelFor") || {}, diameterFor = store("fa.diameterFor") || {};
+function modelSwitched(group, method, model) {  // the segmentation goes from (method, model) to the current ones
+  const from = `${method}|${model}`, to = `${group.method}|${group.model}`;
+  if (from === to) return;
+  diameterFor[from] = group.diameter;
+  group.diameter = diameterFor[to] ?? 0;
+  store("fa.diameterFor", diameterFor);
+}
+function modelLabel(method, name) {
+  const m = (S.catalog.models[method] || []).find((x) => x.name === name);
+  return m ? m.label.split(":")[0] : name ? `own model (${name})` : "automatic";
+}
+function methodChanged(group, before, model) {
+  if (before === group.method) return;
+  const old = group.model;
+  modelFor[before] = old;
+  group.model = model ?? modelFor[group.method] ?? "";
+  store("fa.modelFor", modelFor);
+  modelSwitched(group, before, old);
 }
 const installed = (net) => !S.installed || !!S.installed[net];
 const OWN = "\u0001own";
@@ -287,7 +331,12 @@ function modelControl(f, group, id, sectionKey, index) {
   const net = group.method && S.catalog.models[group.method] ? group.method : "spotiflow", v = group[f.key];
   const list = S.catalog.models[net] || [], known = list.some((m) => m.name === v);
   const marks = changeMarks([f], group, sectionKey, index);
-  const save = (value) => { group[f.key] = value; marks.refresh(); settingsChanged(); };
+  const save = (value) => {
+    const old = group[f.key];
+    group[f.key] = value;
+    if (sectionKey === "segmentation") { modelSwitched(group, group.method, old); renderSettings(); }  // its own diameter
+    marks.refresh(); settingsChanged();
+  };
   const path = el("input", { type: "text", value: known ? "" : v, placeholder: "The folder or file of your model", "aria-label": "Path of your own model", onchange: (e) => save(e.target.value.trim()) });
   const browse = el("button", { textContent: "Browse…", onclick: async () => {
     const p = await pick(net === "cellpose" || net === "instanseg" ? "files" : "folder");
@@ -301,13 +350,16 @@ function modelControl(f, group, id, sectionKey, index) {
       : m.network === "cellpose3" && installed("cellpose") ? " · needs Cellpose 3" : " · not installed (Settings page)") })),
   el("option", { value: OWN, textContent: "Own model…" }));
   sel.value = known ? v : OWN;
+  sel.title = known ? list.find((m) => m.name === v).label : "Own model";  // the box is narrow: the whole name
   return el("div", { class: "field" }, el("label", { htmlFor: id }, marks, f.label, marks.reset), helpIcon(f.help, S.catalog.docs[net]),
     el("div", { class: "control" }, sel), own);
 }
 function control(f, group, sectionKey, index) {
   const marks = changeMarks([f], group, sectionKey, index);
   const set = (v, delay) => {
+    const before = group[f.key];
     group[f.key] = v; marks.refresh();
+    if (sectionKey === "segmentation" && f.key === "method") methodChanged(group, before);
     if (sectionKey === "segmentation" && f.key === "dimension" && v === "3D") S.settings.foci_general.dimension = "3D";
     settingsChanged(delay); if (f.type === "choice" || f.type === "bool") renderSettings();
   };
@@ -468,7 +520,7 @@ function renderSettings() {
         ? el("div", { class: "sub", textContent: estimates[i].text }) : null)));
     box.append(div);
   }
-  renderOverlays();
+  renderOverlays(); checkSettings();
 }
 
 // ---------------------------------------------------------------- viewer
@@ -724,6 +776,9 @@ function lastKind() { return V.preview?.deconvolve_only ? "deconvolve" : !!V.pre
 // segment: false analyzes, true finds the cells only, "deconvolve" only deconvolves the foci channels (to look at)
 async function runPreview(segment = false) {
   if (!V.id) { status("Choose an image first", true); return; }
+  checkSettings();
+  const button = segment === true ? $("segment-now") : segment === "deconvolve" ? null : $("analyze-now");
+  if (button && button.disabled) { status(button.title, true); return; }  // settings that cannot work
   if (previewBusy) { previewAgain = segment; return; }
   const decon = segment === "deconvolve";
   previewBusy = true;
@@ -785,15 +840,30 @@ function previewInfo() {
       ...p.remarks.map((r) => el("div", { textContent: r })));
     return;
   }
+  // the remarks of a foci channel ("channel 2: …", "channel 2 deconvolved: …") go with that channel
+  const perChannel = {}, general = [];
+  for (const r of p.remarks) {
+    const m = r.match(/^channel (\d+)( deconvolved)?: (.*)$/s);
+    if (!m || !p.channels.some((ch) => ch.channel === +m[1])) { general.push(r); continue; }
+    const rows = (perChannel[m[1]] ||= []);
+    if (!m[2]) { rows.push(["Note", m[3]]); continue; }
+    // "widefield, NA 1.30, …, on the processor (NA 1.30 estimated …; emission 520 nm assumed …)": the optics on
+    // one line, what was estimated or assumed on lines of their own
+    const [main, notes] = splitNotes(m[3]);
+    rows.push(["Deconvolved", dots(main)], ...notes.map((n) => ["", n, "note"]));
+  }
+  const kv = (rows) => el("table", { class: "kv" }, rows.filter(Boolean).map(([k, v, c]) => el("tr", { class: c || "" }, el("td", { textContent: k }), el("td", { textContent: v }))));
   const lines = [p.stored ? el("div", { class: "sub", style: "margin-left:0", textContent: "From the analysis on the Results page:" }) : null,
-    p.part ? el("div", { class: "sub", style: "margin-left:0", textContent: "Of the part inside the dashed frame only:" }) : null, el("div", {}, el("b", { textContent: `${p.cells} ${p.cells === 1 ? "cell" : "cells"}` }))];
+    p.part ? el("div", { class: "sub", style: "margin-left:0", textContent: "Of the part inside the dashed frame only:" }) : null,
+    el("div", { class: "info-head" }, el("b", { textContent: `${big(p.cells)} ${p.cells === 1 ? "cell" : "cells"}` }))];
   p.channels.forEach((ch, i) => {
     const live = ch.live !== undefined, n = live ? liveCount(V.cand[i], ch.live, new Set(p.removed || [])) : ch.foci;
-    const thr = ch.height_unit === "× noise" ? `noise ${fmt(ch.noise)}, threshold ${fmt((ch.live ?? ch.threshold) * ch.noise)}`
-      : ch.height_unit === "filtered" ? `threshold ${fmt(ch.threshold)} (noise ${fmt(ch.noise)})` : `probability ≥ ${fmt(ch.live ?? ch.threshold)}`;
-    lines.push(el("div", {}, el("span", { class: "dot", style: `background:${hex(fociColor(ch.channel))}` }),
-      el("b", { textContent: `Channel ${ch.channel}: ${live ? "≈ " : ""}${n} foci` }),
-      el("div", { class: "sub", textContent: `${fmt(n / Math.max(1, p.cells))} per cell · ${thr}` })));
+    const thr = ch.height_unit === "× noise" ? [["Threshold", fmt((ch.live ?? ch.threshold) * ch.noise)], ["Noise", fmt(ch.noise)]]
+      : ch.height_unit === "filtered" ? [["Threshold", fmt(ch.threshold)], ["Noise", fmt(ch.noise)]] : [["Probability", `≥ ${fmt(ch.live ?? ch.threshold)}`]];
+    lines.push(el("div", { class: "info-channel" },
+      el("div", { class: "info-head" }, el("span", { class: "dot", style: `background:${hex(fociColor(ch.channel))}` }),
+        el("b", { textContent: `Channel ${ch.channel}` }), el("b", { class: "count", textContent: `${live ? "≈ " : ""}${big(n)} foci` })),
+      kv([["Per cell", fmt(n / Math.max(1, p.cells))], ...thr, ...(perChannel[ch.channel] || [])])));
   });
   for (const c of p.coloc || []) lines.push(el("div", {}, `Channel ${c.a} foci on a channel ${c.b} focus: `,
     el("b", { textContent: `${c.with} of ${c.n} (${Math.round(100 * c.with / c.n)} %)` }),
@@ -801,8 +871,42 @@ function previewInfo() {
   if ((p.coloc || []).length) lines.push(el("div", { class: "sub", textContent: "Map (key O): white outline with a black edge = colocalizing focus; filled in the mix of both colors (when zoomed in) = where foci of two channels overlap." }));
   else if (p.channels.length > 1 && !S.settings.colocalization.enabled) lines.push(el("div", { class: "sub", textContent: "Colocalization is switched off (see the settings on the left)." }));
   if ((p.removed || []).length) lines.push(el("div", { class: "sub", style: "margin-left:0", textContent: `${p.removed.length} ${p.removed.length === 1 ? "cell" : "cells"} removed by hand (red outline), not counted` }));
-  for (const r of p.remarks) lines.push(el("div", { textContent: r }));
+  if (general.length) lines.push(el("ul", { class: "info-notes" }, general.map((r) => el("li", { textContent: r }))));
   box.replaceChildren(...lines.filter(Boolean));
+}
+// 65716 -> "65 716" (a thin space between thousands, as in the SI)
+function big(n) { return Number.isInteger(n) && Math.abs(n) >= 10000 ? n.toLocaleString("en-US").replace(/,/g, " ") : fmt(n); }
+// "widefield, NA 1.40, emission 517 nm (estimated, from …), 65 iterations" -> the same with " · " between the parts
+// "main text (note; note)" -> ["main text", ["note", "note"]]; brackets inside the notes stay
+function splitNotes(text) {
+  const t = text.trim();
+  if (!t.endsWith(")")) return [t, []];
+  let depth = 0;
+  for (let i = t.length - 1; i >= 0; i--) {
+    depth += t[i] === ")" ? 1 : t[i] === "(" ? -1 : 0;
+    if (depth === 0) {
+      const inner = t.slice(i + 1, -1), parts = [];
+      let d = 0, cur = "";
+      for (const c of inner) {
+        d += c === "(" ? 1 : c === ")" ? -1 : 0;
+        if (c === ";" && d === 0) { parts.push(cur.trim()); cur = ""; } else cur += c;
+      }
+      parts.push(cur.trim());
+      return [t.slice(0, i).trim(), parts.filter(Boolean).map((x) => x[0].toUpperCase() + x.slice(1))];
+    }
+  }
+  return [t, []];
+}
+function dots(text) {
+  let depth = 0, out = "";
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    depth += c === "(" ? 1 : c === ")" ? -1 : 0;
+    if (c === "," && depth === 0 && text[i + 1] === " ") { out += " ·"; continue; }
+    out += c;
+  }
+  // a line ends only between the parts: "n 1.406" and "20 iterations" stay together
+  return out.split(" · ").map((part) => part.replace(/ /g, " ")).join(" · ");
 }
 // the slider moves: the markers and the count follow at once, the outlines when the server has answered
 function liveThreshold(section, index, key, value) {
@@ -1004,6 +1108,7 @@ document.addEventListener("keydown", (e) => {
 });
 
 function syncMode() {
+  checkSettings();  // the channels of the image in the viewer
   const i = V.info, stack = !!i && i.slices > 1, det = S.settings.foci_general && DET[S.settings.foci_general.dimension];
   if (V.mode === "det" && !det) V.mode = "mip";
   const b = $("mode").querySelector("[data-mode=det]"); b.hidden = !det; b.textContent = det ? det[1] : "";
@@ -1027,8 +1132,16 @@ const VIEW_TIPS = {
 function syncViewButtons() {
   for (const [mode, [ready, later]] of Object.entries(VIEW_TIPS)) {
     const b = $("filter-mode").querySelector(`[data-f="${mode}"]`), there = canShow(mode);
-    b.classList.toggle("later", !there); b.title = there ? ready : later;
+    b.classList.toggle("later", !there); b.title = there ? ready + (mode === "filtered" ? filteredOn() : "") : later;
   }
+}
+// which image Filtered shows filtered: the deconvolved one when the foci are detected in it
+function filteredOn() {
+  const on = new Set((V.preview?.channels || []).filter((c) => c.filtered).map((c) => c.detected_on || "raw"));
+  if (on.has("deconvolved") && on.size === 1) return ". It is the deconvolved image that is filtered (Detect foci on image: deconvolved).";
+  if (on.has("deconvolved, raw heights")) return ". It is the raw image that is filtered (the heights); the positions of the foci come from the deconvolved image.";
+  if (on.has("deconvolved")) return ". Of the channels whose foci are detected in the deconvolved image, the deconvolved image is filtered.";
+  return ". It is the raw image that is filtered.";
 }
 function setMode(mode) { if (!V.info || V.info.slices === 1) return; V.mode = mode; syncMode(); syncLayers(); }
 function nextMode() {
@@ -1134,7 +1247,7 @@ function setFiltered(mode) {
   if (mode && !canShow(mode)) {
     const fs = S.settings.foci || [];
     if (mode === "deconvolved" && !S.settings.foci_general?.deconvolve) {
-      status("No deconvolved image: switch on Deconvolve (Foci, Advanced)", true);
+      status("No deconvolved image: switch on Deconvolve the foci channels (Foci, Advanced)", true);
     } else if (mode === "deconvolved" && V.preview && !V.preview.segment_only && noDecon(V.preview)) {
       status(`No deconvolved image: ${noDecon(V.preview).replace(/^channel \d+: no deconvolution: /, "")}`, true);
     } else if (mode === "filtered" && fs.length && fs.every((f) => f.method === "spotiflow")) {
@@ -1154,8 +1267,8 @@ function setFiltered(mode) {
   renderChannels(); syncLayers();
 }
 $("filter-mode").addEventListener("click", (e) => { if (e.target.dataset.f) setFiltered(e.target.dataset.f === "raw" ? "" : e.target.dataset.f); });
-function nextFiltered() {  // key R: raw, filtered, deconvolved (when there is one), raw, ...
-  const modes = ["", "filtered", ...(canShow("deconvolved") ? ["deconvolved"] : [])];
+function nextFiltered() {  // key R: raw, deconvolved (when there is one), filtered, raw, ...
+  const modes = ["", ...(canShow("deconvolved") ? ["deconvolved"] : []), "filtered"];
   setFiltered(modes[(modes.indexOf(V.filtered || "") + 1) % modes.length]);
 }
 function renderChannels() {
@@ -1163,7 +1276,7 @@ function renderChannels() {
   if (dbtn) dbtn.hidden = !S.settings?.foci_general?.deconvolve && V.filtered !== "deconvolved";
   $("channels").replaceChildren(...(decAbove16() ? [decSwitch()] : []), ...V.ch.map((raw, c) => {
     const ch = shownDisplay(raw, c), alt = ch !== raw, pct = alt && V.filtered === "filtered";
-    const values = el("span", { class: "values", title: pct ? "Filtered image: percent of the threshold" : alt ? "Deconvolved image" : "" }), fill = el("div", { class: "fill" });
+    const values = el("span", { class: "values", title: pct ? `Filtered image: percent of the threshold${filteredOn()}` : alt ? "Deconvolved image" : "" }), fill = el("div", { class: "fill" });
     const show = () => {
       values.textContent = pct ? `${ch.lo} – ${ch.hi} %` : `${ch.lo} – ${ch.hi}`;
       fill.style.left = `${100 * ch.lo / ch.top}%`; fill.style.right = `${100 - 100 * Math.min(ch.hi, ch.top) / ch.top}%`;
@@ -1220,9 +1333,50 @@ function timeLeft(sec) {
   const min = Math.round(sec / 60);
   return min < 60 ? `about ${min} min left` : `about ${Math.floor(min / 60)} h ${min % 60} min left`;
 }
+// Settings that cannot work: the buttons that would fail are switched off, with the reason on them and in a
+// box above the settings. Only what is known here at once (no image is read): a network that is not installed,
+// StarDist with two channels, labels from file without a folder, and the channels of the image in the viewer.
+function settingsProblems() {
+  const s = S.settings, img = s.image, seg = s.segmentation, out = { cells: [], foci: [], image: [] };
+  if (!img || !seg) return out;
+  if (img.nuclei_channel || img.cell_channel) {
+    const entry = (S.catalog.models[seg.method] || []).find((m) => m.name === seg.model);
+    const net = entry ? entry.network : seg.method;
+    const name = { stardist: "StarDist", cellpose: "Cellpose", cellpose3: "Cellpose 3", cellpose4: "Cellpose 4", instanseg: "InstanSeg" }[net];
+    if (name && !installed(net)) out.cells.push(`${name} is not installed: install it on the Settings page, or choose another Method (Nuclei / cells)`);
+    if (seg.method === "stardist" && img.nuclei_channel && img.cell_channel)
+      out.cells.push("StarDist uses one channel: choose Cellpose or InstanSeg for cells with their nuclei, or set the Nuclei channel or the Cell channel to none");
+    if (seg.method === "labels from file" && !String(seg.labels_folder || "").trim()) out.cells.push("Labels from file: choose the Labels folder (Nuclei / cells)");
+  }
+  if ((s.foci || []).some((f) => f.method === "spotiflow") && !installed("spotiflow")) out.foci.push("Spotiflow is not installed: install it on the Settings page, or choose another foci method");
+  const n = V.info && V.info.channels;
+  if (n) {
+    const have = `this image has only ${n} channel${n === 1 ? "" : "s"}`;
+    for (const [label, c] of [["Nuclei channel", img.nuclei_channel], ["Cell channel", img.cell_channel]])
+      if (c > n) out.image.push(`The ${label} is ${c}, but ${have} (Image settings)`);
+    (s.foci || []).forEach((f, i) => { if (f.channel > n) out.image.push(`Foci channel ${i + 1} is set to channel ${f.channel}, but ${have}`); });
+  }
+  return out;
+}
+function checkSettings() {
+  const p = settingsProblems(), running = !!(S.batch && S.batch.running);
+  const all = [...p.cells, ...p.foci], shown = [...all, ...p.image];
+  const cellsOnly = [...p.cells, ...p.image.filter((t) => !t.startsWith("Foci channel"))];
+  const set = (id, problems, batch = true) => {  // batch: also off while Analyze all images runs
+    const b = $(id); if (!b) return;
+    if (b.dataset.tip === undefined) b.dataset.tip = b.title || "";
+    b.disabled = (batch && running) || problems.length > 0;
+    b.title = problems.length ? `Not possible with these settings: ${problems.join("; ")}` : b.dataset.tip;
+  };
+  set("segment-now", cellsOnly, false); set("analyze-now", shown, false); set("run-one", shown);
+  set("run", all); set("run-chosen", all); set("analyze-chosen", all);
+  const box = $("settings-problems");
+  box.hidden = !shown.length;
+  box.replaceChildren(...shown.map((t) => el("div", { textContent: t })));
+}
 function showProgress(b) {
   S.batch = b;
-  $("progress").hidden = !b.running; $("run").disabled = $("run-one").disabled = $("run-chosen").disabled = $("analyze-chosen").disabled = b.running;
+  $("progress").hidden = !b.running; checkSettings();
   $("progress-bar").style.width = `${b.total ? 100 * b.done / b.total : 0}%`;
   const parts = [b.current, b.reused ? `${b.reused} from before` : "", timeLeft(b.left)].filter(Boolean).join(" · ");
   if (b.running) status(`Analyzing ${b.total === (S.images.length || b.total) ? "all images" : "images"}: ${b.done} of ${b.total}${parts ? ` · ${parts}` : ""}`, false, b.total ? b.done / b.total : -1, true);
