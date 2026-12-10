@@ -22,6 +22,9 @@ Every entry says whether results change.
   the settings; the remark says "NA 1.40 assumed". A note on coarse pixels or slices now also comes with a
   higher estimate.
 - The outlines of the cells no longer blink when only foci settings (such as the threshold) change.
+- **Deconvolved** and **Filtered** in the viewer start with a contrast at which the foci look as bright as in the
+  raw image (as many of its brightest spots reach the brightest value shown), instead of overexposed. A
+  threshold change no longer resets that contrast; **Auto** sets it again. Results do not change.
 - The card right of the viewer is called **Image info**; it shows the size and pixel size (X, Y and Z) of the image,
   and colocalization has a head of its own. The cards there are as wide as the settings on the left, and a
   scroll bar no longer narrows them. Where the deconvolution ran (graphics card or processor) is no longer

@@ -29,8 +29,8 @@ resolution that the zoom needs.
   (Foci, Advanced). *Filtered* shows the foci channels as the foci are found in them; with deconvolution that is
   the **deconvolved** image after the filter (with *Detect foci on image: deconvolved*; with *deconvolved, raw
   heights* or *raw* it is the raw image). Pointing at **Filtered** says which. It is in percent of the threshold (100 = exactly at the
-  threshold). A focus is a peak above 100. The filtered channels have a contrast of their own (0 to 300 % to
-  start with); the other channels stay as recorded. Useful to choose the *Foci size* and the *Threshold*. A
+  threshold). A focus is a peak above 100. The filtered channels have a contrast of their own; the other
+  channels stay as recorded. Useful to choose the *Foci size* and the *Threshold*. A
   channel with Spotiflow has no filtered image.
 - The image list above the viewer chooses the image. A ✓ marks analyzed images: green, in the results
   folder with the current settings; blue, analyzed in the viewer with the current settings; gray, analyzed
@@ -46,6 +46,13 @@ All keys: [Keys](../reference/keys.md).
 
 Per channel: the box shows or hides it (keys ++1++ to ++9++), the colored square chooses its color, and the
 two ends of the slider set the darkest and brightest value shown. **Auto** sets the contrast from the image.
+
+The deconvolved and filtered channels get their contrast when they are made: as bright as the raw channel
+looks at that moment. Foci Analyzer takes the brightest spots of the raw image (up to 2000) and sets the
+brightest value shown so that as many of them reach it as in the raw image, so foci are not shown overexposed
+when deconvolution or the filter makes them sharper and brighter. This also works before the foci are found.
+The contrast stays when only the threshold changes, also when you set it yourself; **Auto** does it again,
+with the raw channel as it is shown then.
 This changes the display only, never the measurements. The display stays the same when you open another
 image with the same channels.
 

@@ -1225,21 +1225,52 @@ function filteredOf(c) {
   const p = V.preview;
   return V.filtered && p ? (p.channels || []).find((x) => x.channel === c + 1 && x[V.filtered]) : null;
 }
+// The brightest value shown in the deconvolved or filtered image (values: of the bright spots there, sorted) so
+// that as many of the brightest spots of the raw image reach it as reach the brightest value of the raw image as it
+// is shown now: foci look as bright as in the raw image. Above the brightest spot: in proportion.
+function matchedHi(raw, rawLo, rawHi, values, lo) {
+  const n = raw.length;
+  if (!n || values.length !== n) return null;
+  if (rawHi >= raw[n - 1]) return lo + (values[n - 1] - lo) * (rawHi - rawLo) / Math.max(raw[n - 1] - rawLo, 1e-9);
+  if (rawHi <= raw[0]) return lo + (values[0] - lo) * (rawHi - rawLo) / Math.max(raw[0] - rawLo, 1e-9);
+  let i = 0;
+  while (raw[i + 1] < rawHi) i++;
+  const t = (rawHi - raw[i]) / Math.max(raw[i + 1] - raw[i], 1e-9);
+  return values[i] + t * (values[i + 1] - values[i]);
+}
 function shownDisplay(ch, c) {
   const x = filteredOf(c);
   if (!x) return ch;
+  const spots = x.spots || {};
   if (V.filtered === "deconvolved") {
-    const key = `${V.preview.key}|${decClip() ? "clip" : "scale"}`;
-    if (!ch.d || ch.d.key !== key) {  // the contrast of this analysis (and of scaled or clipped peaks)
+    // once per deconvolved image (and when scaled or clipped peaks switch), not with every threshold
+    const key = `${(x.view_keys || {}).deconvolved || V.preview.key}|${decClip() ? "clip" : "scale"}`;
+    if (!ch.d || ch.d.key !== key) {
       // peaks above 65535 (the 16 bits of the viewer): the image is shown scaled down to fit, or cut off
       const m0 = x.deconvolved[2] || 0, f = m0 > 65535 && !decClip() ? 65535 / m0 : 1;
       const [a, b, m] = x.deconvolved.map((v) => Math.min(65535, Math.max(0, Math.round(v * f))));
+      const auto = () => {  // as bright as the raw image looks now; without spots the 99.9 percentile, as before
+        const h = spots.deconvolved ? matchedHi(spots.raw, ch.lo, ch.hi, spots.deconvolved.map((v) => v * f), a) : null;
+        const hi = Math.min(65535, Math.round(h ?? b));
+        return [a, Math.max(hi, a + 1)];
+      };
+      const [lo, hi] = auto();
       // the slider reaches the brightest pixel (the peaks of deconvolved foci are far above the 99.9 percentile)
-      ch.d = { lo: a, hi: Math.max(b, a + 1), top: Math.min(65535, Math.max(m || 0, 3 * b, a + 10)), auto: [a, Math.max(b, a + 1)], key };
+      ch.d = { lo, hi, top: Math.min(65535, Math.max(m || 0, 3 * hi, a + 10)), auto, key };
     }
     return ch.d;
   }
-  if (!ch.f) ch.f = { lo: 0, hi: 300, top: 2000, auto: [0, 300] };
+  // filtered: percent of the threshold (100 = at the threshold); once per filtered image
+  const key = (x.view_keys || {}).filtered || "";
+  if (!ch.f || ch.f.key !== key) {
+    const auto = () => {
+      const pct = (spots.filtered || []).map((v) => 100 * v / Math.max(x.threshold, 1e-12));
+      const h = spots.filtered ? matchedHi(spots.raw, ch.lo, ch.hi, pct, 0) : null;
+      return [0, Math.max(1, Math.round(h ?? 300))];
+    };
+    const [lo, hi] = auto(), maxSpot = spots.filtered ? 100 * spots.filtered.at(-1) / Math.max(x.threshold, 1e-12) : 0;
+    ch.f = { lo, hi, top: Math.max(2000, Math.round(3 * hi), Math.round(maxSpot)), auto, key };
+  }
   return ch.f;
 }
 // Deconvolved peaks above 65535: scaled to fit (the default) or cut off; the switch shows only when there are any
@@ -1319,8 +1350,10 @@ function renderChannels() {
         el("input", { type: "color", value: hex(raw.color), title: "Color of this channel", "aria-label": `Color of channel ${c + 1}`,
           oninput: (e) => { raw.color = unhex(e.target.value); store("fa.colors", { ...(store("fa.colors") || {}), [c]: e.target.value }); syncLayers(); renderOverlays(); previewInfo(); paintFociBars(); } }),
         el("label", { htmlFor: `ch${c}`, textContent: alt ? `Ch ${c + 1} ${V.filtered}` : `Ch ${c + 1}` }), c < 9 ? el("kbd", { textContent: c + 1 }) : null, values,
-        el("button", { textContent: "Auto", title: "Contrast from the image (0.1 to 99.9 percentile)",
-          onclick: () => { [ch.lo, ch.hi] = ch.auto; lo.value = ch.lo; hi.value = ch.hi; show(); syncLayers(); } })),
+        el("button", { textContent: "Auto", title: alt ? "Contrast as in the raw image: the brightest spots as bright as they look there now"
+            : "Contrast from the image (0.1 to 99.9 percentile)",
+          onclick: () => { [ch.lo, ch.hi] = typeof ch.auto === "function" ? ch.auto() : ch.auto; ch.top = Math.max(ch.top, ch.hi);
+            lo.max = hi.max = ch.top; lo.value = ch.lo; hi.value = ch.hi; show(); syncLayers(); } })),
       el("div", { class: "dual" }, el("div", { class: "track" }), fill, lo, hi));
   }));
 }

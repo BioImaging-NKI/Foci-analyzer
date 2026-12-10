@@ -25,6 +25,9 @@ from .config import Settings
 from .io import ImageInfo
 from .stages import StageCache
 
+SPOTS, SPOTS_MIN = 2000, 20  # bright spots that set the contrast of the deconvolved and filtered images (spots)
+_SPOTS_MADE: dict = {}  # spots by what the images depend on: made once (0.1 to 0.5 s), not with every threshold
+
 
 @dataclass
 class ChannelResult:
@@ -48,6 +51,48 @@ class ChannelResult:
     # stage cache holds it anyway)
     deconvolved_stack: np.ndarray | None = None
     _decon_max: float | None = None
+    # what the deconvolved and filtered images depend on (their stage keys): the viewer sets their contrast once per
+    # image, not again when only the threshold changes
+    view_keys: dict = field(default_factory=dict)
+    _spots: dict | None = None
+
+    def spots(self, n: int = SPOTS) -> dict | None:
+        """The brightest spots of the raw image (local maxima of its projection, the brightest n) and their values in
+        the raw, deconvolved and filtered images (filtered: in the units of `height`), each as 201 quantiles (0, 0.5,
+        ..., 100 %). The viewer gives the
+        deconvolved and filtered images the contrast at which as many of these spots reach the brightest value shown
+        as in the raw image: foci look as bright as there, found yet or not. None when there are too few spots."""
+        key = (self.channel, self.view_keys.get("filtered"), self.view_keys.get("deconvolved"),
+               None if self.raw is None else self.raw.shape)
+        if self._spots is None and key[1:3] != (None, None) and key in _SPOTS_MADE:
+            self._spots = _SPOTS_MADE[key]
+        if self._spots is None and self.raw is not None:
+            r = np.asarray(self.raw, np.float32).max(0)
+            peak = (ndi.maximum_filter(r, size=5) == r) & (r > np.median(r))
+            ys, xs = np.nonzero(peak)
+            if len(ys) < SPOTS_MIN:
+                self._spots = {}
+            else:
+                top = np.argsort(r[ys, xs], kind="stable")[-n:]
+                ys, xs = ys[top], xs[top]
+
+                def q(v):
+                    return np.quantile(v, np.linspace(0, 1, 201)).round(3).tolist()
+
+                def at(img):  # the value at each spot: the brightest within 1 pixel (a peak may move a pixel)
+                    return q(ndi.maximum_filter(img, size=3)[ys, xs])
+                out = {"raw": q(r[ys, xs])}
+                if self.deconvolved is not None:
+                    out["deconvolved"] = at(np.asarray(self.deconvolved, np.float32).max(0))
+                if self.filtered is not None:
+                    F, div = self.filtered
+                    out["filtered"] = at(np.asarray(F, np.float32).max(0) / div)
+                self._spots = out
+            if key[1:3] != (None, None):
+                _SPOTS_MADE[key] = self._spots
+                while len(_SPOTS_MADE) > 24:
+                    _SPOTS_MADE.pop(next(iter(_SPOTS_MADE)))
+        return self._spots or None
 
     def deconvolved_display(self, clip: bool = False) -> tuple[float, float]:
         """(maximum, factor) of the deconvolved image for the viewer: the viewer shows 16-bit images, so an image
@@ -68,7 +113,8 @@ class ChannelResult:
                 "deconvolved": None if self.deconvolved is None else
                 [*(float(v) for v in np.percentile((self.deconvolved if self.deconvolved_stack is None
                                                      else self.deconvolved_stack)[..., ::4, ::4], [0.1, 99.9])),
-                 self.deconvolved_display()[0]]}
+                 self.deconvolved_display()[0]],
+                "spots": self.spots(), "view_keys": self.view_keys}
 
 
 @dataclass
@@ -253,12 +299,13 @@ def analyze_frame(cache: StageCache, image_key: str, data: np.ndarray, info: Ima
         for n, fc in enumerate(s.foci):
             if fc.channel > data.shape[0]:
                 raise ValueError(f"the image has no channel {fc.channel}")
-            _, dstack, _ = _deconvolved(cache, k_prep, data, info, cal, s.foci_general, fc, remarks, (2 + n, steps),
-                                        deconvolved, found)
+            k_dec, dstack, _ = _deconvolved(cache, k_prep, data, info, cal, s.foci_general, fc, remarks,
+                                            (2 + n, steps), deconvolved, found)
             res = ChannelResult(fc.channel, fc.method, 0.0, 0.0, 0.0, "", np.zeros((0, 3), np.int64),
                                 np.zeros(0, np.float32), np.zeros(0, np.int64))
             res.raw = an.project(data[fc.channel - 1], s.foci_general.dimension)
             if dstack is not None:
+                res.view_keys = {"deconvolved": k_dec}
                 res.deconvolved = an.project(dstack, s.foci_general.dimension)
                 if dstack.shape[0] > 1 and res.deconvolved.shape[0] == 1:
                     res.deconvolved_stack = dstack
@@ -389,6 +436,7 @@ def analyze_frame(cache: StageCache, image_key: str, data: np.ndarray, info: Ima
             threshold, height_unit = fc.sensitivity, "× noise"
         res = ChannelResult(fc.channel, fc.method, noise, threshold, floor, height_unit, pos, height, cell)
         res.raw = raw
+        res.view_keys = {"filtered": k_det, **({"deconvolved": k_dec} if k_dec else {})}
         if dstack is not None:
             res.deconvolved = img if img is not raw else an.project(dstack, general.dimension)
             res.detected_on = on

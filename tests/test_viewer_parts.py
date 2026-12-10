@@ -124,3 +124,27 @@ def test_stardist_on_a_cell_channel(monkeypatch):
     both = replace(s, image=replace(s.image, nuclei_channel=1, cell_channel=2))
     with pytest.raises(ValueError, match="StarDist uses one channel.*set the Nuclei channel or the Cell channel to none"):
         pipeline.analyze_frame(StageCache(), "k2", data, info, both, segment_only=True)
+
+
+def test_bright_spots_for_the_contrast():
+    """The brightest spots of the raw image, with their values in the deconvolved and filtered images (as quantiles),
+    made once per image (by the keys of the stages), and nothing for an image without spots."""
+    import numpy as np
+
+    from foci_analyzer import pipeline as pl
+    rng = np.random.default_rng(1)
+    raw = rng.normal(100, 5, (1, 256, 256)).astype(np.float32)
+    ys, xs = rng.integers(10, 246, 200), rng.integers(10, 246, 200)
+    raw[0, ys, xs] += rng.uniform(50, 500, 200)
+    res = pl.ChannelResult(2, "watershed", 1.0, 8.0, 1.0, "× noise", np.zeros((0, 3)), np.zeros(0), np.zeros(0))
+    res.raw, res.deconvolved, res.filtered = raw, raw * 4, (raw - 100, 2.0)
+    res.view_keys = {"filtered": "f1", "deconvolved": "d1"}
+    sp = res.spots()
+    assert set(sp) == {"raw", "deconvolved", "filtered"} and all(len(v) == 201 for v in sp.values())
+    assert sp["raw"] == sorted(sp["raw"]) and sp["deconvolved"][-1] == pytest.approx(4 * sp["raw"][-1], rel=1e-3)
+    again = pl.ChannelResult(2, "watershed", 1.0, 9.0, 1.0, "× noise", np.zeros((0, 3)), np.zeros(0), np.zeros(0))
+    again.raw, again.view_keys = np.zeros_like(raw), res.view_keys  # the same images (other threshold): not made again
+    assert again.spots() is sp
+    flat = pl.ChannelResult(3, "watershed", 1.0, 8.0, 1.0, "× noise", np.zeros((0, 3)), np.zeros(0), np.zeros(0))
+    flat.raw = np.zeros((1, 64, 64), np.float32)
+    assert flat.spots() is None
