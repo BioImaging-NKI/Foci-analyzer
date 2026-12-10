@@ -43,3 +43,25 @@ Cells removed by hand in the viewer are not in the table.
 | `integrated` | its summed intensity above the local background |
 | `height` | the height of its peak in the filtered image, in units of the threshold (× noise), or the Spotiflow probability |
 | `with_chB` | whether it colocalizes with a focus of channel B |
+
+## tracks.tsv: one row per track
+
+Written by **Save track table** on the Results page, for a time-lapse with **Track cells** on. A track is one
+cell followed over the frames; a track that splits off from another one (its `parent`) is a division.
+
+| Column | Meaning |
+|---|---|
+| `condition`, `folder`, `image`, `path` | where the track comes from |
+| `track`, `parent` | the track (the `track` of cells.tsv), and the track it divided from (0: none) |
+| `first_frame`, `last_frame`, `frames` | its first and last frame, and the number of frames it is in |
+| `whole` | it is in the first and the last frame of its image |
+| `appears` | it starts after the first frame without a parent (a cell moving in, or a track that broke) |
+| `disappears` | it ends before the last frame without dividing (a cell moving out or dying, or a track that broke) |
+| `divides`, `daughters`, `division_frame` | whether tracks split off from it, how many, and the first frame of its first daughter |
+| `area_mean` | the mean area of the cell over the track (µm²) |
+| `foci_chN_first`, `foci_chN_last`, `foci_chN_mean` | the number of foci of channel N in the first and the last frame, and its mean over the track |
+| `foci_chN_peak`, `foci_chN_peak_frame` | the highest number of foci, and the first frame with it |
+| `foci_chN_frames_to_peak` | frames from the start of the track to the peak (empty when the peak is 0) |
+| `foci_chN_frames_to_half` | frames from the peak until the count is at most half the peak (empty when it does not drop that far) |
+| `foci_chN_before_division` | the number of foci in the frame before its first division |
+| `minutes`, `foci_chN_minutes_to_peak`, `foci_chN_minutes_to_half` | the same times in minutes; only when the images say the time between frames |

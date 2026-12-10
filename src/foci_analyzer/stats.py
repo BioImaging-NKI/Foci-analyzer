@@ -34,12 +34,26 @@ def groups(df: pd.DataFrame, measure: str, unit: str) -> dict[str, np.ndarray]:
     return {c: g[measure].to_numpy(float) for c, g in df.groupby("condition", sort=False)}
 
 
+def per_image(cells: pd.DataFrame) -> pd.DataFrame:
+    """One row per image (and condition: a compared analysis repeats the images): `cells`, its number of cells,
+    per frame in a time-lapse."""
+    keys = [c for c in ("condition", "folder", "image", "path") if c in cells.columns]
+    if not len(cells):
+        return pd.DataFrame(columns=[*keys, "cells"])
+    frames = cells["frame"] if "frame" in cells else pd.Series(1, index=cells.index)
+    g = cells.assign(_frame=frames).groupby(keys, sort=False, dropna=False)
+    out = g.size().rename("n").to_frame().join(g["_frame"].nunique().rename("frames")).reset_index()
+    out["cells"] = out["n"] / out["frames"]
+    return out[[*keys, "cells"]]
+
+
 def compare(df: pd.DataFrame, measure: str, unit: str = "cell") -> dict:
     if measure not in df.columns or not pd.api.types.is_numeric_dtype(df[measure]):
         raise ValueError(f"'{measure}' is not a number column")
     g = groups(df, measure, unit)
     summary = [{"condition": c, "n": int(v.size), "mean": float(v.mean()) if v.size else None,
                 "sd": float(v.std(ddof=1)) if v.size > 1 else None,
+                "sem": float(v.std(ddof=1) / np.sqrt(v.size)) if v.size > 1 else None,
                 "median": float(np.median(v)) if v.size else None} for c, v in g.items()]
     usable = {c: v for c, v in g.items() if v.size >= 2 and np.ptp(v) >= 0}
     out = {"measure": measure, "unit": unit, "summary": summary, "overall": None, "pairs": [], "note": ""}
