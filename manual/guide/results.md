@@ -119,6 +119,15 @@ viewer then shows its outlines and foci again, for every image it analyzed, with
 settings first with **Save settings…** if you want to keep them.) Choosing another results folder on the
 Experiment page shows its latest analysis.
 
+An analysis keeps everything the viewer needs: besides the tables (`cells.tsv`, `foci.tsv`) and the settings, the
+folder `.viewer` in the results folder holds the outlines of the cells and the foci of every image and frame.
+So any analysis can be looked at again later, also of another experiment: choose it with **Other folder…**.
+When its images are not in the experiment, the banner has **Open the images of this analysis**: its images
+become the experiment (per condition, as analyzed), its folder the results folder and its settings the current
+settings, and the viewer shows its outlines and foci for every image, without analyzing again. The images must
+still be where they were analyzed. (**Open results folder**, at the bottom left, only opens the folder in the
+file explorer.)
+
 ## Comparing two analyses
 
 **Compare with** chooses an analysis to show next to the one shown: a previous one, or **Other folder…**, for

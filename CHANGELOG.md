@@ -2,8 +2,24 @@
 
 Every entry says whether results change.
 
-## Next
+## 2.0.0b18 (2026-12-11)
 
+- Viewer: **Color cells by** no longer goes back to *nothing* when you go to another frame. In a time-lapse from
+  the results folder its color scale is the same in all frames (the lowest and highest value in any frame), so
+  changes over time show. Results do not change.
+- Viewer, tracks: under **Tracks** (Overlays) the **Trailing tail** (frames before the frame shown) and the new
+  **Leading tail** (frames after it, fainter) are sliders; all the way to the right is the whole track.
+  Results do not change.
+- Viewer: stepping through a time-lapse from the results folder is much faster: the frames next to the one
+  shown are prepared in the background, outlines are made about twice as fast, and with smooth outlines the
+  outlines along the pixels show at once until the smooth ones are there. Play waits for each frame instead of
+  skipping it. Results do not change.
+- New keys on the Analyze page: ← → previous and next frame, ↑ ↓ next and previous slice, space play or pause,
+  + and − zoom. **Keys** at the top of the Analyze page lists all keys. Results do not change.
+- Results page: an analysis whose images are not in the experiment (for example one of another experiment,
+  opened with **Other folder…**) has **Open the images of this analysis**: its images, results folder and
+  settings are taken over, and the viewer shows its outlines and foci. The viewer also says when an image is in
+  the analysis on the Results page but with other settings, with **Set all back**. Results do not change.
 - **Results change** for *Track cells* `overlap`: a cell divides only when the two largest cells that
   overlap it are each at least a quarter of its area; both daughters get a new track. Before, every cell that
   overlapped it most became a daughter (up to 7), and one of them kept the mother's track. A small piece split

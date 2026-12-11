@@ -7,7 +7,7 @@ resolution that the zoom needs.
 
 ## Moving around
 
-- **Mouse wheel**: zoom; **drag**: move; **Fit** (++0++): the whole image; **100%**: one image pixel on one
+- **Mouse wheel** (or ++plus++ and ++minus++): zoom; **drag**: move; **Fit** (++0++): the whole image; **100%**: one image pixel on one
   screen pixel. *Zoom*, left of these buttons, shows the current zoom.
 - When part of the image is outside the view, an overview in the top right corner shows the whole image with
   the visible part outlined; click or drag in it to go elsewhere. Saved views leave it out.
@@ -17,9 +17,11 @@ resolution that the zoom needs.
 - **Slice** and **Max projection** (++p++ switches): one Z slice or the brightest value over Z. A stack opens
   on its middle slice. When the foci are detected on a projection, the viewer shows that projection after
   **Preview this image**; for extended depth of focus or sum a third button shows it.
-- Under the viewer, a stack has a **Z** slider (++comma++ and ++period++) for the slice, and a time-lapse a
-  **T** slider (++bracket-left++ and ++bracket-right++) for the time frame, with a play button that steps
-  through the frames (four per second, round and round; press it again to stop). In an image without frames
+- Under the viewer, a stack has a **Z** slider (++arrow-up++ and ++arrow-down++, or ++comma++ and ++period++)
+  for the slice, and a time-lapse a **T** slider (++arrow-left++ and ++arrow-right++, or ++bracket-left++ and
+  ++bracket-right++) for the time frame, with a play button (++space++) that steps through the frames (four per
+  second, round and round, each frame once it is there; press it again to stop). The arrow keys and the space
+  bar work when no slider or other control has the keyboard focus, so a slider or a setting still takes them. In an image without frames
   ++bracket-left++ and ++bracket-right++ step through the slices. The handle of each slider is one slice or frame wide. The Z slider is dimmed in a projection.
   Each time frame is analyzed on its own: a frame that **Analyze all images** analyzed with the current
   settings is shown from the results folder; otherwise, with **Live** on, a frame you move to is analyzed as soon
@@ -38,7 +40,7 @@ resolution that the zoom needs.
   with other settings.
   The arrows ‹ › beside it (or ++page-up++ and ++page-down++) open the previous or the next image.
 
-All keys: [Keys](../reference/keys.md).
+All keys: [Keys](../reference/keys.md), and under **Keys** at the top of the Analyze page.
 
 ## Channels
 
@@ -88,15 +90,21 @@ choice.
   not fit in its cell, none are shown.
 - **Tracks** (++t++): in a time-lapse analyzed with **Track cells** on (from the results folder), a line per
   track from the center of the cell in one frame to its center in the next, in the color of the track, with
-  a dot where the cell is in the frame shown. Next to it: the **last 10 frames** or **last 3 frames** before
-  the frame shown, or the **whole tracks** (the frames still to come fainter). Where a cell divides, a dashed
-  line goes from the mother to the daughter. With **Color cells by** *track*, the cells are filled in the
-  colors of their tracks, the same in every frame.
+  a dot where the cell is in the frame shown. Where a cell divides, a dashed line goes from the mother to the
+  daughter. The **Numbers** are then the numbers of the tracks, and with **Color cells by** *track* the cells
+  are filled in the colors of their tracks, the same in every frame. Below it, with the tracks on:
+    - **Trailing tail**: how many frames before the frame shown the lines go back (default 10).
+    - **Leading tail**: how many frames after it they go ahead, drawn fainter (default none).
+
+    All the way to the right is the whole track. Both are kept for the next time.
 - **Smooth outlines** (++e++): outlines as smooth lines instead of along the pixel edges. The nuclei or cells
   become splines: a neural network segments at a scale of its own, so their outlines often show the steps of
   a coarser grid, which the spline rounds off (it keeps the area of the outline). The saved overlays for Fiji
   always have these spline outlines. Only the drawing changes: the measurements use the pixels as segmented.
   Zoomed out, outlines smaller than about 2 screen pixels are left out (the foci markers still show them).
+  In a new frame or slice the outlines along the pixels show at once, and the smooth ones replace them a moment
+  later. In a time-lapse from the results folder, the frames next to the one shown are prepared in the
+  background, so stepping or playing through it shows their outlines without waiting.
 - **Colocalization** (++o++): colocalizing foci get a white outline with a black edge; where foci of two
   channels lie on top of each other is filled in the mix of their colors (green and red give yellow, as in a
   merged image). That fill appears from a zoom of 150%: further out it would hide the foci.
@@ -107,6 +115,9 @@ choice.
   scale to change its range. *label* gives every cell its own color, which shows where one cell ends and
   the next begins; useful to judge a 3D segmentation slice by slice. The **Opacity** slider sets how strongly
   the cells are filled (0 % shows only the image); it is kept for the next time.
+  The choice stays when you go to another frame or slice. In a time-lapse from the results folder the color
+  scale is the same in every frame: its ends are the lowest and highest value in any frame, so a color means
+  the same number over time.
 
 ## The selected cell
 

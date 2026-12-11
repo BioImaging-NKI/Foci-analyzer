@@ -2,11 +2,11 @@
 // change it), graphs added by the user, tests between conditions, the tracking of a time-lapse, a list per image
 // and the cells to check. A click on a point or a row of an enlarged graph opens that cell or image in the viewer.
 
-import { $, el, api, status, fmt, pvalue, helpIcon, isDark, store, condColor } from "./util.js";
+import { $, el, api, status, fmt, pvalue, helpIcon, isDark, store, condColor, ask } from "./util.js";
 
 const SKIP = new Set(["cell", "frame", "focus", "channel", "x", "y", "z", "track", "parent", "voxels"]);
 const HELP = {
-  run: "Which analysis the page shows: every Analyze all images (or This image only) is one, with its date and time. An analysis with other settings first moves the analysis before it to the folder 'previous analyses' in the results folder, with its tables, settings and outlines, so it can be shown again here. Other folder…: an analysis in another results folder. Use the settings of this analysis (in the banner, when the current settings differ) makes the viewer show its outlines and foci again.",
+  run: "Which analysis the page shows: every Analyze all images (or This image only) is one, with its date and time. An analysis with other settings first moves the analysis before it to the folder 'previous analyses' in the results folder, with its tables, settings and outlines, so it can be shown again here. Other folder…: an analysis in another results folder. Use the settings of this analysis (in the banner, when the current settings differ) makes the viewer show its outlines and foci again. Open the images of this analysis (in the banner, when its images are not in the experiment): its images, results folder and settings are taken over, so the viewer shows what it found in them.",
   compare: "Another analysis next to the one shown: its conditions get its date (Control · 9 Dec 14:30) and a paler color, in the graphs and the tests. The banner lists the settings that differ. The p-value between a condition and the same condition of the other analysis treats them as independent, while they are the same images analyzed twice.",
   graphs: "The overview shows small graphs of the main measures. Click a graph to enlarge it: then you can change what it shows, its axis and its layers, and save it or its data. + Add graph adds a graph of your own. The page remembers the graphs, also for the next analysis. Reset graphs brings back the overview.",
   measure: "Per cell: one value per nucleus or cell. Number of foci = how many foci of that channel the cell has. Total and mean foci intensity = the summed and mean intensity of its foci, above the local background. Total and mean foci size = the summed and mean size of its foci. Mean intensity of the cell = the mean gray value of that channel in the whole cell. Share of ch A foci on a ch B focus = the fraction of the A foci that colocalize with a B focus; by chance = the same with the B foci at random places. Pearson and Manders = colocalization from the intensities inside the cell.\n\nPer focus: one value per focus of the chosen channel: its size, its mean and peak intensity, the integrated focus intensity (its summed intensity above the local background), and its height (the peak in the filtered image, in units of the threshold).\n\nPer track (time-lapse with tracking): one value per tracked cell, see the help at Tracking.\n\nPer image: cells per image (in a time-lapse: per frame).",
@@ -207,6 +207,15 @@ async function openRun(body) {
     status(`Shown: the ${r.name}${r.name === "latest analysis" && r.when ? ` (${r.when})` : ""}`);
   } catch (e) { status(e.message, true); render(); }
 }
+async function useRunImages() {
+  if (!await ask("Open the images of this analysis? They replace the conditions on the Experiment page, and its settings replace the current settings.", { ok: "Open them" })) return;
+  try {
+    const r = await (await api("/api/results/use-images", {})).json();
+    hooks.useImages && hooks.useImages(r);
+    await loadResults();
+    status(`The images of this analysis are the experiment now${r.missing ? ` (${r.missing} not found)` : ""}: the viewer shows its outlines and foci`);
+  } catch (e) { status(e.message, true); }
+}
 async function useRunSettings() {
   try {
     const s = await (await api("/api/results/use-settings", {})).json();
@@ -313,9 +322,13 @@ function render() {
       + (d.length ? `Its settings → those of the analysis shown: ${d.slice(0, 8).join("; ")}${d.length > 8 ? `; and ${d.length - 8} more` : ""}.` : "Its settings are the same."));
   }
   for (const e of R.meta.errors || []) notes.push(e);
+  const outside = R.meta.outside || 0;
+  if (outside) notes.push(`${outside === 1 ? "An image" : `${outside} images`} of this analysis ${outside === 1 ? "is" : "are"} not in the experiment (Experiment page), so the viewer cannot show ${outside === 1 ? "it" : "them"}.`);
   banner.hidden = !notes.length; banner.style.whiteSpace = "pre-line";
-  banner.replaceChildren(notes.join("\n"), !R.meta.current && R.meta.settings
-    ? el("div", { style: "margin-top:6px" }, el("button", { textContent: "Use the settings of this analysis", title: "Make the settings of this analysis the current settings (save yours first with Save settings… if you want to keep them): the viewer then shows its outlines and foci for the images it analyzed", onclick: useRunSettings })) : "");
+  banner.replaceChildren(notes.join("\n"), (!R.meta.current && R.meta.settings) || outside
+    ? el("div", { class: "row", style: "margin-top:6px" },
+      outside ? el("button", { textContent: "Open the images of this analysis", title: "Its images become the experiment (per condition), its folder the results folder and its settings the current settings (save yours first with Save settings… if you want to keep them): the viewer shows its outlines and foci for every image, without analyzing again", onclick: useRunImages }) : "",
+      !R.meta.current && R.meta.settings ? el("button", { textContent: "Use the settings of this analysis", title: "Make the settings of this analysis the current settings (save yours first with Save settings… if you want to keep them): the viewer then shows its outlines and foci for the images it analyzed", onclick: useRunSettings }) : "") : "");
 
   const field = (lbl, input, help) => el("div", { class: "field" }, el("label", { textContent: lbl }), helpIcon(help), el("div", { class: "control" }, input));
   const unit = el("select", { "aria-label": "Test per", onchange: (e) => { C.unit = e.target.value; changed(); } },

@@ -153,3 +153,39 @@ def test_bright_spots_for_the_contrast():
     stack = np.repeat(raw, 3, axis=0)
     per.raw, per.filtered = stack, (stack - 100, np.full((1, 256, 256), 2.0, np.float32))
     assert per.spots()["filtered"] == pytest.approx(sp["filtered"], rel=1e-3)
+
+
+def test_contours_fast_path_gives_the_same_outlines():
+    """The outlines along the pixels: one piece without holes takes a shortcut; pieces and holes the full way. Both
+    as the full way gives them for every object."""
+    import numpy as np
+    from scipy import ndimage as ndi
+    from skimage import measure
+
+    from foci_analyzer import export
+
+    lab = np.zeros((40, 40), np.int32)
+    lab[2:9, 3:12] = 1  # one piece
+    lab[12:16, 2:6] = 2  # two pieces of one label
+    lab[12:16, 9:13] = 2
+    lab[20:32, 20:32] = 3  # with a hole
+    lab[24:27, 24:27] = 0
+    lab[0:3, 37:40] = 4  # at the edge, next to another
+    lab[3:6, 37:40] = 5
+
+    def reference(lab2d):
+        for i, sl in enumerate(ndi.find_objects(lab2d), start=1):
+            if sl is None:
+                continue
+            y0, x0 = sl[0].start - 1, sl[1].start - 1
+            pieces, n = ndi.label(np.pad(lab2d[sl] == i, 1), structure=np.ones((3, 3)))
+            for k in range(1, n + 1):
+                cs = measure.find_contours((pieces == k).astype(np.uint8), 0.5)
+                if cs:
+                    c = max(cs, key=len)
+                    yield i, np.column_stack([c[:, 1] + x0, c[:, 0] + y0])
+
+    got, want = list(export._contours(lab)), list(reference(lab))
+    assert [i for i, _ in got] == [i for i, _ in want] == [1, 2, 2, 3, 4, 5]
+    for (_, a), (_, b) in zip(got, want):
+        np.testing.assert_array_equal(a, b)

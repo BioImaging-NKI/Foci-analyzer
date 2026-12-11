@@ -163,6 +163,15 @@ class App:
         self._removed: tuple[str, object] | None = None  # (results folder, table of removed cells)
         self.removed_version = 0
         self._contours: OrderedDict[tuple, bytes] = OrderedDict()
+        # frames from the results folder in self.last, with what they were read for (see _stamp)
+        self._stamps: dict[tuple, tuple] = {}
+        # reading ahead (_read_ahead): the outlines asked per image (their query without the frame), the frame shown
+        self._wants: dict[str, OrderedDict] = {}
+        self._ahead: tuple | None = None
+        self._ahead_gen = 0
+        self._ahead_event = threading.Event()
+        self._ahead_thread: threading.Thread | None = None
+        self._ranges: dict[tuple, dict] = {}
         # the cells of parts of images segmented before: (image, frame, settings, x, y) -> (labels, border, binning)
         self._segs: OrderedDict[tuple, tuple] = OrderedDict()
         # deconvolutions of parts (or the whole image), for a part inside them: (image, t, settings, x, y) ->
@@ -681,12 +690,88 @@ class App:
                 while len(self._decs) > 2:
                     self._decs.popitem(last=False)
         if not only_candidates:
-            with self.lock:
-                self.last[(image_id, t)] = r
-                self.last.move_to_end((image_id, t))
-                while len(self.last) > 3:
-                    self.last.popitem(last=False)
+            self._keep(image_id, t, r, None)
         return r
+
+    # ---- the frames the viewer shows (self.last): the shown one, the ones before, and those read ahead
+    def _keep(self, image_id: str, t: int, r: pipeline.FrameResult, stamp: tuple | None) -> None:
+        """Frame t is shown or read ahead: kept, the oldest go. stamp: what a frame from the results folder was read
+        for (None: analyzed here)."""
+        with self.lock:
+            self.last[(image_id, t)] = r
+            self.last.move_to_end((image_id, t))
+            if stamp is None:
+                self._stamps.pop((image_id, t), None)
+            else:
+                self._stamps[(image_id, t)] = stamp
+
+            def size(x: pipeline.FrameResult) -> int:
+                return x.labels.nbytes + sum(c.labels.nbytes for c in x.channels if c.labels is not None)
+            # at most 6 frames, and for large (3D) images fewer: about 1.2 GB of label images
+            while len(self.last) > 6 or (len(self.last) > 2 and sum(size(x) for x in self.last.values()) > 1.2e9):
+                old, _ = self.last.popitem(last=False)
+                self._stamps.pop(old, None)
+
+    def _stamp(self) -> tuple:
+        """What a frame read from the results folder depends on: that analysis, the settings, the cells removed by hand."""
+        return (self.results.folder, (self.results.meta or {}).get("when"), json.dumps(config.to_dict(self.settings), sort_keys=True),
+                self.removed_version)
+
+    def _read_ahead(self, image_id: str, t: int) -> None:
+        """A frame from the results folder is shown: the frames next to it (in the direction of the last step first) are
+        read, and their outlines made, in the background, so stepping or playing through a time-lapse shows them at
+        once. A newer frame shown stops it."""
+        with self.lock:
+            last = self._ahead
+            step = -1 if last and last[0] == image_id and t < last[1] else 1
+            self._ahead_gen += 1
+            self._ahead = (image_id, t, step, self._ahead_gen)
+            if self._ahead_thread is None:
+                self._ahead_thread = threading.Thread(target=self._ahead_loop, daemon=True, name="read-ahead")
+                self._ahead_thread.start()
+        self._ahead_event.set()
+
+    def _ahead_loop(self) -> None:
+        while True:
+            self._ahead_event.wait()
+            self._ahead_event.clear()
+            with self.lock:
+                image_id, t, step, gen = self._ahead
+            try:
+                frames = self.image(image_id).info.frames
+                for nt in (t + step, t + 2 * step, t - step):
+                    if not 0 <= nt < frames:
+                        continue
+                    # after what the window asks for the frame shown (it asks within a fraction of a second)
+                    waited = 0.0
+                    while waited < 3 and self.last_seen is not None and time.monotonic() - self.last_seen < 0.25:
+                        time.sleep(0.05)
+                        waited += 0.05
+                    if gen != self._ahead_gen or self.progress.running:
+                        break
+                    stamp = self._stamp()
+                    with self.lock:
+                        have = self._stamps.get((image_id, nt)) == stamp
+                    if not have:
+                        r = self.stored(image_id, nt)
+                        if r is None or gen != self._ahead_gen:
+                            break
+                        self._keep(image_id, nt, r, stamp)
+                        with self.lock:  # behind the frame shown, which must not be the first to go
+                            if (image_id, t) in self.last:
+                                self.last.move_to_end((image_id, t))
+                    with self.lock:
+                        wants = list(self._wants.get(image_id, {}))
+                    for q in wants:
+                        if gen != self._ahead_gen:
+                            break
+                        try:
+                            self.contours({**dict(q), "path": image_id, "t": str(nt)})
+                        except Exception:  # noqa: BLE001 - only reading ahead: the window asks again itself
+                            pass
+            except Exception:  # noqa: BLE001
+                pass
+
 
     @staticmethod
     def _inside(sx: int, sy: int, sb: int, shape: tuple, x0: int, y0: int, x1: int, y1: int, s) -> tuple | None:
@@ -955,13 +1040,16 @@ class App:
         image_id, t = body.get("path", ""), int(body.get("t", 0))
         if body.get("stored"):  # show what the last batch run found, without analyzing again
             self.image(image_id)
-            r = self.stored(image_id, t)
-            if r is None:
-                return {"stored": False}
+            stamp = self._stamp()
             with self.lock:
-                self.last[(image_id, t)] = r
-                while len(self.last) > 3:
-                    self.last.popitem(last=False)
+                r = self.last.get((image_id, t)) if self._stamps.get((image_id, t)) == stamp else None
+            if r is None:  # not read ahead
+                r = self.stored(image_id, t)
+                if r is None:
+                    return {"stored": False, **self._other_settings(image_id)}
+            self._keep(image_id, t, r, stamp)
+            if self.image(image_id).info.frames > 1:
+                self._read_ahead(image_id, t)
         else:
             self.frame(image_id, t, box=body.get("box"), segment_only=bool(body.get("segment")),
                        deconvolve_only=bool(body.get("deconvolve")))
@@ -1103,7 +1191,11 @@ class App:
                 raise ApiError("no such measure")
             v = r.cells[col].to_numpy(dtype=float)
             lo, hi = np.nanmin(v), np.nanmax(v)
-            code = np.where(np.isnan(v), 0, 1 + np.rint(65534 * (v - lo) / (hi - lo if hi > lo else 1.0)))
+            try:  # the range of a whole time-lapse, so a color means the same in every frame
+                lo, hi = float(q["lo"]), float(q["hi"])
+            except (KeyError, TypeError, ValueError):
+                pass
+            code = np.where(np.isnan(v), 0, 1 + np.clip(np.rint(65534 * (v - lo) / (hi - lo if hi > lo else 1.0)), 0, 65534))
             lut = np.zeros(int(r.labels.max()) + 1, np.uint16)
             lut[r.cells["cell"].to_numpy()] = np.nan_to_num(code).astype(np.uint16)
             return lut[r.labels]
@@ -1121,6 +1213,14 @@ class App:
         if kind == "reach":
             q = {**q, "d": an.reach(self.settings.foci_general)}
         spline = kind in ("cells", "reach") and q.get("spline") == "1"
+        if r.key.startswith("stored|"):  # asked for a frame from the results folder: made ahead for the next frames too
+            want = tuple(sorted((k, v) for k, v in q.items() if k in ("kind", "ch", "z", "spline", "d")))
+            with self.lock:
+                w = self._wants.setdefault(q.get("path", ""), OrderedDict())
+                w[want] = True
+                w.move_to_end(want)
+                while len(w) > 8:
+                    w.popitem(last=False)
         key = (r.key, kind, q.get("ch"), q.get("d"), "flat" if self._flat(r, kind, q) else z, spline)
         with self.lock:
             out = self._contours.get(key)
@@ -1139,7 +1239,7 @@ class App:
             out = np.concatenate(parts).astype("<f4").tobytes() if parts else b""
             with self.lock:
                 self._contours[key] = out
-                while len(self._contours) > 24:
+                while len(self._contours) > 64:
                     self._contours.popitem(last=False)
         return out
 
@@ -1149,7 +1249,7 @@ class App:
         t, z, level = self._plane_args(q, im.info)
         r = self.shown(q.get("path", ""), t)
         kind = q.get("kind", "cells")
-        key = (r.key, kind, q.get("ch"), q.get("col"), q.get("pair"), q.get("fit"), q.get("by"), len(r.removed),
+        key = (r.key, kind, q.get("ch"), q.get("col"), q.get("lo"), q.get("hi"), q.get("pair"), q.get("fit"), q.get("by"), len(r.removed),
                "flat" if self._flat(r, kind, q) else z)
         with self.lock:
             plane = self._planes.get(key)
@@ -1168,6 +1268,32 @@ class App:
                     self._planes.popitem(last=False)
         f = 1 << level
         return self._crop(plane[::f, ::f], q)
+
+    def ranges(self, image_id: str) -> dict:
+        """Per measure of the cells: its lowest and highest value in all frames of this image in the analysis on the
+        Results page, for one color scale over a whole time-lapse."""
+        c = self.results.cells
+        key = (image_id, self.results.folder, (self.results.meta or {}).get("when"), len(c))
+        if key in self._ranges:
+            return self._ranges[key]
+        out = {}
+        if len(c) and "path" in c:
+            rows = c[c["path"] == image_id]
+            for col in rows.columns:
+                if col in ("frame", "cell", "x", "y", "z", "track", "parent") or not pd.api.types.is_numeric_dtype(rows[col]):
+                    continue
+                v = rows[col].to_numpy(dtype=float)
+                if np.isfinite(v).any():
+                    out[col] = [float(np.nanmin(v)), float(np.nanmax(v))]
+        self._ranges = {key: {"ranges": out}}
+        return self._ranges[key]
+
+    def _other_settings(self, image_id: str) -> dict:
+        """When the analysis on the Results page has this image but used other settings: those differences."""
+        meta = self.results.meta or {}
+        if image_id not in meta.get("images", {}) or not meta.get("settings"):
+            return {}
+        return {"other_settings": self.settings_differences(config.to_dict(self.settings), meta["settings"])}
 
     def tracks(self, image_id: str) -> dict:
         """The tracks of a time-lapse in the analysis on the Results page, for the viewer: per track its frames and
@@ -1380,6 +1506,34 @@ class App:
             out["settings"] = self.set_settings(r.meta.get("settings") or {})
         return out
 
+    def use_run_images(self, body: dict) -> dict:
+        """The analysis on the Results page (of any folder) becomes what is worked on: its images, per condition, are
+        the experiment, its results folder the results folder, and its settings the settings. The viewer then shows
+        what it found (outlines, foci) in every image, without analyzing again."""
+        r, meta = self.results, self.results.meta or {}
+        if self.progress.running:
+            raise ApiError("Analyze all images is running: open the images of another analysis when it is done")
+        if not len(r.cells) or "condition" not in r.cells or "path" not in r.cells or not meta.get("settings"):
+            raise ApiError("this analysis has no images to open")
+        conds: dict[str, list[str]] = {}
+        for cond, path in r.cells[["condition", "path"]].drop_duplicates().itertuples(index=False):
+            files = conds.setdefault(str(cond), [])
+            file = str(path).split("::")[0]  # the file of an image with several series
+            if file not in files:
+                files.append(file)
+        found = sum(Path(f).is_file() for files in conds.values() for f in files)
+        if not found:
+            raise ApiError("the images of this analysis are not found (moved, or on a drive that is not connected)")
+        folder = Path(r.folder)
+        # a previous analysis lies in "previous analyses" of the results folder: new analyses go to that folder
+        output = str(folder.parent.parent if folder.parent.name == batch.EARLIER else folder)
+        shown = r
+        self.set_conditions([{"name": c, "folders": files, "pattern": "*", "recursive": False} for c, files in conds.items()], output)
+        self.results, self.other = shown, None  # the analysis shown stays (also a previous one)
+        settings = self.set_settings(meta["settings"])
+        total = sum(len(files) for files in conds.values())
+        return {**self.experiment_state(), "settings": settings, "missing": total - found}
+
     def use_run_settings(self, body: dict) -> dict:
         """The settings of the run on the Results page become the current settings."""
         if not self.results.meta.get("settings"):
@@ -1412,6 +1566,8 @@ class App:
         r = self.results
         meta = dict(r.meta)
         meta["current"] = bool(r.meta) and r.meta.get("settings") == config.to_dict(self.settings)
+        ids = {i.id for i in self.images}  # its images that are not in the experiment: the viewer cannot open them
+        meta["outside"] = sum(i not in ids for i in (r.meta or {}).get("images", {}))
         if r.folder:
             meta["run"] = {"name": self._run_name(r.folder), "path": r.folder,
                            "last": Path(r.folder).resolve() == Path(self.results_folder() or ".").resolve()}
@@ -1803,6 +1959,7 @@ def make_handler(app: App):
                 "/api/analyzed": lambda: self._json(app.analyzed()),
                 "/api/cells/removed": lambda: self._json(app.removed_counts(q.get("path", ""))),
                 "/api/tracks": lambda: self._json(app.tracks(q.get("path", ""))),
+                "/api/ranges": lambda: self._json(app.ranges(q.get("path", ""))),
                 "/api/program/install": lambda: self._json(app.install),
                 "/api/program": lambda: self._json(app.program_info()),
                 "/api/report": lambda: self._send(200, report.build(app, home()).encode("utf-8"), "text/plain; charset=utf-8"),
@@ -1856,6 +2013,7 @@ def make_handler(app: App):
                 "/api/results/other": lambda: app.compare_with(body),
                 "/api/results/run": lambda: app.open_run(body),
                 "/api/results/use-settings": lambda: app.use_run_settings(body),
+                "/api/results/use-images": lambda: app.use_run_images(body),
                 "/api/results/open": lambda: app.open_results_folder(body),
                 "/api/results/save": lambda: app.save_text(body),
                 "/api/results/save-graph": lambda: app.save_graph_file(body),

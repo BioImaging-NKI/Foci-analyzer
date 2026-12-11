@@ -12,6 +12,7 @@ const S = { schema: [], settings: {}, conditions: [], images: [], remarks: [], o
 function showPage(name) {
   for (const b of $("tabs").children) b.classList.toggle("on", b.dataset.page === name);
   for (const p of document.querySelectorAll(".page")) p.hidden = p.id !== `page-${name}`;
+  $("keys").hidden = name !== "analyze";
   if (name === "analyze") viewer.requestDraw();
   if (name === "results") loadResults();
   if (name === "settings") loadProgram();
@@ -609,7 +610,7 @@ function renderSettings() {
 
 // ---------------------------------------------------------------- viewer
 const viewer = new Viewer($("canvas"), $("markers"), (url) => api(url));
-const V = { id: "", info: null, mode: "mip", z: 0, t: 0, ch: [], preview: null, cand: [], load: 0, slots: {}, fociOn: {}, lastDim: "",
+const V = { colorBy: "", id: "", info: null, mode: "mip", z: 0, t: 0, ch: [], preview: null, cand: [], load: 0, slots: {}, fociOn: {}, lastDim: "",
   polys: {}, polysPrev: {}, sel: 0, selPt: null, multi: new Map(), vr: [0, 1] };
 const rgba = (c, a) => `rgba(${c.map((v) => Math.round(v * 255)).join(",")},${a})`;
 // the projection the foci are detected on, when it is not the max projection: [name in a request, name on the button]
@@ -665,8 +666,8 @@ async function openImage(id, analyze = false) {
     if (load !== V.load) return;
     play(false); V.filtered = "";
     for (const b of $("filter-mode").children) b.classList.toggle("on", b.dataset.f === "raw");
-    Object.assign(V, { id, info, z: Math.floor(info.slices / 2), t: 0, preview: null, cand: [], slots: {}, lastDim: "", lastOn: "", wantView: null, polys: {}, polysPrev: {}, sel: 0, selPt: null });
-    V.multi.clear();
+    Object.assign(V, { id, info, z: Math.floor(info.slices / 2), t: 0, other: null, preview: null, cand: [], slots: {}, lastDim: "", lastOn: "", wantView: null, polys: {}, polysPrev: {}, sel: 0, selPt: null });
+    V.multi.clear(); noTracks();
     const top = info.dtype === "uint8" ? 255 : 65535;
     V.ch = info.ranges.map(([lo, hi], c) => ({ on: true, lo, hi, auto: [lo, hi], top: Math.min(top, Math.max(hi * 3, lo + 10)), color: channelColor(c) }));
     const kept = store("fa.display");  // the contrast and on/off of the image shown before
@@ -692,7 +693,7 @@ async function openImage(id, analyze = false) {
 }
 function closeImage() {
   V.load++; Object.assign(V, { id: "", info: null, preview: null, cand: [], ch: [], slots: {}, polys: {}, polysPrev: {}, sel: 0, selPt: null });
-  viewer.setImage(0, 0); $("viewer-empty").hidden = false; $("image-select").value = ""; tintSelect();
+  viewer.setImage(0, 0); $("viewer-empty").hidden = false; $("image-select").value = ""; tintSelect(); noTracks();
   renderCellColor(); renderColorMode(); renderChannels(); syncMode(); syncLayers(); previewInfo(); showCell(null);
 }
 // The tiles shown before in this place stay until the new ones are there, so nothing flickers.
@@ -710,6 +711,7 @@ async function loadStored(replace = false) {  // replace: also when an analysis 
   if (!id) return;
   try {
     const r = await (await api("/api/preview", { path: id, t, settings: S.settings, stored: true })).json();
+    if (!r.stored && id === V.id && t === V.t && !V.preview) { V.other = r.other_settings || null; previewInfo(); }
     if (!r.stored || id !== V.id || t !== V.t || V.preview !== (replace ? shown : null)) return false;
     const cand = await Promise.all(r.channels.map(async (ch) =>
       new Float32Array(await (await api(`/api/candidates?path=${encodeURIComponent(id)}&t=${t}&ch=${ch.channel}`)).arrayBuffer())));
@@ -762,14 +764,16 @@ function layersFor(z, ahead) {
       key = `${tracked ? "t" : "l"}|cells|${z}|${tracked ? k : ks}`;
       layers.push({ type: "value", key, prevKey: slot("value", key), url: region(`/api/overlay?kind=cells${tracked ? "&by=track" : ""}`), alpha: cellAlpha(), cat: true, on: true });
     } else if (by) {  // under the outlines: every cell filled with the color of one of its numbers
-      key = `v|${by}|${z}|${k}`;
-      layers.push({ type: "value", key, prevKey: slot("value", key), url: region(`/api/overlay?kind=value&col=${encodeURIComponent(by)}`), alpha: cellAlpha(), range: V.vr, on: true });
+      const span = valueSpan(by), lohi = span ? `&lo=${span[0]}&hi=${span[1]}` : "";
+      key = `v|${by}|${z}|${k}${lohi}`;
+      layers.push({ type: "value", key, prevKey: slot("value", key), url: region(`/api/overlay?kind=value&col=${encodeURIComponent(by)}${lohi}`), alpha: cellAlpha(), range: V.vr, on: true });
     }
     key = `l|cells|${z}|${ks}`;
     layers.push({ type: "labels", key, prevKey: slot("cells", key), url: region("/api/overlay?kind=cells"),
-      color: [1, 1, 1, 0.85], fill: 0, on: $("show-cells").checked && !smooth });
+      color: [1, 1, 1, 0.85], fill: 0, on: $("show-cells").checked && !(smooth && polysThere("cells", "&spline=1", z)) });
     V.preview.channels.forEach((ch, i) => {
-      const col = fociColor(ch.channel), shown = V.fociOn[ch.channel] !== false, on = $("show-foci").checked && shown && !smooth;
+      const col = fociColor(ch.channel), shown = V.fociOn[ch.channel] !== false;
+      const on = $("show-foci").checked && shown && !(smooth && polysThere("foci", `&ch=${ch.channel}`, z));
       key = `l|foci${ch.channel}|${z}|${k}`;
       const url = region(`/api/overlay?kind=foci&ch=${ch.channel}`);
       layers.push({ type: "labels", key, prevKey: slot(`foci${ch.channel}`, key), url, color: [0, 0, 0, 0.75], width: 2.6, fill: 0, on });  // the dark edge,
@@ -778,7 +782,7 @@ function layersFor(z, ahead) {
     });
     if ((V.preview.coloc || []).length) {  // the colocalization map, on top
       const on = $("show-coloc").checked;
-      const line = on && !smooth;
+      const line = on && !(smooth && polysThere("coloc", "", z));
       key = `l|coloc|${z}|${k}`;
       const prev = slot("coloc", key), url = region("/api/overlay?kind=coloc");
       layers.push({ type: "labels", key, prevKey: prev, url, color: [0, 0, 0, 1], width: 2.6, on: line });  // the black edge,
@@ -797,23 +801,33 @@ function layersFor(z, ahead) {
   return layers;
 }
 // outlines as polygons, asked once per plane; until they are there the previous ones stay
-function polys(kind, extra = "") {
+function polysKey(kind, extra, z) {
   // the outlines of the cells follow the segmentation only; the rest (foci, reach) every analysis
   const pk = kind === "cells" && V.preview.seg_key ? V.preview.seg_key : V.preview.key;
-  const z = shownZ(), name = kind + extra, k = `${name}|${z}|${pk}|${V.id}|${V.t}`;
+  return [`${kind + extra}|${z}|${pk}|${V.id}|${V.t}`, `${pk}|${V.id}|${V.t}`];
+}
+// Smooth outlines that can be drawn in plane z (else the outlines along the pixels stand in: a new frame shows
+// its outlines at once, the smooth ones follow)
+function polysThere(kind, extra, z) {
+  if (!V.preview) return false;
+  const [k, same] = polysKey(kind, extra, z), prev = V.polysPrev[kind + extra];
+  return !!V.polys[k] || (z === shownZ() && !!prev && prev.same === same);
+}
+function polys(kind, extra = "") {
+  const z = shownZ(), name = kind + extra, [k, same] = polysKey(kind, extra, z);
   const have = V.polys[k];
   if (have === undefined) {
     V.polys[k] = null;
     const id = V.id;
     api(`/api/contours?kind=${kind}${extra}&path=${encodeURIComponent(V.id)}&t=${V.t}&z=${z}`).then((r) => r.arrayBuffer())
-      .then((b) => { if (id === V.id) { V.polys[k] = parsePolys(b); syncShapes(); } })
+      .then((b) => { if (id === V.id) { V.polys[k] = parsePolys(b); if ($("smooth").checked) syncLayers(); else syncShapes(); } })
       .catch((e) => {
         V.polys[k] = false;
         if (kind !== "cells" && $("smooth").checked) { $("smooth").checked = false; status(`${e.message}: outlines along the pixels`, true); syncLayers(); }
       });
   }
   // until they are there: those of another slice of the same analysis (not of an analysis before: elsewhere)
-  const same = `${pk}|${V.id}|${V.t}`, prev = V.polysPrev[name];
+  const prev = V.polysPrev[name];
   if (have) V.polysPrev[name] = { same, polys: have };
   return have || (prev && prev.same === same ? prev.polys : null);
 }
@@ -945,7 +959,16 @@ function imageFacts() {
 }
 function previewInfo() {
   const p = V.preview, box = $("preview-info"), facts = imageFacts();
-  if (!p) { box.replaceChildren(...[facts, V.id ? el("div", { textContent: "Not analyzed yet. Check the settings, then press Preview this image (A)." }) : null].filter(Boolean)); return; }
+  if (!p) {
+    // analyzed with other settings than the current ones: Set all back shows that analysis (as the line above the settings)
+    const other = V.id && V.other;
+    box.replaceChildren(...[facts, !V.id ? null : other
+      ? el("div", { title: other.length ? `Changed since that analysis: ${other.join("; ")}` : "" }, "The analysis on the Results page has this image, with other settings than now (the orange dots on the left). ",
+        el("button", { class: "small-btn", textContent: "Set all back", title: "Use the settings of that analysis again: the viewer shows its outlines and foci. Undo (above the settings) brings your changes back.", onclick: setAllBack }),
+        " shows it; or press Preview this image (A) to analyze it with the current settings.")
+      : el("div", { textContent: "Not analyzed yet. Check the settings, then press Preview this image (A)." })].filter(Boolean));
+    return;
+  }
   if (p.deconvolve_only) {  // only deconvolved, to look at: no cells or foci yet
     box.replaceChildren(...[facts, el("div", {}, "Deconvolved only. Press Preview this image (A) for the cells and foci."),
       ...p.remarks.map((r) => el("div", { textContent: r }))].filter(Boolean));
@@ -1058,7 +1081,7 @@ function colourGroups(names) {
   return [...groups].filter(([, items]) => items.length);
 }
 function renderCellColor() {
-  const p = V.preview, sel = $("cell-color"), keep = sel.value;
+  const p = V.preview, sel = $("cell-color"), keep = V.colorBy;  // the choice, kept also while a frame or slice loads
   const names = p && p.table.cell ? Object.keys(p.table).filter((n) => !["cell", "x", "y"].includes(n) && p.table[n].some((v) => typeof v === "number")) : [];
   $("cell-color-wrap").hidden = !names.length; $("coloc-wrap").hidden = !(p && (p.coloc || []).length);
   sel.replaceChildren(el("option", { value: "", textContent: "nothing" }), el("option", { value: "label", textContent: hasTracks() ? "track (a color per track, the same in every frame)" : "label (a color per cell)" }),
@@ -1071,17 +1094,32 @@ function cellAlpha() { const a = store("fa.cellAlpha"); return typeof a === "num
 $("cell-alpha").value = Math.round(100 * cellAlpha());
 $("cell-alpha").oninput = (e) => { store("fa.cellAlpha", +e.target.value / 100); $("cell-alpha-val").textContent = `${e.target.value} %`; syncLayers(); };
 $("cell-alpha-val").textContent = `${$("cell-alpha").value} %`;
+// A time-lapse from the results folder: one color scale for all its frames (the lowest and highest value of the
+// measure in any frame), so that a color means the same number over time; null: the scale of the frame shown
+const RANGES = { id: "", list: null };
+function valueSpan(by) {
+  const p = V.preview;
+  if (!p || !p.stored || !V.info || V.info.frames < 2) return null;
+  const key = `${V.id}|${S.analyzed && S.analyzed.when}`;
+  if (RANGES.id !== key) {
+    RANGES.id = key; RANGES.list = null;
+    api(`/api/ranges?path=${encodeURIComponent(V.id)}`).then((r) => r.json())
+      .then((r) => { if (RANGES.id === key) { RANGES.list = r.ranges; cellLegend(); syncLayers(); } }).catch(() => {});
+  }
+  return (RANGES.list && RANGES.list[by]) || null;
+}
 function cellLegend() {
   $("cell-alpha-row").hidden = !$("cell-color").value;
   const by = $("cell-color").value, v = by && by !== "label" && V.preview && V.preview.table[by] ? V.preview.table[by].filter((x) => typeof x === "number") : [];
   $("cell-legend").hidden = !v.length;
   if (!v.length) return;
-  const lo = Math.min(...v), hi = Math.max(...v), at = (f) => lo + f * (hi - lo);
+  const span = valueSpan(by), [lo, hi] = span || [Math.min(...v), Math.max(...v)], at = (f) => lo + f * (hi - lo);
+  $("cell-legend").title = span ? "One color scale for all frames of the time-lapse: its ends are the lowest and highest value in any frame" : "";
   $("legend-lo").textContent = fmt(at(V.vr[0])); $("legend-hi").textContent = fmt(at(V.vr[1]));
   $("legend-a").value = Math.round(1000 * V.vr[0]); $("legend-b").value = Math.round(1000 * V.vr[1]);
   $("legend-fill").style.left = `${100 * V.vr[0]}%`; $("legend-fill").style.right = `${100 - 100 * V.vr[1]}%`;
 }
-$("cell-color").onchange = () => { V.vr = [0, 1]; cellLegend(); syncLayers(); };
+$("cell-color").onchange = (e) => { V.colorBy = e.target.value; V.vr = [0, 1]; cellLegend(); syncLayers(); };
 $("legend-a").oninput = (e) => { V.vr = [Math.min(+e.target.value / 1000, V.vr[1] - 0.01), V.vr[1]]; cellLegend(); syncLayers(); };
 $("legend-b").oninput = (e) => { V.vr = [V.vr[0], Math.max(+e.target.value / 1000, V.vr[0] + 0.01)]; cellLegend(); syncLayers(); };
 
@@ -1295,10 +1333,14 @@ function setT(t) {
   // a selected cell of a track stays selected in the other frame (the cell of the same track there)
   const row = V.sel && hasTracks() ? V.preview.table.cell.indexOf(V.sel) : -1;
   V.follow = row >= 0 ? V.preview.table.track[row] : 0;
-  V.t = t; $("t").value = t; V.preview = null; V.cand = []; V.sel = 0; V.multi.clear(); if (V.filtered) renderChannels(); renderCellColor(); syncMode(); syncLayers(); previewInfo(); selectCell(0, null);
+  V.t = t; $("t").value = t; V.preview = null; V.other = null; V.cand = []; V.sel = 0; V.multi.clear(); if (V.filtered) renderChannels(); syncMode(); syncLayers(); previewInfo(); selectCell(0, null);
   // the analysis in the results folder (with the current settings) is shown when there is one; else, with Live
-  // on, a frame of an image that was analyzed in the viewer is analyzed too
-  loadStored().then((ok) => { if (!ok && t === V.t && !V.preview && $("live").checked && (had || viewed[V.id])) runPreview(had ? had.kind : false); });
+  // on, a frame of an image that was analyzed in the viewer is analyzed too. Color cells by keeps its list and
+  // choice until then (no flash of "nothing"); a frame without an analysis empties it.
+  V.frameReady = loadStored().then((ok) => {
+    if (ok || t !== V.t || V.preview) return;
+    if ($("live").checked && (had || viewed[V.id])) runPreview(had ? had.kind : false); else renderCellColor();
+  });
 }
 $("mode").addEventListener("click", (e) => { if (e.target.dataset.mode) setMode(e.target.dataset.mode); });
 $("z").addEventListener("input", (e) => setZ(+e.target.value));
@@ -1314,7 +1356,14 @@ function play(on) {
   clearTimeout(playing); playing = null;
   $("t-play").innerHTML = on ? "&#10074;&#10074;" : "&#9654;"; $("t-play").setAttribute("aria-label", on ? "Pause" : "Play");
   if (!on || !V.info || V.info.frames < 2) return;
-  const tick = () => { if (!playing) return; setT((V.t + 1) % V.info.frames); playing = setTimeout(tick, 250); };
+  // the next frame once this one is there (from the results folder), so none is skipped on a slow computer
+  const tick = async () => {
+    if (!playing) return;
+    setT((V.t + 1) % V.info.frames);
+    const t0 = performance.now();
+    await Promise.race([V.frameReady, new Promise((ok) => setTimeout(ok, 2000))]);
+    if (playing) playing = setTimeout(tick, Math.max(0, 250 - (performance.now() - t0)));
+  };
   playing = setTimeout(tick, 250);
 }
 $("t-play").onclick = () => play(!playing);
@@ -1326,12 +1375,16 @@ $("segment-now").onclick = () => runPreview(true);
 segmentLabel();
 for (const id of ["show-cells", "show-foci", "show-markers", "show-coloc"]) $(id).onchange = syncLayers;
 // ---- tracks of a time-lapse (from the analysis in the results folder): lines from center to center over time
+// another image: no tracks until its analysis is there (they stay while a frame of the same image loads)
+function noTracks() { viewer.tracks = null; $("tracks-wrap").hidden = true; }
 function hasTracks() { const p = V.preview; return !!(p && p.table && p.table.track && p.table.track.some((x) => x > 0)); }
 const TRACKS = { id: "", list: null, asking: "" };
 async function syncTracks() {
   const p = V.preview, want = hasTracks() && V.info && V.info.frames > 1;
   $("tracks-wrap").hidden = !want;
+  for (const row of $("tracks-wrap").querySelectorAll(".alpha-row")) row.hidden = !$("show-tracks").checked;  // the tails: with the tracks on
   if (!want) { viewer.tracks = null; return; }
+  syncTails();
   const key = `${V.id}|${S.analyzed && S.analyzed.when}`;
   if (TRACKS.id !== key && TRACKS.asking !== key) {
     TRACKS.asking = key;
@@ -1343,7 +1396,7 @@ async function syncTracks() {
   if (TRACKS.id !== key || !V.preview) return;
   const k = p.binning / p.pixel_size;
   const row = V.sel && p.table.cell ? p.table.cell.indexOf(V.sel) : -1;
-  viewer.tracks = { on: $("show-tracks").checked, list: TRACKS.list, t: V.t + 1, tail: +$("tracks-mode").value, sel: row >= 0 ? p.table.track[row] : 0,
+  viewer.tracks = { on: $("show-tracks").checked, list: TRACKS.list, t: V.t + 1, back: tail("back"), ahead: tail("ahead"), sel: row >= 0 ? p.table.track[row] : 0,
     px: (x) => x * k + p.border + p.offset[0], py: (y) => y * k + p.border + p.offset[1] };
   viewer.requestDraw();
 }
@@ -1374,8 +1427,21 @@ function trackInfo(id) {
 }
 $("show-tracks").checked = store("fa.show-tracks") !== false;
 $("show-tracks").onchange = (e) => { store("fa.show-tracks", e.target.checked); syncTracks(); };
-$("tracks-mode").value = String(store("fa.tracks-mode") ?? 10);
-$("tracks-mode").onchange = (e) => { store("fa.tracks-mode", +e.target.value); syncTracks(); };
+// the tails of the tracks: frames before (trailing) and after (leading) the frame shown; ALL: the whole track,
+// also in a longer time-lapse (kept for the next time)
+const ALL = 9999, TAIL0 = { back: store("fa.tracks-mode") === 0 ? ALL : store("fa.tracks-mode") ?? 10, ahead: store("fa.tracks-mode") === 0 ? ALL : 0 };
+function tail(which) { const v = store(`fa.tail-${which}`); return v >= ALL ? Infinity : typeof v === "number" ? v : TAIL0[which] >= ALL ? Infinity : TAIL0[which]; }
+function syncTails() {
+  const max = Math.max(1, (V.info ? V.info.frames : 2) - 1);
+  for (const which of ["back", "ahead"]) {
+    const v = tail(which), input = $(`tail-${which}`);
+    input.max = max; input.value = Math.min(v, max);
+    $(`tail-${which}-val`).textContent = v >= max ? "whole track" : v === 0 ? "none" : `${v} frame${v === 1 ? "" : "s"}`;
+  }
+}
+for (const which of ["back", "ahead"]) $(`tail-${which}`).oninput = (e) => {
+  store(`fa.tail-${which}`, +e.target.value >= +e.target.max ? ALL : +e.target.value); syncTracks();
+};
 for (const id of ["show-numbers", "smooth"]) {
   $(id).checked = store(`fa.${id}`) === true;
   $(id).onchange = (e) => { store(`fa.${id}`, e.target.checked); syncLayers(); };
@@ -1529,27 +1595,66 @@ function renderOverlays() {
     " ", el("span", { class: "dot", style: `background:${hex(fociColor(f.channel))}` }), `channel ${f.channel}`)));
 }
 
+// ---- the keys of the Analyze page: one table for what they do and for the list under "Keys" at the top
+const toggleBox = (id) => { $(id).checked = !$(id).checked; $(id).onchange({ target: $(id) }); };
+const hasFrames = () => !!(V.info && V.info.frames > 1);
+const KEYS = [
+  { group: "Image", keys: ["pageup", "pagedown"], show: ["Page Up", "Page Down"], what: "previous / next image", act: (k) => stepImage(k === "pageup" ? -1 : 1) },
+  { group: "Image", keys: ["a"], show: ["A"], what: "analyze the image (Preview this image)", act: () => runPreview() },
+  { group: "Image", keys: ["s"], show: ["S"], what: "segment the nuclei or cells only", act: () => runPreview(true) },
+  { group: "Image", keys: ["l"], show: ["L"], what: "Live on / off", act: () => toggleBox("live") },
+  { group: "View", keys: ["0"], show: ["0"], what: "fit the whole image", act: () => viewer.fit() },
+  { group: "View", keys: ["+", "=", "-", "_"], show: ["+", "−"], what: "zoom in / out", free: true, act: (k) => viewer.zoomTo(viewer.zoom() * (k === "+" || k === "=" ? 1.5 : 1 / 1.5)) },
+  { group: "View", keys: ["1", "2", "3", "4", "5", "6", "7", "8", "9"], show: ["1", "…", "9"], what: "channel on / off",
+    act: (k) => { const c = V.ch[+k - 1]; if (c) { c.on = !c.on; renderChannels(); syncLayers(); } } },
+  { group: "View", keys: ["r"], show: ["R"], what: "raw, deconvolved or filtered image", act: () => nextFiltered() },
+  { group: "View", keys: ["p"], show: ["P"], what: "slice or projection (a stack)", act: () => nextMode() },
+  { group: "Time and slices", keys: ["arrowleft", "arrowright"], show: ["←", "→"], what: "previous / next frame", free: true, when: hasFrames, act: (k) => setT(V.t + (k === "arrowleft" ? -1 : 1)) },
+  { group: "Time and slices", keys: ["[", "]"], show: ["[", "]"], what: "previous / next frame (a slice when there is no time-lapse)",
+    act: (k) => { const d = k === "[" ? -1 : 1; if (hasFrames()) setT(V.t + d); else stepZ(d); } },
+  { group: "Time and slices", keys: [" "], show: ["Space"], what: "play / pause the time-lapse", free: true, strict: true, when: hasFrames, act: () => play(!playing) },
+  { group: "Time and slices", keys: ["arrowup", "arrowdown"], show: ["↑", "↓"], what: "next / previous slice", free: true, act: (k) => stepZ(k === "arrowup" ? 1 : -1) },
+  { group: "Time and slices", keys: [",", "."], show: [",", "."], what: "previous / next slice", act: (k) => stepZ(k === "," ? -1 : 1) },
+  { group: "Overlays", keys: ["c"], show: ["C"], what: "cells", act: () => toggleBox("show-cells") },
+  { group: "Overlays", keys: ["f"], show: ["F"], what: "foci outlines", act: () => toggleBox("show-foci") },
+  { group: "Overlays", keys: ["m"], show: ["M"], what: "foci markers", act: () => toggleBox("show-markers") },
+  { group: "Overlays", keys: ["n"], show: ["N"], what: "numbers", act: () => toggleBox("show-numbers") },
+  { group: "Overlays", keys: ["t"], show: ["T"], what: "tracks (a tracked time-lapse)", when: () => !$("tracks-wrap").hidden, act: () => toggleBox("show-tracks") },
+  { group: "Overlays", keys: ["e"], show: ["E"], what: "smooth outlines", act: () => toggleBox("smooth") },
+  { group: "Overlays", keys: ["o"], show: ["O"], what: "colocalization", act: () => toggleBox("show-coloc") },
+  { group: "Cells", keys: ["x"], show: ["X"], what: "remove the selected cells from the analysis, or put them back", act: () => toggleCell() },
+  { group: "Cells", keys: [], show: ["Esc"], what: "clear the selection" },
+  { group: "Cells", keys: [], show: ["Ctrl", "Z"], what: "undo removing or putting back" },
+  { group: "Cells", keys: [], show: ["Ctrl", "Y"], what: "redo" },
+  { group: "Window", keys: [], show: ["F11"], what: "full screen" },
+];
+const MOUSE = [["Wheel", "zoom"], ["Ctrl + wheel", "slice"], ["Alt + wheel", "frame"], ["Drag", "move the image"], ["Click", "a cell: its numbers"],
+  ["Ctrl + click", "add or drop a cell"], ["Shift + drag", "the cells in a box"]];
 document.addEventListener("keydown", (e) => {
   if (otherTab || $("page-analyze").hidden || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key === "Escape" && (V.multi.size || V.sel)) { V.multi.clear(); selectCell(0, null); return; }
-  const tag = e.target.tagName, type = e.target.type;
-  if (tag === "SELECT" || tag === "TEXTAREA" || (tag === "INPUT" && !["checkbox", "range", "color"].includes(type))) return;
-  const toggle = (id) => { $(id).checked = !$(id).checked; $(id).onchange({ target: $(id) }); };
+  const t = e.target, tag = t.tagName, type = t.type;
+  if (tag === "SELECT" || tag === "TEXTAREA" || t.isContentEditable || (tag === "INPUT" && !["checkbox", "range", "color"].includes(type))) return;
   const k = { BracketLeft: "[", BracketRight: "]", Comma: ",", Period: "." }[e.code] || e.key.toLowerCase();
-  const frames = V.info && V.info.frames > 1;
-  if (k >= "1" && k <= "9" && V.ch[+k - 1]) { V.ch[+k - 1].on = !V.ch[+k - 1].on; renderChannels(); syncLayers(); }
-  else if (k === "c") toggle("show-cells"); else if (k === "f") toggle("show-foci"); else if (k === "m") toggle("show-markers");
-  else if (k === "o") toggle("show-coloc"); else if (k === "l") toggle("live"); else if (k === "p") nextMode(); else if (k === "a") runPreview();
-  else if (k === "r") nextFiltered();
-  else if (k === "n") toggle("show-numbers"); else if (k === "e") toggle("smooth"); else if (k === "s") runPreview(true);
-  else if (k === "x") toggleCell();
-  else if (k === "t" && !$("tracks-wrap").hidden) toggle("show-tracks");
-  else if (k === "pageup") stepImage(-1); else if (k === "pagedown") stepImage(1);
-  else if (k === "," || (k === "[" && !frames)) stepZ(-1); else if (k === "." || (k === "]" && !frames)) stepZ(1);
-  else if (k === "[") setT(V.t - 1); else if (k === "]") setT(V.t + 1); else if (k === "0") viewer.fit();
-  else return;
+  const entry = KEYS.find((x) => x.keys.includes(k));
+  if (!entry || (entry.when && !entry.when())) return;
+  // the arrows, space, + and −: not while a slider has them (it moves), nor space on a button or a box (it presses it)
+  if (entry.free && (type === "range" || (entry.strict && (tag === "BUTTON" || tag === "INPUT" || tag === "SUMMARY")))) return;
   e.preventDefault();
+  entry.act(k);
 });
+// the list under "Keys" at the top (on the Analyze page)
+function renderKeys() {
+  const kbd = (s) => el("kbd", { textContent: s });
+  const groups = [...new Set(KEYS.map((k) => k.group))];
+  $("keys-menu").replaceChildren(...groups.flatMap((g) => [el("div", { class: "grp", textContent: g }),
+    ...KEYS.filter((k) => k.group === g).map((k) => el("div", { class: "krow" },
+      el("span", { class: "kk" }, ...k.show.flatMap((x, i) => i ? [k.show[0] === "Ctrl" ? "+" : " ", kbd(x)] : [kbd(x)])), el("span", { textContent: k.what })))]),
+  el("div", { class: "grp", textContent: "Mouse" }), ...MOUSE.map(([m, what]) => el("div", { class: "krow" }, el("span", { class: "kk", textContent: m }), el("span", { textContent: what }))));
+}
+renderKeys();
+document.addEventListener("click", (e) => { const m = $("keys"); if (m.open && !e.target.closest("#keys")) m.open = false; });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("keys").open = false; });
 
 // ---------------------------------------------------------------- batch
 let pollTimer = 0;
@@ -2159,6 +2264,13 @@ initResults({
   runChanged: () => refreshAnalyzed(),
   // its settings: the viewer shows what that run found in the image
   useSettings: (settings) => { settingsBefore = null; useAnalysisSettings(settings); },
+  // its images: the experiment of that analysis (Experiment page), and its settings
+  useImages: (state) => {
+    const { settings, missing, ...experiment } = state;
+    Object.assign(S, experiment); renderConditions(); renderImages();
+    if (V.id && !S.images.some((i) => i.id === V.id)) closeImage();
+    settingsBefore = null; useAnalysisSettings(settings);
+  },
 });
 (async () => {
   try {

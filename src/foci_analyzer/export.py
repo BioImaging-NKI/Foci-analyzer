@@ -265,11 +265,16 @@ def figure(panels: list[tuple[str, np.ndarray]], pixel_size: float | None, min_w
 def _contours(lab2d: np.ndarray, ids: np.ndarray | None = None):
     """Per label: the outer outline of every separate piece (a label can lie in pieces in a plane: a 3D object
     in a projection, a cell cut by the analyzed part) as (n, 2) x, y points in pixel centers of this plane."""
+    padded = np.pad(lab2d, 1)  # once, not per object: a frame of background around every object's box
     for i, sl in enumerate(ndi.find_objects(lab2d), start=1):
         if sl is None or (ids is not None and i not in ids):
             continue
         y0, x0 = sl[0].start - 1, sl[1].start - 1
-        mask = np.pad(lab2d[sl] == i, 1)
+        mask = (padded[sl[0].start:sl[0].stop + 2, sl[1].start:sl[1].stop + 2] == i).astype(np.uint8)
+        cs = measure.find_contours(mask, 0.5)
+        if len(cs) == 1:  # one piece without holes (nearly all): its only outline
+            yield i, np.column_stack([cs[0][:, 1] + x0, cs[0][:, 0] + y0])
+            continue
         pieces, n = ndi.label(mask, structure=np.ones((3, 3)))
         for k in range(1, n + 1):
             cs = measure.find_contours((pieces == k).astype(np.uint8), 0.5)

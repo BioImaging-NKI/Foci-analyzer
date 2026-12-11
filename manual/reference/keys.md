@@ -1,6 +1,7 @@
 # Keys
 
-On the **Analyze** page, when no text box has the focus. The keys are also shown next to their buttons.
+On the **Analyze** page, when no text box has the focus. The keys are also shown next to their buttons, and
+all of them under **Keys** at the top of the Analyze page.
 
 | Key | What it does |
 |---|---|
@@ -16,13 +17,17 @@ On the **Analyze** page, when no text box has the focus. The keys are also shown
 | ++o++ | Colocalization map |
 | ++p++ | Slice, Max projection (and the projection the foci are detected on) |
 | ++r++ | Raw or Filtered image of the foci channels |
+| ++arrow-down++ ++arrow-up++ | previous and next slice (not while a slider has the focus) |
 | ++comma++ ++period++ | previous and next slice |
+| ++arrow-left++ ++arrow-right++ | previous and next time frame (not while a slider has the focus) |
 | ++bracket-left++ ++bracket-right++ | previous and next time frame; in an image without frames, previous and next slice |
+| ++space++ | play or pause the time-lapse (not while a button or another control has the focus) |
 | ++page-up++ ++page-down++ | previous and next image of the list |
 | ++t++ | Tracks (a tracked time-lapse) |
 | ++x++ | remove the selected cell (or cells) from the analysis, or put them back |
 | ++ctrl+z++ ++ctrl+y++ | undo the last removal of cells (or putting them back, also all at once), and do it again |
 | ++0++ | Fit: the whole image |
+| ++plus++ ++minus++ | zoom in and out |
 | ++esc++ | close a help text; clear the selection of cells; leave full screen |
 | ++f11++ | Full screen on or off (on every page; also the button **Full screen** at the top right) |
 

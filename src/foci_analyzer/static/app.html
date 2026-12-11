@@ -18,6 +18,7 @@
     <button data-page="settings">Preferences</button>
   </nav>
   <button id="fullscreen" title="Use the whole screen (F11). Esc or F11 goes back.">Full screen</button>
+  <details id="keys" class="menu" hidden><summary title="All keyboard shortcuts of the Analyze page">&#9000; Keys</summary><div id="keys-menu"></div></details>
   <button id="theme" title="Dark, as the computer (auto), or light">Theme: dark</button>
   <button id="quit" title="Stop Foci Analyzer. Closing the browser tab alone leaves it running.">Quit</button>
 </header>
@@ -100,7 +101,7 @@
       <span id="zoom-wrap" class="muted" hidden title="Zoom: 100% shows one image pixel on one screen pixel">Zoom <span id="zoom"></span></span>
       <button id="fit" title="Show the whole image (key 0)">Fit <kbd>0</kbd></button>
       <button id="zoom100" title="One image pixel on one screen pixel, around the middle of the view">100%</button>
-      <span class="help" data-help="Wheel: zoom. Ctrl + wheel: Z slice. Alt + wheel: time frame. Drag: move. Click a cell: its numbers on the right. Keys: S segment the nuclei or cells only, A analyze this image, L live, 1-9 channels on/off, C cells, F foci, M foci markers, P slice or projection, R raw or filtered image, , and . previous and next slice, [ and ] previous and next frame (or slice, when there is no time-lapse), Page Up and Page Down previous and next image, T tracks (a tracked time-lapse), 0 fit. The viewer loads large images in tiles at the resolution that is needed."></span>
+      <span class="help" data-help="Wheel: zoom. Ctrl + wheel: Z slice. Alt + wheel: time frame. Drag: move. Click a cell: its numbers on the right. All keys: Keys at the top. The viewer loads large images in tiles at the resolution that is needed."></span>
       </div>
     </div>
     <div id="canvas-wrap">
@@ -124,16 +125,21 @@
       <div id="channels"></div>
     </div>
     <div class="section">
-      <h3>Overlays <span class="help" data-help="Cells: outlines of the nuclei or cells. Foci outlines: the detected foci, lightly filled, per foci channel. Foci markers: a dot on every focus; the dots follow the threshold slider at once, the outlines when the analysis has been repeated. A ring marks a focus that colocalizes with a focus of another channel (when zoomed in). Colocalization: colocalizing foci get a white outline with a black edge, and, when zoomed in, where foci of two channels lie on top of each other is filled in the mix of their colors (green and red give yellow). Color cells by: a color per cell for one of its numbers, from dark blue (lowest) to yellow (highest); drag the ends of the slider below it to change the range. 'label' gives every cell its own color, which shows where one cell ends and the next begins (useful in 3D). Numbers: the cell numbers of the tables. A thin dashed gray line shows the border within which foci count for a cell ('Cell border shift'); where grown cells meet, a focus counts for the cell on its side. The selected cell has a thick yellow outline; cells removed from the analysis a red one."></span></h3>
+      <h3>Overlays <span class="help" data-help="Cells: outlines of the nuclei or cells. Foci outlines: the detected foci, lightly filled, per foci channel. Foci markers: a dot on every focus; the dots follow the threshold slider at once, the outlines when the analysis has been repeated. A ring marks a focus that colocalizes with a focus of another channel (when zoomed in). Colocalization: colocalizing foci get a white outline with a black edge, and, when zoomed in, where foci of two channels lie on top of each other is filled in the mix of their colors (green and red give yellow). Color cells by: a color per cell for one of its numbers, from dark blue (lowest) to yellow (highest); drag the ends of the slider below it to change the range. 'label' gives every cell its own color, which shows where one cell ends and the next begins (useful in 3D). Numbers: the cell numbers of the tables (in a tracked time-lapse: the track numbers). Tracks (a time-lapse analyzed with Track cells on): a line from the center of a cell to its center in the next frame, in the color of the track, a dot where the cell is now, a dashed line from a cell to its daughter where it divides; Trailing tail: how many frames back the lines go, Leading tail: how many frames ahead (fainter); all the way to the right: the whole track. A thin dashed gray line shows the border within which foci count for a cell ('Cell border shift'); where grown cells meet, a focus counts for the cell on its side. The selected cell has a thick yellow outline; cells removed from the analysis a red one."></span></h3>
       <div id="overlays">
         <label><input type="checkbox" id="show-cells" checked> Cells <kbd>C</kbd></label>
         <label><input type="checkbox" id="show-foci" checked> Foci outlines <kbd>F</kbd></label>
         <div id="foci-toggles"></div>
         <label><input type="checkbox" id="show-markers" checked> Foci markers <kbd>M</kbd></label>
         <label title="The number of every cell in the image, when it is large enough on the screen; the same number as in the tables (key N)"><input type="checkbox" id="show-numbers"> Numbers <kbd>N</kbd></label>
-        <div id="tracks-wrap" class="tracks-row" hidden title="The tracks of the cells over time, from the analysis in the results folder (Track cells on): a line from the center of a cell to its center in the next frame, in the color of the track; a dot where the cell is now; a dashed line from a cell to its daughter where it divides. The numbers of the cells are their tracks, the same in every frame (key T)">
+        <div id="tracks-wrap" hidden title="The tracks of the cells over time, from the analysis in the results folder (Track cells on): a line from the center of a cell to its center in the next frame, in the color of the track; a dot where the cell is now; a dashed line from a cell to its daughter where it divides. The numbers of the cells are their tracks, the same in every frame (key T)">
           <label><input type="checkbox" id="show-tracks"> Tracks <kbd>T</kbd></label>
-          <select id="tracks-mode" aria-label="Which part of the tracks"><option value="10">last 10 frames</option><option value="3">last 3 frames</option><option value="0">whole tracks</option></select>
+          <div class="alpha-row" title="How many frames before the frame shown the tracks go back; all the way to the right: from the start of the track">
+            <span class="tail-name">Trailing tail</span><input type="range" id="tail-back" min="0" max="1" step="1" value="0" aria-label="Trailing tail in frames"><span id="tail-back-val" class="tail-val"></span>
+          </div>
+          <div class="alpha-row" title="How many frames after the frame shown the tracks go ahead, drawn fainter; all the way to the right: to the end of the track">
+            <span class="tail-name">Leading tail</span><input type="range" id="tail-ahead" min="0" max="1" step="1" value="0" aria-label="Leading tail in frames"><span id="tail-ahead-val" class="tail-val"></span>
+          </div>
         </div>
         <label title="Draw the outlines as smooth lines instead of along the pixel edges (key E)"><input type="checkbox" id="smooth"> Smooth outlines <kbd>E</kbd></label>
         <label id="coloc-wrap" hidden title="The colocalization map: foci that colocalize with a focus of another channel get a white outline with a black edge, and, when zoomed in, the places where foci of two channels lie on top of each other are filled in the mix of their colors (key O)"><input type="checkbox" id="show-coloc" checked> Colocalization <kbd>O</kbd></label>

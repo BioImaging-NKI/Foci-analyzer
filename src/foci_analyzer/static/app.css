@@ -41,6 +41,16 @@ header { display: flex; align-items: center; gap: 18px; padding: 8px 16px; backg
 nav button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 6px 4px; margin-right: 10px; }
 nav button.on { border-bottom-color: var(--accent); font-weight: 600; }
 #fullscreen { margin-left: auto; }
+/* the keyboard shortcuts: a list under "Keys" at the top */
+details.menu { position: relative; } details.menu > summary { list-style: none; cursor: pointer; }
+details.menu > summary::-webkit-details-marker { display: none; }
+#keys > summary { padding: 5px 11px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); white-space: nowrap; }
+#keys[open] > summary { border-color: var(--accent); }
+#keys-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 60; min-width: 430px; max-height: 75vh; overflow: auto;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px 10px; box-shadow: 0 6px 24px rgba(0,0,0,.35); }
+#keys-menu .grp { color: var(--muted); font-size: 11px; margin: 8px 4px 2px; text-transform: uppercase; letter-spacing: .04em; }
+#keys-menu .krow { display: grid; grid-template-columns: 140px 1fr; gap: 8px; align-items: baseline; padding: 2px 4px; font-size: 12.5px; }
+#keys-menu .kk { white-space: nowrap; color: var(--muted); }
 #statusbar { display: flex; align-items: center; gap: 12px; padding: 4px 16px; min-height: 28px; font-size: 13px;
   background: var(--panel); border-top: 1px solid var(--line); }
 #status { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; min-width: 0; }
@@ -210,8 +220,9 @@ button.small-btn:hover { background: var(--accent); color: #fff; }
 .spark-title { margin-top: 6px; color: var(--muted); }
 .spark-now { stroke: var(--muted); stroke-dasharray: 2 2; }
 .spark-text { font-size: 9px; fill: var(--muted); }
-.tracks-row { display: flex; align-items: center; gap: 8px; }
-.tracks-row select { font-size: 12px; padding: 1px 4px; }
+#tracks-wrap .alpha-row { margin: 2px 0 4px 22px; }
+.alpha-row .tail-name { min-width: 6.2em; }
+.alpha-row .tail-val { min-width: 6.5em; text-align: right; color: var(--muted); }
 .alpha-row { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 12px; }
 .alpha-row input { flex: 1; }
 .alpha-row #cell-alpha-val { min-width: 3.2em; text-align: right; color: var(--muted); }

@@ -373,39 +373,41 @@ export class Viewer {
     this._paths.set(polys, { lod, path });
     return path;
   }
-  // the tracks of a time-lapse: per track the centers over time; `tail` frames back (0: the whole track, the
-  // frames still to come fainter), a dot at the frame shown, a dashed line from a dividing cell to its daughter
+  // the tracks of a time-lapse: per track the centers over time, from `back` frames before the frame shown (the
+  // trailing tail) to `ahead` frames after it (the leading tail, fainter; Infinity: the whole track), a dot at the
+  // frame shown, a dashed line from a dividing cell to its daughter
   _tracks(ctx, tx, ty, s) {
     const tk = this.tracks;
     if (!tk || !tk.on || !tk.list) return;
-    const byId = new Map(tk.list.map((tr) => [tr.id, tr])), from = tk.tail ? tk.t - tk.tail : -Infinity;
+    const byId = new Map(tk.list.map((tr) => [tr.id, tr])), from = tk.t - tk.back, to = tk.t + tk.ahead;
     const X = (x) => tx + tk.px(x) * s, Y = (y) => ty + tk.py(y) * s;
     ctx.lineJoin = "round"; ctx.lineCap = "round";
     for (const tr of tk.list) {
       const f = tr.f;
-      if (f[0] > tk.t && tk.tail) continue;
+      if (f[0] > to || f.at(-1) < from) continue;
       const col = trackColor(tr.id), w = tr.id === tk.sel ? 2.2 : 1;  // the track of the selected cell: wider
-      for (const [future, width] of (tk.tail ? [[false, 1.6]] : [[true, 1], [false, 1.6]]).map(([a, b]) => [a, b * w])) {
+      for (const [future, width] of [[true, w], [false, 1.6 * w]]) {  // the leading tail first, under the trailing one
         ctx.beginPath(); let moved = false;
         for (let i = 0; i < f.length; i++) {
-          if (f[i] < from || (future ? f[i] < tk.t : f[i] > tk.t)) continue;
+          if (future ? f[i] < tk.t || f[i] > to : f[i] < from || f[i] > tk.t) continue;
           const x = X(tr.x[i]), y = Y(tr.y[i]);
           if (moved) ctx.lineTo(x, y); else { ctx.moveTo(x, y); moved = true; }
         }
         if (!moved) continue;
-        ctx.globalAlpha = future ? 0.35 : 1;
+        ctx.globalAlpha = future ? 0.45 : 1;
         ctx.strokeStyle = "rgba(0,0,0,.6)"; ctx.lineWidth = width + 1.6; ctx.stroke();
         ctx.strokeStyle = col; ctx.lineWidth = width; ctx.stroke();
       }
-      ctx.globalAlpha = 1;
       const parent = tr.parent && byId.get(tr.parent);  // the division: from the mother just before to the daughter
-      if (parent && f[0] <= tk.t && f[0] >= from) {
+      if (parent && f[0] <= to && f[0] >= from) {
         const j = parent.f.lastIndexOf(f[0] - 1) >= 0 ? parent.f.lastIndexOf(f[0] - 1) : parent.f.findLastIndex((q) => q < f[0]);
         if (j >= 0) {
+          ctx.globalAlpha = f[0] > tk.t ? 0.45 : 1;
           ctx.setLineDash([3, 3]); ctx.strokeStyle = col; ctx.lineWidth = 1.2;
           ctx.beginPath(); ctx.moveTo(X(parent.x[j]), Y(parent.y[j])); ctx.lineTo(X(tr.x[0]), Y(tr.y[0])); ctx.stroke(); ctx.setLineDash([]);
         }
       }
+      ctx.globalAlpha = 1;
       const now = f.indexOf(tk.t);
       if (now >= 0) {
         ctx.beginPath(); ctx.arc(X(tr.x[now]), Y(tr.y[now]), 2.6, 0, 6.2832);
