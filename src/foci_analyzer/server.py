@@ -767,9 +767,9 @@ class App:
                             break
                         try:
                             self.contours({**dict(q), "path": image_id, "t": str(nt)})
-                        except Exception:  # noqa: BLE001 - only reading ahead: the window asks again itself
+                        except Exception:  # noqa: BLE001, S110 - only reading ahead: the window asks again itself
                             pass
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001, S110 - only reading ahead
                 pass
 
 
