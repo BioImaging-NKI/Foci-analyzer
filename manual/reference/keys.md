@@ -33,3 +33,12 @@ all of them under **Keys** at the top of the Analyze page.
 
 Mouse: wheel to zoom, drag to move, click a cell to select it. **Ctrl** + wheel: Z slice; **Alt** + wheel: time
 frame (with only slices or only frames, both wheels step through those). **Ctrl** + click: add a cell to the selection or drop it; **Shift** + drag: select the cells in a box.
+
+## Results page
+
+When a cell is selected (see [The Cell card](../guide/results.md#the-cell-card)) and no text box has the focus:
+
+| Key | What it does |
+|---|---|
+| ++arrow-left++ ++arrow-right++ | previous and next frame of the selected track (not while a slider has the focus) |
+| ++esc++ | clear the selection |

@@ -2,7 +2,7 @@
 
 Every entry says whether results change.
 
-## Unreleased
+## 2.0.0b19 (2026-12-11)
 
 - Results page rebuilt for speed: the tables come as columns of numbers instead of text (a time-lapse of a few
   hundred thousand foci in a fraction of a second instead of seconds), are read again only when another

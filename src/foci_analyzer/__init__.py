@@ -1,6 +1,6 @@
 """Foci Analyzer: foci in nuclei and cells, with a browser window."""
 
-__version__ = "2.0.0b18"
+__version__ = "2.0.0b19"
 
 
 def build() -> str:
