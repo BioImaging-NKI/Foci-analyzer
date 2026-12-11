@@ -2262,6 +2262,8 @@ initResults({
   },
   // another run on the Results page: the marks in the settings and the checks in the image list follow it
   runChanged: () => refreshAnalyzed(),
+  // the channels as the viewer shows them, for the pictures of the Cell card of the Results page (else its own)
+  display: (id) => (V.id === id && V.info && V.ch && V.ch.length === V.info.channels ? displayForServer() : null),
   // its settings: the viewer shows what that run found in the image
   useSettings: (settings) => { settingsBefore = null; useAnalysisSettings(settings); },
   // its images: the experiment of that analysis (Experiment page), and its settings

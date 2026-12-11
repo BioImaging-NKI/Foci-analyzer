@@ -2,6 +2,21 @@
 
 Every entry says whether results change.
 
+## Unreleased
+
+- Results page rebuilt for speed: the tables come as columns of numbers instead of text (a time-lapse of a few
+  hundred thousand foci in a fraction of a second instead of seconds), are read again only when another
+  analysis is shown, and a graph is drawn again only when what it shows changed. The graphs over time are drawn
+  by the page itself, so thousands of tracks stay quick. Results do not change.
+- Results page, over time: **Show** chooses *Mean ± SEM*, *Each track and the mean* or *Median and spread
+  (bands)*. With one condition each track has its own color, the color of its cells in the viewer, and the mean
+  is a thick line. *Tracks* is no longer a graph of its own (a saved Tracks graph becomes Over time with each
+  track). Around division colors its lines by track too. Results do not change.
+- Results page: the new **Cell card** shows the cell you click in a graph (a point, a track, a cell to check):
+  its picture with outline and foci, its values, and in a time-lapse its track frame by frame (◀ ▶, play, or
+  ← →) with a small graph of the track against its condition. The other graphs mark the selected cell.
+  **Open in viewer** opens it on the Analyze page. Results do not change.
+
 ## 2.0.0b18 (2026-12-11)
 
 - Viewer: **Color cells by** no longer goes back to *nothing* when you go to another frame. In a time-lapse from

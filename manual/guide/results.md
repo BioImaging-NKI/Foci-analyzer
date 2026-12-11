@@ -29,7 +29,7 @@ tables:
       per image.
     - *Violin* and *Histogram*: the distribution per condition.
     - *Scatter*: two measures against each other (**Against** chooses the second).
-    - *Over time*, *Tracks* and *Around division*: for a time-lapse, see below.
+    - *Over time* and *Around division*: for a time-lapse, see below.
     - *Colocalization*: per pair of foci channels, the share of the foci of one channel that lie on a
       focus of the other, per cell, with in gray the share expected by chance. A share clearly above the
       gray box means real colocalization.
@@ -47,27 +47,58 @@ tables:
 back the overview. The page remembers the graphs, also for the next analysis (a graph of a channel the
 analysis does not have is not shown). **Conditions** switches conditions on or off in all graphs.
 
-Click a point in an enlarged graph to open that cell in the viewer. A focus found in 3D (*per focus*) also
-brings the viewer to its slice; a track opens at its first frame.
+In an enlarged graph, point at a dot or a line to see which cell, track or image it is. **Click** it to select
+that cell: the [Cell card](#the-cell-card) on the left shows it, and the other graphs mark it (a ring in the
+graphs of cells and tracks, the track drawn on top in the graphs over time). A focus selects the cell it lies
+in, a track its first frame, and an image opens in the viewer.
+
+## The Cell card
+
+The card under the settings on the left shows the selected cell as the analysis found it:
+
+- its **picture** in the frame shown: the image around the cell, its outline in white, its neighbors in gray and
+  its foci in the color of their channel. The channels have the contrast of the viewer when the viewer shows
+  the same image, otherwise the contrast the viewer starts with. The picture comes from the results folder
+  of the analysis shown (its folder `.viewer`), so it shows that analysis even when the current settings
+  differ; the image itself must be in the experiment.
+- in a time-lapse with tracking: **◀ ▶** and the slider step through the frames of its track (or press **←**
+  and **→**), and **▶** in the middle plays them. The small graph below shows the track over time (the measure
+  of the enlarged graph over time, else the number of foci) against the cells of its condition: their median
+  and the middle 50 %. Click it to go to that frame. The graphs over time mark the frame shown.
+- its **values**: image, condition, frame, cell number, track (its frames, the track it comes from and the
+  frame where it divides), area and number of foci per channel, and the remarks of *Cells to check*.
+
+**Open in viewer** shows the cell on the Analyze page, in that frame. **×** or **Esc** clears the selection.
 
 ## Time-lapse
 
-For a time-lapse (more than one frame) the overview starts with the number of foci per cell **over time**: the
-mean per frame per condition, with its SEM as a band. Tick **relative to the first frame** to divide by the
-mean of the first frame of the condition: the repair kinetics, comparable between conditions that start at
-another level; **per image** adds a dotted line per image. Times are in minutes when the images say the time
-between frames, otherwise in frames.
+For a time-lapse (more than one frame) the overview starts with the number of foci per cell **over time**.
+**Show** chooses how:
+
+- *Mean ± SEM*: the mean per frame per condition, with its SEM as a band; **per image** adds a dotted line per
+  image.
+- *Each track and the mean* (with tracking): one line per tracked cell, with the mean per condition as a thick
+  line. With one condition every track has its own color, the color of its cells in the viewer (*Color cells
+  by: track*); with more conditions the color of its condition. Point at a line to see which track it is, and
+  click it to show the cell in the [Cell card](#the-cell-card).
+- *Median and spread (bands)*: per condition the median per frame, with the middle 50 % and 80 % of the cells
+  as bands: how the cells spread, also with thousands of tracks.
+
+With one condition and tracking the graph starts with every track, otherwise with the mean. Tick **relative to
+the first frame** to divide by the mean of the first frame of the condition: the repair kinetics, comparable
+between conditions that start at another level. Times are in minutes when the images say the time between
+frames, otherwise in frames. A selected track is drawn on top of the graph in all three ways, where the axis
+reaches it.
 
 With **Track cells** on (Time-lapse settings) there is more:
 
-- **Tracks**: one line per tracked cell, with the mean per condition as a thick line.
 - **Track length**: a histogram of the number of frames per track. The **Tracking** table under the graphs
   gives per condition the number of tracks, how many are in all frames, the median length, the number of
   divisions, and the tracks that appear (start later without a parent) or disappear (end early without
   dividing). Many short tracks, or many that appear and disappear, mean that the tracking often loses cells.
 - **Around division**: the measure of the mother cell before each division and of the daughters after it,
-  with time 0 at the frame where the daughters appear; thin lines per division and the mean ± SEM over the
-  divisions (where at least 3 take part). After the division the line is the mean of the daughters, or with
+  with time 0 at the frame where the daughters appear; thin lines per division (in the color of the mother's
+  track with one condition) and the mean ± SEM over the divisions (where at least 3 take part). After the division the line is the mean of the daughters, or with
   **daughters together** their sum, to compare with the mother. With overlap tracking a cell that the
   segmentation splits in two halves also counts as a division; Trackastra is more reliable here.
 - **Per track** measures, in the measure list: the number of foci at the start and the end of the track, its
@@ -101,8 +132,16 @@ All p-values of a comparison are corrected for multiple testing (Holm).
 **Images** lists every image with its number of cells and mean foci per cell (in a time-lapse the cells of
 all frames together: 9 cells in 12 frames count as 108); click a row to open the
 image. **Cells to check** lists cells with a remark in the `check` column of the table, for example a cell
-on the image edge, much larger or smaller than the others, or with many foci; click one to see it in the viewer, and remove it from the
-analysis there if needed ([The viewer](viewer.md#removing-cells-from-the-analysis)).
+on the image edge, much larger or smaller than the others, or with many foci; click one to see it in the
+[Cell card](#the-cell-card), and with **Open in viewer** there remove it from the analysis if needed
+([The viewer](viewer.md#removing-cells-from-the-analysis)).
+
+## Speed
+
+The page reads the tables of an analysis once, as columns of numbers (a time-lapse of a few hundred thousand
+foci in a fraction of a second), and reads them again only when another analysis is shown or compared. A graph
+is drawn again only when what it shows changed. The graphs over time are drawn by the page itself, so a
+thousand tracks or more stay quick to point at and click.
 
 ## Previous analyses
 

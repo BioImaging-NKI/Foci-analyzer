@@ -1562,7 +1562,8 @@ class App:
         self.other = other
         return {"other": other.meta["name"]}
 
-    def results_json(self) -> bytes:
+    def _results_meta(self) -> dict:
+        """What the Results page knows about the analysis shown, besides its tables."""
         r = self.results
         meta = dict(r.meta)
         meta["current"] = bool(r.meta) and r.meta.get("settings") == config.to_dict(self.settings)
@@ -1572,7 +1573,6 @@ class App:
             meta["run"] = {"name": self._run_name(r.folder), "path": r.folder,
                            "last": Path(r.folder).resolve() == Path(self.results_folder() or ".").resolve()}
         names = [c.name for c in self.conditions]
-        cells, foci = self._tables()
         if self.other is not None and len(r.cells):
             o = self.other.meta
             suffix = self._other_suffix()
@@ -1582,12 +1582,127 @@ class App:
                              "differences": self.settings_differences(r.meta.get("settings") or {}, o.get("settings") or {})}
         else:
             meta["conditions"] = names
+        return meta
+
+    def results_json(self) -> bytes:
+        cells, foci = self._tables()
         tracks, summary = self._track_tables()
         return (f'{{"cells":{cells.to_json(orient="split", index=False) if len(cells) else "null"},'
                 f'"foci":{foci.to_json(orient="split", index=False) if len(foci) else "null"},'
                 f'"tracks":{tracks.to_json(orient="split", index=False) if len(tracks) else "null"},'
                 f'"track_summary":{summary.to_json(orient="split", index=False) if len(summary) else "null"},'
-                f'"meta":{json.dumps(meta)}}}').encode()
+                f'"meta":{json.dumps(self._results_meta())}}}').encode()
+
+    def _results_key(self) -> str:
+        """Changes when the tables of the Results page change (another analysis shown or compared, a new one)."""
+        r, o = self.results, self.other
+        parts = [r.folder, r.meta.get("when"), id(r.cells), len(r.cells), id(r.foci), len(r.foci)]
+        if o is not None:
+            parts += [o.folder, o.meta.get("when"), id(o.cells), len(o.cells), id(o.foci), len(o.foci), self._other_suffix()]
+        import hashlib
+        return hashlib.sha1(json.dumps(parts, default=str).encode()).hexdigest()[:16]
+
+    def results_info(self) -> dict:
+        """The Results page asks this first: the key of the tables (it reads them again only when that changed),
+        what it knows about the analysis, and the summary of the tracking."""
+        _, summary = self._track_tables()
+        return {"key": self._results_key(), "meta": self._results_meta(),
+                "track_summary": json.loads(summary.to_json(orient="records")) if len(summary) else []}
+
+    def results_tables(self) -> bytes:
+        """The cells, foci and tracks of the Results page as columns of numbers (columnar.py): kept until they change."""
+        from . import columnar
+        key = self._results_key()
+        with self.lock:
+            cached = getattr(self, "_packed", None)
+        if cached is not None and cached[0] == key:
+            return cached[1]
+        cells, foci = self._tables()
+        tracks, _ = self._track_tables()
+        blob = columnar.pack({"cells": cells if len(cells) else None, "foci": foci if len(foci) else None,
+                              "tracks": tracks if len(tracks) else None})
+        with self.lock:
+            self._packed = (key, blob)
+        return blob
+
+    def _stored_frame(self, folder: str, image_id: str, t: int):
+        """The labels of frame t of an image as an analysis (its results folder) stored them: a few kept."""
+        cache = self.__dict__.setdefault("_card_frames", OrderedDict())
+        path = export.store_path(folder, image_id)
+        key = (str(path), t, path.stat().st_mtime if path.is_file() else 0)
+        with self.lock:
+            if key in cache:
+                cache.move_to_end(key)
+                return cache[key]
+        empty = pd.DataFrame()
+        try:
+            r = export.load_store(path, t, empty, empty)
+        except (OSError, ValueError, KeyError):
+            r = None
+        with self.lock:
+            cache[key] = r
+            while len(cache) > 12:
+                cache.popitem(last=False)
+        return r
+
+    def results_cell(self, q: dict) -> bytes:
+        """A picture (PNG) of one cell of the analysis shown on the Results page, in frame `frame` (1, 2, ...):
+        the image around it with its outline, the outlines of its neighbors and its foci, as the analysis found
+        them (its results folder), also when the current settings differ. `display`: the channels as the viewer
+        shows them (JSON), else a contrast of its own."""
+        from PIL import Image
+        image_id = q.get("path", "")
+        try:
+            t, cell, size = int(q.get("frame", 1)) - 1, int(q.get("cell", 0)), int(q.get("size", 256))
+        except ValueError as e:
+            raise ApiError("frame, cell and size must be numbers") from e
+        r = self.results
+        folder = r.folder or (r.meta or {}).get("folder")
+        if not folder:
+            raise ApiError("there is no analysis shown")
+        im = self.image(image_id)  # an image that is not in the experiment cannot be read (ApiError)
+        if not 0 <= t < im.info.frames:
+            raise ApiError("outside the image")
+        stored = self._stored_frame(folder, image_id, t)
+        if stored is None:
+            raise ApiError("the outlines of this analysis are not in its results folder (.viewer)", 404)
+        H, W = im.info.height, im.info.width
+        small = stored.labels.max(0) if stored.labels.ndim == 3 else stored.labels
+        ys, xs = np.nonzero(small == cell)
+        if not len(ys):
+            raise ApiError(f"cell {cell} is not in frame {t + 1}", 404)
+        k, oy, ox = stored.binning, stored.offset[1] + stored.border, stored.offset[0] + stored.border
+        y0, y1, x0, x1 = ys.min() * k + oy, (ys.max() + 1) * k + oy, xs.min() * k + ox, (xs.max() + 1) * k + ox
+        side = max(48, int(1.6 * max(y1 - y0, x1 - x0)))
+        cy, cx = (y0 + y1) // 2, (x0 + x1) // 2
+        top, left = max(0, min(H - side, cy - side // 2)), max(0, min(W - side, cx - side // 2))
+        crop = (slice(top, min(H, top + side)), slice(left, min(W, left + side)))
+        planes = [im.plane(t, c, None, 0)[crop] for c in range(im.info.channels)]
+        try:
+            display = json.loads(q["display"]) if q.get("display") else None
+        except ValueError:
+            display = None
+        if not isinstance(display, list) or len(display) != im.info.channels:
+            s = config.from_dict(r.meta["settings"]) if r.meta.get("settings") else self.settings
+            colors = export.default_colours(im.info.channels, s.image.nuclei_channel, s.image.cell_channel, im.info.colors)
+            display = [{"on": True, "lo": lo, "hi": hi, "color": colors[c]}  # as the viewer shows it at first
+                       for c, (lo, hi) in enumerate(im.display_range(c) for c in range(im.info.channels))]
+        cells = export.full_plane(stored, stored.labels, None, H, W)[crop]
+        overlays = [{"labels": np.where(cells == cell, 0, cells), "color": (150, 150, 150)}]
+        for ch in stored.channels:
+            if ch.labels is not None and display[ch.channel - 1].get("on", True):
+                foci = export.full_plane(stored, ch.labels, None, H, W)[crop]
+                overlays.append({"labels": np.where(cells == cell, foci, 0), "fill": 0.35, "halo": True,
+                                 "color": export.foci_color(display[ch.channel - 1].get("color") or (255, 255, 255))})
+        overlays.append({"labels": (cells == cell).astype(np.int32), "color": (255, 255, 255), "halo": True})
+        rgb = export.render_rgb(planes, display, overlays)
+        zoom = max(1, size // max(rgb.shape[:2]))
+        if zoom > 1:  # sharp pixels and outlines
+            rgb = np.repeat(np.repeat(rgb, zoom, 0), zoom, 1)
+        import io as _io
+        buf = _io.BytesIO()
+        Image.fromarray(rgb).save(buf, format="PNG", compress_level=1)
+        return buf.getvalue()
 
     # ---- time-lapse: one row per track (timelapse.py), for the Results page
     def _frame_intervals(self) -> dict | None:
@@ -1967,6 +2082,9 @@ def make_handler(app: App):
                 "/api/activity": lambda: self._json(app.activity()),
                 "/api/batch": lambda: self._json(app.progress.to_dict()),
                 "/api/results": lambda: self._send(200, app.results_json(), "application/json"),
+                "/api/results/info": lambda: self._json(app.results_info()),
+                "/api/results/tables": lambda: self._binary(app.results_tables()),
+                "/api/results/cell": lambda: self._send(200, app.results_cell(q), "image/png"),
                 "/api/runs": lambda: self._json(app.runs()),
             }
             if url.path in gets:
