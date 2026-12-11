@@ -43,7 +43,7 @@ and Linux `.venv/bin/python`) runs every installed network on a made-up image.
    numbers of the image and of a clicked cell. `Analyze all images` writes the tables to the results folder.
 3. **Results**: graphs per condition with tests (also colocalization against chance, and tracks of a
    time-lapse), a list per image and the cells to check. A click on a point opens that cell in the viewer.
-4. **Settings**: which networks are installed, whether they use the graphics card, and which Python runs
+4. **Preferences**: which networks are installed, whether they use the graphics card, and which Python runs
    them (your own Cellpose environment can be given there).
 
 Images: TIFF (ImageJ, OME), Zeiss CZI, Leica LIF, Imaris IMS, Nikon ND2 and DeltaVision DV; other formats through

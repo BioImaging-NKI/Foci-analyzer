@@ -47,6 +47,15 @@ they are stale). Wrong text there: fix it in `config.py` or `models.py`.
   folder `results`, through the API.
 - On another computer: copy the two images from TestData and remake `example.toml` (see `git log` of this file
   for the settings) — or move them into a release asset once the repository is public.
+- On the computer with the installed Foci Analyzer in `D:/Software/FociAnalyzer` (2026-12-11): the example is in
+  `D:/ClaudeProjects/fa_manual/example` (images copied from `D:/Surfdrive/DATA/foci_test/Foci_02.tif` and
+  `Foci_03.tif`; `example.toml` written with `config.save`: defaults, StarDist, nuclei channel 1, foci channels
+  2 and 3) and the docs environment in `D:/ClaudeProjects/fa_manual/docs-env`. Run with
+  `FA_PYTHON=D:/ClaudeProjects/Foci-analyzer/.venv/Scripts/python.exe FA_EXAMPLE=D:/ClaudeProjects/fa_manual/example`.
+  StarDist lives in the installed `stardist-env`. Do **not** point `FOCI_ANALYZER_MODELS_PYTHON` at it for the
+  screenshots: the Preferences page then shows that one Python for every network. Instead put junctions to
+  the installed environments next to `.venv` for the run (`mklink /J stardist-env D:\Software\FociAnalyzer\stardist-env`,
+  the same for `models-env` and `cellpose4-env`, in the project root) and remove them afterwards (`rmdir`).
 
 **Numbers quoted in the text** (recount after a change to the example or the analysis):
 
