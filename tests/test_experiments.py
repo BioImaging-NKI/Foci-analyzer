@@ -1,0 +1,126 @@
+"""Experiments as things: remembered, named, opened again (start screen), and the analysis cards' numbers."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from foci_analyzer import config, recent
+from test_analyses import _analyze, _app
+
+
+def test_default_name():
+    assert recent.default_name(Path("D:/data/p53 IRF3/Foci_Analyzer_results")) == "p53 IRF3"
+    assert recent.default_name(Path("D:/data/p53/results")) == "p53"
+    assert recent.default_name(Path("D:/data/organoids 4 Gy")) == "organoids 4 Gy"
+
+
+def test_cover_takes_the_first_image_of_each_condition():
+    state = {"images": ["a1", "a2", "a3", "b1", "c1", "c2"], "image_conditions": ["A", "A", "A", "B", "C", "C"],
+             "left_out": ["a1"]}
+    assert recent.cover(state) == ["a2", "b1", "c1", "a3"]
+
+
+def test_an_experiment_is_remembered_and_opened_again(tmp_path, monkeypatch):
+    from foci_analyzer.server import ApiError
+    app = _app(tmp_path, monkeypatch)
+    first = app.results_folder()
+    ids = [i.id for i in app.images]
+    assert app.experiment_state()["name"] == tmp_path.name and not app.experiment_state()["named"]
+    _analyze(app, images=ids[:1])
+    app.rename_experiment({"name": "  Foci   test "})
+    assert app.experiment_state()["name"] == "Foci test"
+    own = config.to_dict(app.settings)
+    own["foci"][0]["sensitivity"] = 11.0  # tried after the analysis, not analyzed: comes back with the experiment
+    app.set_settings(own)
+
+    [card] = app.experiments()["experiments"]
+    assert card["name"] == "Foci test" and card["found"] and card["images"] == 3
+    assert card["latest"]["name"] == "Analysis 1" and (card["latest"]["images"], card["latest"]["of"]) == (1, 3)
+    assert card["conditions"] == [{"name": "c", "images": 3}] and card["cover"] == ids
+    assert app.experiments()["current"] == recent.key(first)
+    png, meta = app.experiment_thumb({"results": first, "id": ids[0]})
+    assert png[:4] == b"\x89PNG" and json.loads(meta)["channels"] == 3
+    with pytest.raises(ApiError):
+        app.experiment_thumb({"results": first, "id": str(tmp_path / "elsewhere.tif")})
+
+    # a new experiment: empty; the first stays in the list
+    state = app.new_experiment()
+    assert state["images"] == [] and state["name"] == "" and not len(app.results.cells)
+    assert len(app.experiments()["experiments"]) == 1
+    other = tmp_path / "b"
+    other.mkdir()
+    (other / "x.tif").write_bytes((tmp_path / "one.tif").read_bytes())
+    app.set_conditions([{"name": "d", "folders": [str(other)], "pattern": "*", "recursive": False}])
+    app.set_settings(config.to_dict(config.Settings()))
+    assert [x["name"] for x in app.experiments()["experiments"]] == ["b", "Foci test"]  # not analyzed: listed still
+
+    out = app.open_experiment({"results": first})
+    assert out["opened"] == "Foci test" and [c["name"] for c in out["conditions"]] == ["c"]
+    assert out["settings"]["foci"][0]["sensitivity"] == 11.0
+    assert sorted(app.results.cells["image"].unique()) == ["one"]
+    # and back: the second one, which has no results folder yet, from the list's copy
+    out = app.open_experiment({"results": str(other / "Foci_Analyzer_results")})
+    assert [c["name"] for c in out["conditions"]] == ["d"] and len(out["images"]) == 1
+    assert out["settings"] == config.to_dict(config.Settings()) and not len(app.results.cells)
+
+    app.forget_experiment({"results": first})
+    assert [x["name"] for x in app.experiments()["experiments"]] == ["b"]
+
+
+def test_a_results_folder_of_an_older_version_opens_its_analysis(tmp_path, monkeypatch):
+    app = _app(tmp_path, monkeypatch)
+    _analyze(app)
+    folder = Path(app.results_folder())
+    (folder / "experiment.json").unlink()
+    (Path(app.results_folder()).parent / "home" / recent.FILE).unlink()
+    app.new_experiment()
+    out = app.open_experiment({"results": str(folder)})
+    assert len(out["images"]) == 3 and [c["name"] for c in out["conditions"]] == ["c"]
+    assert (folder / "experiment.json").is_file()  # from now on it has one
+
+
+def test_another_results_folder_for_a_new_experiment_replaces_its_entry(tmp_path, monkeypatch):
+    app = _app(tmp_path, monkeypatch)
+    before = app.results_folder()
+    assert [x["results"] for x in recent.load(tmp_path / "home")] == [recent.key(before)]
+    app.set_conditions(app._conditions(), str(tmp_path / "elsewhere"))
+    assert [x["results"] for x in recent.load(tmp_path / "home")] == [recent.key(tmp_path / "elsewhere")]
+
+
+def test_analysis_cards(tmp_path, monkeypatch):
+    app = _app(tmp_path, monkeypatch)
+    ids = [i.id for i in app.images]
+    _analyze(app, images=ids[:2])
+    s = config.to_dict(app.settings)
+    s["foci"][0]["sensitivity"] = 12.0
+    app.set_settings(s)
+    _analyze(app, images=ids[2:], how="new", name="Strict")
+    app.leave_out({"ids": ids[1:2]})
+    latest, first = app.runs()["runs"]
+    assert latest["name"] == "Strict" and latest["shown"] and latest["differences"] == []
+    assert latest["conditions"] == [{"name": "c", "images": 1, "of": 2}] and latest["missing"] == [ids[0]]
+    assert first["conditions"] == [{"name": "c", "images": 1, "of": 2}] and first["missing"] == [ids[2]]
+    assert any("sensitivity: 8.0 → 12.0" in d for d in first["differences"])  # its settings → those shown
+    assert latest["summary"] == "threshold 2D · foci 3D in channels 2, 3"
+    # its settings, without showing it
+    assert app.use_run_settings({"path": first["path"]})["foci"][0]["sensitivity"] == 8.0
+    assert app.results.meta["name"] == "Strict"
+
+
+def test_an_analysis_from_before_names_keeps_its_date_when_it_grows(tmp_path, monkeypatch):
+    import time
+
+    from foci_analyzer import batch
+    app = _app(tmp_path, monkeypatch)
+    ids = [i.id for i in app.images]
+    _analyze(app, images=ids[:1])
+    run = Path(app.results_folder()) / "run.json"
+    meta = json.loads(run.read_text(encoding="utf-8"))
+    when = time.strftime("%Y") + "-12-01 10:00"
+    meta.pop("name"), meta.pop("created")
+    meta["when"] = when
+    run.write_text(json.dumps(meta), encoding="utf-8")
+    app.results.load(app.results_folder())
+    _analyze(app, images=ids[1:2])
+    assert app.results.meta["name"] == batch.short_when(when) and len(app.results.meta["images"]) == 2

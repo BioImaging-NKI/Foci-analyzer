@@ -158,6 +158,7 @@ Foci Analyzer avoids doing the same work twice, but only when the result would b
 - **The nuclei or cells** (`.segmentation`) are stored with a fingerprint of the image, the segmentation
   settings, and the versions of the neural networks. An analysis with other foci settings uses them instead of
   segmenting again, which is most of the time with a neural network on the processor.
-- **A previous analysis** with other settings is moved to `previous analyses` before a new one starts, with
-  its settings and what the viewer needs to show it, so it can be opened, compared with, or have its settings
-  used again on the Results page.
+- **An analysis grows**: images analyzed with its settings are added to it; its tables are made from all its
+  images. A new analysis (with other settings) moves the latest one to `previous analyses/<its name>`, with its
+  settings and what the viewer needs to show it, so it can be opened, compared with, have its settings used
+  again, or get more images on the Results page.

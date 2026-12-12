@@ -24,6 +24,26 @@
 </header>
 
 <main id="page-experiment" class="page">
+  <section id="exp-home" hidden>
+    <div class="home-head">
+      <div>
+        <h1>Your experiments</h1>
+        <p class="muted">Open one to go on where you were. An experiment lives in its results folder (experiment.json), so a colleague can open it there too.</p>
+      </div>
+      <div class="row">
+        <button id="home-open" title="Open the experiment of a results folder (or of a folder that holds one): its conditions, results and settings">Open a results folder…</button>
+        <button id="home-new" class="primary" title="Start an empty experiment; the one open now stays in this list and in its results folder">New experiment</button>
+      </div>
+    </div>
+    <div id="home-cards" class="home-cards"></div>
+  </section>
+  <div id="exp-body">
+  <div id="exp-head" class="exp-head">
+    <button id="exp-all" title="All your experiments: open another one, or start a new one">&#x2039; All experiments</button>
+    <h1 id="exp-name"></h1>
+    <button id="exp-rename" class="icon-btn" title="Rename this experiment" aria-label="Rename this experiment">&#x270E;</button>
+    <span id="exp-where" class="muted"></span>
+  </div>
   <section class="card">
     <h2>Images <span class="help" data-help="The quick way: choose images or a folder; they appear in the list at the bottom. Click an image there to open it on the Analyze page. To compare groups, make one condition per group below instead."></span></h2>
     <div class="row">
@@ -33,7 +53,7 @@
     </div>
   </section>
   <section class="card">
-    <h2>Conditions <span class="help" data-help="A condition is a group of images that belong together (for example 'control' and 'irradiated'). A condition can have several folders: each folder then counts as one experiment (replicate) in the statistics. 'Files named' filters on the file name; * stands for anything."></span></h2>
+    <h2>Conditions <span class="help" data-help="A condition is a group of images that belong together (for example 'control' and 'irradiated'). A condition can have several folders: each folder counts as one replicate (an independent experiment) in the statistics, so put the images of each replicate in a folder of their own. 'Files named' filters on the file name; * stands for anything."></span></h2>
     <div id="conditions"></div>
     <div class="row">
       <button id="add-condition">Add condition</button>
@@ -48,15 +68,25 @@
     </div>
     <ul id="remarks"></ul>
   </section>
-  <section class="card">
-    <h2>Images <span id="image-count" class="muted"></span> <span class="help" data-help="Click an image to open it on the Analyze page. Tick the boxes in front of images to analyze only those (Shift+click ticks a range); the box at the top ticks all or none. A green ✓ means that Analyze all images analyzed it with the current settings (its result is in the results folder); a blue ✓ that it was analyzed in the viewer (Analysis preview) with the current settings; a gray ✓ that it was analyzed with other settings."></span></h2>
+  <section class="card" id="exp-images">
+    <h2>Images <span id="image-count" class="muted"></span> <span class="help" data-help="Every image of the experiment, per condition, with its state in the analysis shown on the Results page (normally the latest one): ● analyzed with the current settings, ● (gray) analyzed with other settings, ◐ out of date (the file changed, or cells were removed by hand since), ✕ failed, ○ not analyzed yet, ◇ analyzed in the viewer only (Analysis preview), ⊘ left out. Click a picture to open the image on the Analyze page; the box in its corner selects it (Shift+click: a range), to analyze only those or to leave them out. A time-lapse shows ▶: move the mouse over it to go through its frames. 'part' means the picture shows only the part of a large image with the most cells, so the cells can still be seen."></span>
+      <span class="seg view" id="image-view"><button data-v="pictures" class="on">Pictures</button><button data-v="list">List</button></span></h2>
+    <div class="row" id="analysis-bar" hidden>
+      <span id="analysis-sum"></span>
+      <button id="analyze-needed" class="primary" title="Analyze the images that are not analyzed with the current settings yet (not yet, out of date, failed, or analyzed with other settings) and add them to the analysis"></button>
+    </div>
+    <div class="row" id="image-filter"></div>
     <div class="row" id="chosen-bar" hidden>
       <span id="chosen-count"></span>
-      <button id="analyze-chosen" class="primary" title="Analyze only the ticked images with the current settings, write their tables to the results folder and open the Results page">Analyze the selected images</button>
-      <button id="unchoose" title="Untick all images">Clear selection</button>
+      <button id="analyze-chosen" class="primary" title="Analyze only the selected images with the current settings, add them to the analysis in the results folder and open the Results page">Analyze the selected images</button>
+      <button id="leave-out" title="Leave the selected images out: they are not analyzed, and the Results page does not use them (their results stay in the results folder; Take in again undoes it)">Leave out</button>
+      <button id="take-in" title="Take the selected images in again: they are analyzed and used on the Results page again">Take in again</button>
+      <button id="unchoose" title="Unselect all images">Clear selection</button>
     </div>
-    <table id="images"><thead><tr><th class="pick"><input type="checkbox" id="choose-all" title="Select all images, or none"></th><th></th><th>Image</th><th>Condition</th><th>Folder</th></tr></thead><tbody></tbody></table>
+    <div id="thumbs"></div>
+    <table id="images" hidden><thead><tr><th class="pick"><input type="checkbox" id="choose-all" title="Select all images, or none"></th><th></th><th>Image</th><th>Condition</th><th>Folder</th><th>In the analysis</th></tr></thead><tbody></tbody></table>
   </section>
+  </div>
 </main>
 
 <main id="page-analyze" class="page" hidden>
@@ -191,6 +221,7 @@
       <div id="cell-card" class="card" hidden></div>
     </aside>
     <section id="results-main">
+      <div id="analyses" class="card" hidden></div>
       <div id="results-banner" class="banner" hidden></div>
       <div id="graphs" class="graphs"></div>
       <div class="card" id="stats-card"></div>
@@ -229,7 +260,15 @@
     <div class="row">
       <span id="kept-info">Kept deconvolutions</span>
       <button id="kept-clear">Clear</button>
-      <span class="help" data-help="A deconvolution of a large stack takes minutes. Foci Analyzer keeps the deconvolved images on disk (at most 10 GB, never when the disk has less than 5 GB free; the ones used longest ago go first), so that changing a setting after the deconvolution (the cell border shift, the threshold, the foci size), a restart, or Analyze all images afterwards does not deconvolve again. Clear removes them; nothing else changes."></span>
+      <span class="help" data-help="A deconvolution of a large stack takes minutes. Foci Analyzer keeps the deconvolved images on disk (never when the disk has less than 5 GB free; the ones used longest ago go first), so that changing a setting after the deconvolution (the cell border shift, the threshold, the foci size), a restart, or Analyze all images afterwards does not deconvolve again. Clear removes them; nothing else changes. At most: how many GB are kept (empty = 10 GB, 0 = keep nothing). Folder: where they are kept; the default is in your user folder, which can be small: choose a folder on a large disk instead. Choose… offers to move what is kept to the new folder."></span>
+    </div>
+    <div class="row">
+      <label for="kept-gb">At most</label>
+      <input type="number" id="kept-gb" min="0" max="10000" step="1" placeholder="10" style="width:70px"> GB
+      <label for="kept-folder" style="margin-left:10px">in</label>
+      <input type="text" id="kept-folder" readonly style="flex:1; min-width:180px">
+      <button id="kept-choose" title="Keep the deconvolutions in another folder, for example on a large data disk">Choose…</button>
+      <button id="kept-default" title="Keep them in the default folder again (in your user folder)">Default</button>
     </div>
     <div id="program-about"></div>
   </section>

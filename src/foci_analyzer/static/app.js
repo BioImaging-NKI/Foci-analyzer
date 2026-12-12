@@ -1,7 +1,7 @@
 // Foci Analyzer window: pages, the experiment, the settings form (drawn from the schema), the viewer with
 // the live preview, and the batch run. The Results page is in results.js, the viewer in viewer.js.
 
-import { $, el, api, status, fmt, helpIcon, store, reloadOnce, condColor, condDot, ask } from "./util.js";
+import { $, el, api, status, fmt, helpIcon, store, reloadOnce, condColor, condDot, ask, askText, choose as chooseWay } from "./util.js";
 import { Viewer, parsePolys, inside } from "./viewer.js";
 import { initResults, loadResults } from "./results.js";
 
@@ -18,6 +18,8 @@ function showPage(name) {
   if (name === "settings") loadProgram();
 }
 $("tabs").addEventListener("click", (e) => { if (e.target.dataset.page) showPage(e.target.dataset.page); });
+
+const imgs = (n) => `${n} ${n === 1 ? "image" : "images"}`;
 
 // ---------------------------------------------------------------- experiment
 let lastCond = 0;  // the condition clicked last: where pasted paths go
@@ -61,19 +63,21 @@ function pathsIn(text) {
 }
 // A drop: the browser gives the names and sizes of the files, not where they are; they are looked up by name
 // and size near the experiment's folders and in the folders chosen recently (finder.py on the server)
-async function dropOn(c, dt) {
+async function resolveDrop(dt, hints) {
   const typed = pathsIn(dt.getData("text/uri-list") || dt.getData("text/plain"));
   const items = [...(dt.items || [])].map((it) => it.webkitGetAsEntry && it.webkitGetAsEntry()).filter(Boolean);
   const files = items.length ? items.map((en) => ({ name: en.name, dir: en.isDirectory, size: en.isFile ? ([...dt.files].find((f) => f.name === en.name)?.size || 0) : 0 }))
     : [...dt.files].map((f) => ({ name: f.name, size: f.size, dir: false }));
+  if (typed.length && !files.length) return { r: await (await api("/api/experiment/find", { paths: typed })).json(), files };
+  if (!files.length) return null;
+  status(`Looking for ${files.length === 1 ? files[0].name : `${files.length} files`} on the disk…`, false, -1);
+  return { r: await (await api("/api/experiment/find", { files, hints })).json(), files };
+}
+async function dropOn(c, dt) {
   try {
-    let r;
-    if (typed.length && !files.length) r = await (await api("/api/experiment/find", { paths: typed })).json();
-    else {
-      if (!files.length) return;
-      status(`Looking for ${files.length === 1 ? files[0].name : `${files.length} files`} on the disk…`, false, -1);
-      r = await (await api("/api/experiment/find", { files, hints: S.conditions.flatMap((x) => x.folders) })).json();
-    }
+    const got = await resolveDrop(dt, S.conditions.flatMap((x) => x.folders));
+    if (!got) return;
+    const { r, files } = got;
     const n = addTo(c, r.found);
     if (n) { renderConditions(); await scan(); }
     const amb = Object.keys(r.ambiguous || {}), miss = r.missing || [];
@@ -131,6 +135,8 @@ function renderChosen() {
   const n = chosen.size, words = `${n} ${n === 1 ? "image" : "images"}`;
   $("chosen-bar").hidden = !n; $("chosen-count").textContent = `${words} selected`;
   $("run-chosen").hidden = !n; $("run-chosen").textContent = `Selected only (${n})`;
+  const out = new Set(S.left_out || []), some = [...chosen];
+  $("leave-out").hidden = !some.some((id) => !out.has(id)); $("take-in").hidden = !some.some((id) => out.has(id));
   const all = $("choose-all"); all.checked = n > 0 && n === S.images.length; all.indeterminate = n > 0 && n < S.images.length;
 }
 $("choose-all").onchange = (e) => {
@@ -138,13 +144,71 @@ $("choose-all").onchange = (e) => {
   lastChosen = -1; renderImages();
 };
 $("unchoose").onclick = () => { chosen.clear(); lastChosen = -1; renderImages(); };
+// ---- the images of the experiment: pictures per condition (or a list), with their state in the analysis shown
+// on the Results page (S.analyzed.states, from the server) and in the viewer (Analysis preview, this session)
+const STATE = {
+  done: { mark: "●", text: "analyzed", title: "Analyzed with the current settings" },
+  other: { mark: "●", text: "other settings", title: "Analyzed with other settings than the current ones" },
+  changed: { mark: "◐", text: "out of date", title: "" },
+  failed: { mark: "✕", text: "failed", title: "" },
+  new: { mark: "○", text: "not yet", title: "Not analyzed yet" },
+  viewed: { mark: "◇", text: "previewed", title: "Analyzed in the viewer with the current settings (Analysis preview), not in the results folder" },
+  out: { mark: "⊘", text: "left out", title: "Left out: not analyzed, and not used on the Results page (Take in again undoes it)" },
+};
+const NEEDS = new Set(["new", "changed", "failed", "other", "viewed"]);
+function stateOf(id) {
+  const st = (S.analyzed.states || {})[id] || { state: "new" };
+  if (st.out) return { ...st, key: "out" };
+  if (st.state === "new" && viewed[id] && viewed[id] === JSON.stringify(S.settings)) return { ...st, key: "viewed" };
+  return { ...st, key: st.state };
+}
+function stateTitle(st) {
+  const base = st.key === "changed" || st.key === "failed" ? `${STATE[st.key].text[0].toUpperCase()}${STATE[st.key].text.slice(1)}: ${st.why}` : STATE[st.key].title;
+  const foci = Object.entries(st.foci || {}).map(([ch, v]) => `${v} foci per cell in ${ch.replace("ch", "channel ")}`);
+  return [base, st.cells !== undefined ? `${st.cells} cells` : "", ...foci].filter(Boolean).join("\n");
+}
+let imageFilter = "all";
+const view = () => (store("fa.imageView") === "list" ? "list" : "pictures");
 function renderImages() {
+  const listView = view() === "list";
+  for (const b of $("image-view").children) b.classList.toggle("on", b.dataset.v === view());
+  $("images").hidden = !listView; $("thumbs").hidden = listView;
+  const states = S.images.map((im) => stateOf(im.id));
+  const show = (st) => imageFilter === "all" || (imageFilter === "needs" ? NEEDS.has(st.key) : st.key === imageFilter);
+  // the list
   const body = $("images").tBodies[0]; body.replaceChildren();
-  for (const [i, im] of S.images.entries()) body.append(el("tr", { class: "click" + (chosen.has(im.id) ? " chosen" : ""), onclick: () => { showPage("analyze"); openImage(im.id); } },
-    el("td", { class: "pick", onclick: (e) => e.stopPropagation() }, el("input", { type: "checkbox", checked: chosen.has(im.id), title: "Select this image (Shift+click: a range)", onclick: (e) => choose(e, i) })),
-    el("td", { class: analyzedMark(im.id), textContent: analyzedMark(im.id) ? "✓" : "", title: analyzedTitle(im.id) }), el("td", { textContent: im.name }), el("td", {}, condDot(condIndex(im.condition)), im.condition), el("td", { class: "path", textContent: im.folder, title: im.folder })));
+  if (listView) for (const [i, im] of S.images.entries()) {
+    if (!show(states[i])) continue;
+    const st = states[i];
+    body.append(el("tr", { class: "click" + (chosen.has(im.id) ? " chosen" : "") + (st.key === "out" ? " out" : ""), onclick: () => { showPage("analyze"); openImage(im.id); } },
+      el("td", { class: "pick", onclick: (e) => e.stopPropagation() }, el("input", { type: "checkbox", checked: chosen.has(im.id), title: "Select this image (Shift+click: a range)", onclick: (e) => choose(e, i) })),
+      el("td", { class: analyzedMark(im.id), textContent: { failed: "✕", out: "⊘", "": "" }[analyzedMark(im.id)] ?? "✓", title: analyzedTitle(im.id) }), el("td", { textContent: im.name }), el("td", {}, condDot(condIndex(im.condition)), im.condition), el("td", { class: "path", textContent: im.folder, title: im.folder }),
+      el("td", { class: `st st-${st.key}`, title: stateTitle(st) }, `${STATE[st.key].mark} ${STATE[st.key].text}`, st.cells !== undefined ? el("span", { class: "muted", textContent: ` · ${st.cells} cells` }) : "")));
+  }
+  // the pictures, per condition
+  const box = $("thumbs"); box.replaceChildren();
+  if (!listView) S.conditions.forEach((c, ci) => {
+    const mine = S.images.map((im, i) => [im, i]).filter(([im]) => im.condition === c.name);
+    if (!mine.length) return;
+    const shown = mine.filter(([, i]) => show(states[i]));
+    const folders = new Set(mine.map(([im]) => im.folder)).size;
+    const count = (k) => mine.filter(([, i]) => states[i].key === k).length;
+    const parts = [["done", "analyzed"], ["other", "other settings"], ["changed", "out of date"], ["new", "not yet"], ["viewed", "previewed"], ["failed", "failed"], ["out", "left out"]]
+      .map(([k, t]) => [count(k), k, t]).filter(([n]) => n);
+    box.append(el("div", { class: "thumb-group", style: `--g: ${condColor(ci)}` },
+      el("div", { class: "thumb-head" }, condDot(ci), el("b", { textContent: c.name }),
+        el("span", { class: "muted", textContent: `${imgs(mine.length)} · ` }),
+        el("span", { class: "muted reps", textContent: `${folders} ${folders === 1 ? "folder" : "folders"} = ${folders} ${folders === 1 ? "replicate" : "replicates"}`,
+          title: "Each folder of a condition counts as one replicate (an independent experiment). On the Results page, Test per: folders compares the conditions with one value per folder (the mean of its cells), the way experiments are compared in a paper. So keep the images of each replicate in a folder of their own, and add the folders to the condition." }),
+        ...parts.map(([n, k, t]) => el("span", { class: `st st-${k}`, textContent: ` · ${STATE[k].mark} ${n} ${t}` }))),
+      shown.length ? el("div", { class: "thumb-grid" }, shown.map(([im, i]) => thumbCard(im, i, states[i])))
+        : el("div", { class: "muted", textContent: "None of its images are shown (see Show above)." })));
+  });
+  if (!listView && !S.images.length) box.append(el("div", { class: "muted", textContent: "No images yet: open images or a folder above, or add folders to a condition." }));
   $("image-count").textContent = S.images.length ? `(${S.images.length})` : "";
+  renderAnalysisBar(states);
   renderChosen();
+  watchThumbs();
   $("remarks").replaceChildren(...S.remarks.map((r) => el("li", { textContent: r })));
   if (S.remarks.some((r) => r.includes("Bio-Formats, which is not installed")))
     $("remarks").prepend(el("li", { class: "bad" }, "Some files need Bio-Formats to be read. ",
@@ -153,13 +217,131 @@ function renderImages() {
   for (const im of S.images) {
     const m = analyzedMark(im.id);
     // the light color of its condition behind every image, as on the condition cards
-    sel.append(el("option", { value: im.id, textContent: `${m ? "✓ " : ""}${im.condition} · ${im.name}`, title: analyzedTitle(im.id),
-      style: `background-color: ${condColor(condIndex(im.condition))}26; ${{ done: "color:#2e9e5b", viewed: "color:#2f7fc8", old: "color:#888", "": "" }[m]}` }));
+    sel.append(el("option", { value: im.id, textContent: `${{ done: "✓ ", failed: "✕ ", out: "⊘ " }[m] || (m ? "✓ " : "")}${im.condition} · ${im.name}`, title: analyzedTitle(im.id),
+      style: `background-color: ${condColor(condIndex(im.condition))}26; ${{ done: "color:#2e9e5b", viewed: "color:#2f7fc8", old: "color:#888", failed: "color:#c9503a", out: "color:#888", "": "" }[m]}` }));
   }
   if (V.id && !S.images.some((im) => im.id === V.id)) closeImage();  // it was removed from the experiment
   sel.value = V.id;
   tintSelect();
   $("output").value = S.output || "";
+}
+function renderAnalysisBar(states) {
+  const a = S.analyzed, needs = S.images.filter((im, i) => NEEDS.has(states[i].key));
+  $("analysis-bar").hidden = !S.images.length;
+  const n = (k) => states.filter((st) => st.key === k).length;
+  const sum = [["done", "analyzed"], ["other", "with other settings"], ["changed", "out of date"], ["new", "not yet"], ["failed", "failed"], ["out", "left out"]]
+    .filter(([k]) => n(k)).map(([k, t]) => el("span", { class: `st st-${k}`, textContent: `${STATE[k].mark} ${n(k)} ${t}` }));
+  $("analysis-sum").replaceChildren(a.name ? el("span", {}, `Analysis “`, el("b", { textContent: a.name }), `”${a.last ? "" : " (not the latest)"}: `) : el("span", { textContent: "No analysis in the results folder yet: " }),
+    ...sum.flatMap((x, i) => (i ? [" · ", x] : [x])));
+  $("analyze-needed").hidden = !needs.length;
+  $("analyze-needed").textContent = !a.name && needs.length === S.images.length - n("out") ? `Analyze all ${imgs(needs.length)}` : `Analyze the ${needs.length} that need it`;
+  $("analyze-needed").onclick = () => run(needs.map((im) => im.id));
+  const counts = { all: S.images.length, needs: needs.length, failed: n("failed"), out: n("out") };
+  $("image-filter").replaceChildren(el("span", { class: "muted", textContent: "Show" }),
+    ...[["all", "all"], ["needs", "needs analysis"], ["failed", "failed"], ["out", "left out"]].filter(([k]) => k === "all" || counts[k] || imageFilter === k)
+      .map(([k, t]) => el("button", { class: "chip" + (imageFilter === k ? " on" : ""), textContent: `${t} (${counts[k]})`, onclick: () => { imageFilter = k; renderImages(); } })));
+}
+$("image-view").onclick = (e) => { if (e.target.dataset.v) { store("fa.imageView", e.target.dataset.v); renderImages(); } };
+async function leaveOut(out) {
+  try {
+    const r = await (await api("/api/experiment/leave-out", { ids: [...chosen], out })).json();
+    Object.assign(S, r);
+    status(out ? `${imgs(chosen.size)} left out: not analyzed, and not used on the Results page` : `${imgs(chosen.size)} taken in again`);
+    chosen.clear(); renderImages();
+  } catch (e) { status(e.message, true); }
+}
+$("leave-out").onclick = () => leaveOut(true);
+$("take-in").onclick = () => leaveOut(false);
+
+// A picture: the image (or the part with the most cells), its state, a box to select it; a time-lapse shows ▶
+// and goes through its frames under the mouse.
+function thumbCard(im, i, st) {
+  const cv = el("canvas", { width: 224, height: 224, class: "thumb-pic" });
+  const pic = el("div", { class: "pic loading", "data-id": im.id, onclick: () => { showPage("analyze"); openImage(im.id); } }, cv,
+    el("span", { class: `badge st-${st.key}`, textContent: `${STATE[st.key].mark} ${st.key === "done" || st.key === "other" ? `${st.cells ?? 0} cells` : STATE[st.key].text}` }),
+    el("input", { type: "checkbox", class: "thumb-check", checked: chosen.has(im.id), title: "Select this image (Shift+click: a range)", onclick: (e) => { e.stopPropagation(); choose(e, i); } }));
+  pic.cv = cv;
+  pic.title = `${im.name}\n${stateTitle(st)}`;
+  const foci = Object.values(st.foci || {});
+  return el("div", { class: "thumb" + (chosen.has(im.id) ? " chosen" : "") + (st.key === "out" ? " out" : "") + (st.key === "new" || st.key === "changed" ? " pale" : "") },
+    pic, el("div", { class: "cap", title: im.path }, el("span", { class: "name", textContent: im.name }), foci.length && st.key !== "out" ? el("span", { class: "muted", textContent: ` · ${foci[0]}` , title: "Mean number of foci per cell" }) : ""));
+}
+// pictures are asked when they come into view, a few at a time; kept per image (the colors as the viewer's)
+const THUMBS = new Map();  // image id → { meta, frames: [ImageData] } or a promise
+let thumbWatch = null, thumbBusy = 0;
+const thumbWait = [];
+const lookKey = () => JSON.stringify({ mode: colorMode(), picked: store("fa.colors") || {} });
+let thumbLook = "";
+function watchThumbs() {
+  if (thumbLook !== lookKey()) { THUMBS.clear(); thumbLook = lookKey(); }
+  if (!thumbWatch) thumbWatch = new IntersectionObserver((entries) => {
+    for (const e of entries) if (e.isIntersecting) { thumbWatch.unobserve(e.target); wantThumb(e.target); }
+  }, { rootMargin: "300px" });
+  for (const pic of $("thumbs").querySelectorAll(".pic")) {
+    const have = THUMBS.get(pic.dataset.id);
+    if (have && have.frames) drawThumb(pic, have); else thumbWatch.observe(pic);
+  }
+}
+function wantThumb(pic) { thumbWait.push(pic); nextThumb(); }
+async function nextThumb() {
+  while (thumbBusy < 3 && thumbWait.length) {
+    const pic = thumbWait.shift();
+    if (!pic.isConnected) continue;
+    thumbBusy++;
+    loadThumb(pic.dataset.id).then((t) => { for (const p of document.querySelectorAll(`#thumbs .pic[data-id="${CSS.escape(pic.dataset.id)}"]`)) drawThumb(p, t); })
+      .catch((e) => { pic.classList.remove("loading"); pic.classList.add("broken"); pic.dataset.error = e.message; pic.title += `\n${e.message}`; })
+      .finally(() => { thumbBusy--; nextThumb(); });
+  }
+}
+async function loadThumb(id, url = `/api/thumb?path=${encodeURIComponent(id)}`) {
+  const have = THUMBS.get(id);
+  if (have) return have.frames ? have : have.wait;
+  const wait = (async () => {
+    const r = await fetch(`${url}&look=${encodeURIComponent(thumbLook)}`, { headers: { "X-Token": window.TOKEN } });
+    if (!r.ok) { let m = r.statusText; try { m = (await r.json()).error; } catch { /* not JSON */ } throw new Error(m); }
+    const meta = JSON.parse(r.headers.get("X-Thumb"));
+    const bmp = await createImageBitmap(await r.blob());
+    const c = new OffscreenCanvas(bmp.width, bmp.height), g = c.getContext("2d");
+    g.drawImage(bmp, 0, 0);
+    const gray = g.getImageData(0, 0, bmp.width, bmp.height).data, { w, h, channels: C } = meta, n = w * h;
+    const cols = meta.colors.map((hx) => [1, 3, 5].map((k) => parseInt(hx.slice(k, k + 2), 16) / 255));
+    const frames = meta.frames.map((_, f) => {
+      const out = new ImageData(w, h), d = out.data;
+      for (let ch = 0; ch < C; ch++) {
+        const [r, gg, b] = cols[ch], base = (f * C + ch) * n * 4;
+        for (let p = 0; p < n; p++) { const v = gray[base + p * 4]; d[p * 4] += v * r; d[p * 4 + 1] += v * gg; d[p * 4 + 2] += v * b; }
+      }
+      for (let p = 3; p < d.length; p += 4) d[p] = 255;
+      return out;
+    });
+    const t = { meta, frames };
+    THUMBS.set(id, t);
+    return t;
+  })();
+  THUMBS.set(id, { wait });
+  wait.catch(() => THUMBS.delete(id));
+  return wait;
+}
+function drawThumb(pic, t) {
+  const { meta, frames } = t, cv = pic.cv || pic.querySelector("canvas");
+  cv.width = meta.w; cv.height = meta.h;
+  cv.getContext("2d").putImageData(frames[0], 0, 0);
+  pic.classList.remove("loading");
+  const tags = [];
+  if (meta.crop) tags.push(el("span", { class: "tag part", textContent: "part", title: `The part of the image with the most cells: ${meta.crop[2]} × ${meta.crop[3]} of ${meta.size[0]} × ${meta.size[1]} pixels` }));
+  if (meta.slices > 1) tags.push(el("span", { class: "tag", textContent: `${meta.slices} z`, title: `A stack of ${meta.slices} slices: the maximum projection` }));
+  if (meta.of_frames > 1) {
+    tags.push(el("span", { class: "tag", textContent: `${meta.of_frames} frames` }));
+    const play = el("span", { class: "play-sign", "aria-hidden": "true" });
+    const bar = el("span", { class: "time-bar" }, el("span"));
+    pic.append(play, bar);
+    const at = (f) => { cv.getContext("2d").putImageData(frames[f], 0, 0); bar.firstChild.style.width = `${(100 * (f + 1)) / frames.length}%`; bar.title = `frame ${meta.frames[f]} of ${meta.of_frames}`; };
+    pic.onmousemove = (e) => { const r = cv.getBoundingClientRect(); at(Math.max(0, Math.min(frames.length - 1, Math.floor(((e.clientX - r.left) / r.width) * frames.length)))); };
+    pic.onmouseleave = () => at(0);
+    pic.title += `\nA time-lapse of ${meta.of_frames} frames: move the mouse over it to see ${frames.length < meta.of_frames ? `${frames.length} of them` : "them"}`;
+  }
+  pic.querySelector(".tags")?.remove();
+  if (tags.length) pic.append(el("span", { class: "tags" }, tags));
 }
 function condIndex(name) { return S.conditions.findIndex((c) => c.name === name); }
 // the image box takes the color of the condition of the chosen image
@@ -219,15 +401,10 @@ $("reset-all").onclick = () => resetCells("all");
 // with the current settings (Analysis preview); gray: analyzed, but with other settings
 const viewed = {};  // image id: the settings it was analyzed with in the viewer (this session)
 function analyzedMark(id) {
-  if (S.analyzed.ids.includes(id) && S.analyzed.current) return "done";
-  if (viewed[id] && viewed[id] === JSON.stringify(S.settings)) return "viewed";
-  return S.analyzed.ids.includes(id) || viewed[id] ? "old" : "";
+  const st = stateOf(id);
+  return { done: "done", viewed: "viewed", other: "old", changed: "old", failed: "failed", out: "out" }[st.key] || "";
 }
-function analyzedTitle(id) {
-  return { done: "In the results folder, analyzed with the current settings (Analyze all images)",
-    viewed: "Analyzed in the viewer with the current settings (not in the results folder)",
-    old: "Analyzed with other settings than the current ones", "": "" }[analyzedMark(id)];
-}
+function analyzedTitle(id) { return stateTitle(stateOf(id)); }
 async function refreshAnalyzed() {
   try {
     const before = JSON.stringify(S.analyzed.settings || null);
@@ -239,7 +416,7 @@ async function scan() {
   try {
     status("Looking for images…", false, -1);
     Object.assign(S, await (await api("/api/experiment", { conditions: S.conditions, output: $("output").value })).json());
-    renderConditions(); renderImages(); status(`${S.images.length} images`);
+    renderConditions(); renderImages(); renderHead(); status(`${S.images.length} images`);
     return true;
   } catch (e) { status(e.message, true); return false; }
 }
@@ -266,6 +443,136 @@ async function quick(kind) {
 }
 $("quick-files").onclick = () => quick("files");
 $("quick-folder").onclick = () => quick("folder");
+
+// ---------------------------------------------------------------- the experiments (start screen)
+// An experiment lives in its results folder (experiment.json); the program remembers the ones it opened.
+function showHome(on) {
+  $("exp-home").hidden = !on; $("exp-body").hidden = on;
+  if (on) loadHome();
+}
+function renderHead() {
+  $("exp-name").textContent = S.name || "New experiment";
+  $("exp-name").title = S.named ? "" : "Named after its results folder: ✎ gives it a name of its own";
+  $("exp-where").textContent = S.results_folder ? `results in ${S.results_folder}` : "";
+}
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+function shortDay(when) {  // "2026-12-09 14:30" → "9 Dec" (with the year when it is not this year)
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(when || "");
+  return m ? `${+m[3]} ${MONTHS[+m[2] - 1]}${+m[1] !== new Date().getFullYear() ? ` ${m[1]}` : ""}` : "";
+}
+async function loadHome() {
+  try {
+    const r = await (await api("/api/experiments")).json();
+    const box = $("home-cards");
+    box.replaceChildren(...r.experiments.map((x) => homeCard(x, x.results === r.current)), dropCard());
+    watchHomeThumbs();
+  } catch (e) { status(e.message, true); }
+}
+function homeCard(x, open) {
+  const cover = el("div", { class: "cover" }, [0, 1, 2, 3].map((k) => {
+    const cv = el("canvas", { width: 1, height: 1 });
+    if (x.cover[k]) { cv.dataset.id = x.cover[k]; cv.dataset.results = x.results; }
+    return cv;
+  }));
+  const L = x.latest, total = x.images ?? null;
+  const analysis = !x.found ? "The results folder is not found (moved, or on a drive that is not connected)"
+    : L ? `Analysis “${L.name}” · ${L.images} of ${imgs(L.of)}${x.analyses > 1 ? ` · ${x.analyses} analyses` : ""}`
+    : total !== null ? `${imgs(total)} · not analyzed yet` : "Not analyzed yet";
+  return el("div", { class: "exp-card" + (open ? " open" : "") + (x.found ? "" : " missing"), title: x.results,
+    onclick: () => openExperiment({ results: x.results }) },
+    cover,
+    el("div", { class: "body" },
+      el("div", { class: "title" }, el("b", { textContent: x.name }), open ? el("span", { class: "tag-open", textContent: "open" }) : el("span", { class: "muted", textContent: shortDay(x.opened) })),
+      el("div", { class: "chips" }, x.conditions.map((c, i) => el("span", { style: `--g: ${condColor(i)}`, textContent: `${c.name}${c.images !== null && c.images !== undefined ? ` ${c.images}` : ""}` }))),
+      el("div", { class: "muted", textContent: analysis + (x.left_out ? ` · ${x.left_out} left out` : "") }),
+      L ? el("div", { class: "meter" }, el("span", { style: `width:${L.of ? Math.round((100 * L.images) / L.of) : 0}%` })) : ""),
+    el("button", { class: "forget", textContent: "×", title: "Take this experiment off the list (nothing is deleted; Open a results folder… brings it back)",
+      onclick: async (e) => { e.stopPropagation(); try { await api("/api/experiments/forget", { results: x.results }); loadHome(); } catch (err) { status(err.message, true); } } }));
+}
+function dropCard() {
+  const card = el("div", { class: "drop-card",
+    ondragover: (e) => { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; card.classList.add("drop"); },
+    ondragleave: (e) => { if (!card.contains(e.relatedTarget)) card.classList.remove("drop"); },
+    ondrop: (e) => { e.preventDefault(); card.classList.remove("drop"); dropNew(e.dataTransfer); } },
+    el("b", { textContent: "Drop images or folders here" }),
+    "A new experiment starts with them: one condition per folder, named after it. Rename and regroup them afterwards.");
+  return card;
+}
+function watchHomeThumbs() {
+  if (thumbLook !== lookKey()) { THUMBS.clear(); thumbLook = lookKey(); }
+  const io = new IntersectionObserver((entries) => {
+    for (const e of entries) {
+      if (!e.isIntersecting) continue;
+      io.unobserve(e.target);
+      const cv = e.target, key = `${cv.dataset.results}|${cv.dataset.id}`;
+      loadThumb(key, `/api/experiments/thumb?results=${encodeURIComponent(cv.dataset.results)}&id=${encodeURIComponent(cv.dataset.id)}`)
+        .then((t) => { cv.width = t.meta.w; cv.height = t.meta.h; cv.getContext("2d").putImageData(t.frames[0], 0, 0); }).catch(() => {});
+    }
+  }, { rootMargin: "200px" });
+  for (const cv of $("home-cards").querySelectorAll("canvas[data-id]")) io.observe(cv);
+}
+// an experiment opened: its conditions, images and settings
+function adoptExperiment(r) {
+  const { settings, opened, missing, ...exp } = r;
+  Object.assign(S, exp);
+  if (!S.conditions.length) S.conditions.push({ name: "Condition 1", folders: [], pattern: "*", recursive: false });
+  chosen.clear(); store("fa.chosen", []); imageFilter = "all";
+  renderConditions(); renderImages(); renderHead();
+  if (V.id && !S.images.some((i) => i.id === V.id)) closeImage();
+  if (settings) { settingsBefore = null; useAnalysisSettings(settings); }
+  showHome(false);
+  return missing;
+}
+async function openExperiment(body) {
+  try {
+    status("Opening the experiment…", false, -1);
+    const r = await (await api("/api/experiments/open", body)).json();
+    if (r.canceled) { status(""); return; }
+    const missing = adoptExperiment(r);
+    status(`Opened “${r.opened}”: ${imgs(S.images.length)}${missing ? ` (${missing} not found)` : ""}`);
+  } catch (e) { status(e.message, true); }
+}
+async function newExperiment(conditions) {
+  try {
+    adoptExperiment(await (await api("/api/experiments/new", {})).json());
+    if (conditions) { S.conditions = conditions; renderConditions(); await scan(); renderHead(); }
+    else status("A new experiment: open images or a folder, or add folders to a condition");
+  } catch (e) { status(e.message, true); }
+}
+// dropped on the start screen: a new experiment, one condition per folder (files: per folder they are in)
+async function dropNew(dt) {
+  try {
+    const got = await resolveDrop(dt, []);
+    if (!got) return;
+    const { r, files } = got;
+    if (!r.found.length) { status("The dropped files were not found on the disk (a browser does not tell where they are): start a New experiment and choose them in the dialog", true); return; }
+    const dirs = new Set(files.filter((f) => f.dir).map((f) => f.name));
+    const base = (p) => p.replace(/[\\/]+$/, "").split(/[\\/]/).pop();
+    const parent = (p) => p.replace(/[\\/][^\\/]*$/, "");
+    const groups = new Map();
+    for (const p of r.found) {
+      const folder = dirs.has(base(p)) ? p : parent(p);
+      if (!groups.has(folder)) groups.set(folder, []);
+      if (folder !== p) groups.get(folder).push(p);
+    }
+    const names = new Set(), conditions = [];
+    for (const [folder, list] of groups) {
+      let name = base(folder) || "Images", k = 2;
+      while (names.has(name)) name = `${base(folder)} ${k++}`;
+      names.add(name);
+      conditions.push({ name, folders: list.length ? list : [folder], pattern: "*", recursive: false });
+    }
+    await newExperiment(conditions);
+  } catch (e) { status(e.message, true); }
+}
+$("exp-all").onclick = () => showHome(true);
+$("home-new").onclick = () => newExperiment();
+$("home-open").onclick = () => openExperiment({ browse: true });
+$("exp-rename").onclick = async () => {
+  const name = await askText("A name for this experiment, as it appears in the list of experiments.", { title: "Rename the experiment", value: S.name || "", ok: "Rename" });
+  if (name === null || !name.trim()) return;
+  try { Object.assign(S, await (await api("/api/experiment/rename", { name })).json()); renderHead(); } catch (e) { status(e.message, true); }
+};
 
 // ---------------------------------------------------------------- settings form
 let changeTimer = 0;
@@ -1753,9 +2060,10 @@ async function poll() {
       const text = !b.reused ? `Analyzed ${analyzed} of ${b.total} images`
         : !analyzed && !failed ? `All ${b.total} images were analyzed with these settings before: their tables are taken over`
         : `Analyzed ${analyzed} of ${b.total} images; the other ${b.reused} were analyzed with these settings before, and are taken over`;
-      status(text, !!failed);
-      if (ended) tellDone(failed ? "The analysis is done, with errors" : "The analysis is done", text);
-      refreshAnalyzed();
+      await refreshAnalyzed();
+      const a = S.analyzed, where = a.name ? `; the analysis “${a.name}” holds ${imgs(a.ids.length)}` : "";
+      status(text + where, !!failed);
+      if (ended) tellDone(failed ? "The analysis is done, with errors" : "The analysis is done", text + where);
       if (!failed) showPage("results");
     }
   } catch (e) { status(e.message, true); }
@@ -1781,20 +2089,44 @@ function tellDone(title, body) {
     o.onended = () => ac.close();
   } catch { /* no sound */ }
 }
-async function run(images) {
+async function run(images, how0 = null) {  // how0: which analysis, decided already (else asked when needed)
   askToTell();
   // first what would make the run useless: settings that cannot work, images that do not fit them
+  let plan = null;
   try {
     status("Checking the settings and the images…", false, -1);
     const c = await (await api("/api/batch/check", { settings: S.settings, images })).json();
-    status("");
+    status(""); plan = c.plan;
     if (c.warnings.length) {
       const checked = c.checked < c.of ? `\n\n(Checked ${c.checked === 1 ? "the first image" : `the first image of each condition, ${c.checked} images`}; the others were not read.)` : "";
       if (!await ask(`• ${c.warnings.join("\n• ")}${checked}\n\nAnalyze anyway?`, { title: `Before analyzing ${!images ? "all images" : images.length === 1 ? "this image" : `${images.length} images`}`, ok: "Analyze anyway" })) return;
     }
   } catch (e) { status(e.message, true); return; }
-  try { showProgress(await (await api("/api/batch/start", { settings: S.settings, images, labels: $("save-labels").checked, images_overlay: $("save-images").checked, color_mode: colorMode() })).json()); poll(); }
+  const how = how0 || await whichAnalysis(plan);
+  if (!how) return;
+  try { showProgress(await (await api("/api/batch/start", { settings: S.settings, images, ...how, labels: $("save-labels").checked, images_overlay: $("save-images").checked, color_mode: colorMode() })).json()); poll(); }
   catch (e) { status(e.message, true); }
+}
+// With other settings than the latest analysis: update it, start a new one, or (when a previous analysis has
+// exactly these settings) add the images to that one. With the same settings the images join it without a question.
+async function whichAnalysis(plan) {
+  if (!plan || !plan.latest || plan.same) return { how: "add" };
+  const L = plan.latest, gone = L.images - L.in_experiment;
+  const options = [];
+  if (plan.match) options.push({ value: "switch", on: true, label: `Add to “${plan.match.name}”`,
+    detail: `A previous analysis with exactly these settings (${imgs(plan.match.images)}). The ${imgs(plan.asked)} join it, and it becomes the latest analysis again; “${L.name}” moves to the previous analyses.` });
+  options.push({ value: "new", on: !plan.match, label: "Start a new analysis",
+    detail: `“${L.name}” stays as it is (in the folder 'previous analyses' of the results folder, shown on the Results page). The new analysis starts with the ${imgs(plan.asked)} analyzed now.`,
+    input: { label: "Name", value: plan.suggest } });
+  options.push({ value: "update", label: `Update “${L.name}”`,
+    detail: `Its ${imgs(L.in_experiment)}${L.update > L.in_experiment ? ` and the ${L.update - L.in_experiment} asked now` : ""} are analyzed with the new settings; its tables are replaced.`
+      + (gone > 0 ? ` ${gone === 1 ? "1 image of it is" : `${gone} images of it are`} no longer in the experiment and ${gone === 1 ? "is" : "are"} left out.` : "") });
+  const r = await chooseWay(`The settings differ from those of “${L.name}”, the latest analysis in the results folder:`,
+    { title: "Which analysis?", options, ok: "Analyze", list: L.differences.slice(0, 12).concat(L.differences.length > 12 ? [`and ${L.differences.length - 12} more`] : []) });
+  if (!r) return null;
+  if (r.value === "switch") return { how: "switch", path: plan.match.path };
+  if (r.value === "new") return { how: "new", name: r.text || plan.suggest };
+  return { how: "update" };
 }
 $("save-labels").checked = store("fa.labels") === true;
 $("save-labels").onchange = (e) => store("fa.labels", e.target.checked);
@@ -1944,9 +2276,17 @@ async function loadProgram(change) {
     general.style.width = "100%";
     renderBioformats(p);
     const gb = (b) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.round(b / 1e6)} MB`);
-    $("kept-info").textContent = `Kept deconvolutions: ${gb(p.kept.bytes)} of at most ${gb(p.kept.limit)}`;
+    const mv = p.kept.moving || {};
+    $("kept-info").textContent = `Kept deconvolutions: ${gb(p.kept.bytes)} of at most ${gb(p.kept.limit)}`
+      + (mv.running ? ` · moving to the new folder: ${gb(mv.done)} of ${gb(mv.total)}…` : "");
     $("kept-info").title = p.kept.folder;
-    $("kept-clear").disabled = !p.kept.bytes;
+    $("kept-clear").disabled = !p.kept.bytes || mv.running;
+    keptState = p.kept;
+    if (document.activeElement !== $("kept-gb")) $("kept-gb").value = p.kept.gb ?? "";
+    $("kept-folder").value = p.kept.folder; $("kept-folder").title = p.kept.own_folder ? p.kept.folder : `${p.kept.folder} (the default)`;
+    $("kept-default").disabled = !p.kept.own_folder || mv.running; $("kept-choose").disabled = !!mv.running;
+    clearTimeout(keptTimer);
+    if (mv.running) keptTimer = setTimeout(() => { if (!$("page-settings").hidden) loadProgram(); }, 2000);
     $("program-about").replaceChildren(el("b", { textContent: `Foci Analyzer ${p.version}` }), p.build ? ` (${p.build})` : "",
       ` · Python ${p.app_python} · the window keeps its state in ${p.home}`);
     status("");
@@ -2061,6 +2401,24 @@ async function installNetwork(name, label, body = { network: name }) {
   };
   loadProgram().then(poll);
 }
+// the kept deconvolutions: at most how many GB, and in which folder (what is kept can move along)
+let keptState = null, keptTimer = 0;
+$("kept-gb").onchange = (e) => loadProgram({ cache_gb: e.target.value === "" ? null : Number(e.target.value) });
+async function keptFolder(folder) {
+  const size = keptState ? keptState.bytes : 0;
+  let move = true;
+  if (size > 0) {
+    const gb = (b) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.round(b / 1e6)} MB`);
+    const r = await chooseWay(`${gb(size)} of deconvolutions is kept in ${keptState.folder}.`, { title: "Kept deconvolutions in another folder", ok: "Change the folder",
+      options: [{ value: "move", on: true, label: "Move them along", detail: "They are moved in the background; until then a deconvolution not moved yet is computed again when needed." },
+        { value: "leave", label: "Leave them", detail: "They stay where they are (Clear first to remove them) and the new folder starts empty." }] });
+    if (!r) return;
+    move = r.value === "move";
+  }
+  loadProgram({ cache_dir: folder, move });
+}
+$("kept-choose").onclick = async () => { const p = await pick("folder"); if (p && p[0]) keptFolder(p[0]); };
+$("kept-default").onclick = () => keptFolder("");
 $("opt-apply").onclick = () => loadProgram({ gpu: $("opt-gpu").checked, workers: parseInt($("opt-workers").value, 10) || 0 });
 $("opt-window").onchange = () => loadProgram({ window: $("opt-window").checked });
 
@@ -2272,6 +2630,18 @@ initResults({
   },
   // another run on the Results page: the marks in the settings and the checks in the image list follow it
   runChanged: () => refreshAnalyzed(),
+  // Analyze the other n (a card on the Results page): the images of the experiment that analysis does not hold yet,
+  // with its settings, added to it
+  analyzeInto: async (r) => {
+    if (!r.current) {
+      if (!await ask(`Analyze the other ${imgs(r.missing.length)} with the settings of “${r.name}”? Its settings replace the current settings (save yours first with Save settings… on the Analyze page to keep them).`, { title: "Analyze with its settings", ok: "Analyze" })) return;
+      try {
+        const s = await (await api("/api/results/use-settings", { path: r.path })).json();
+        settingsBefore = null; useAnalysisSettings(s);
+      } catch (e) { status(e.message, true); return; }
+    }
+    await run(r.missing, r.last ? { how: "add" } : { how: "switch", path: r.path });
+  },
   // the channels as the viewer shows them, for the pictures of the Cell card of the Results page (else its own)
   display: (id) => (V.id === id && V.info && V.ch && V.ch.length === V.info.channels ? displayForServer() : null),
   // of an image that is not open: how the viewer would show it on opening (its color choice, the contrast kept)
@@ -2286,7 +2656,7 @@ initResults({
   // its images: the experiment of that analysis (Experiment page), and its settings
   useImages: (state) => {
     const { settings, missing, ...experiment } = state;
-    Object.assign(S, experiment); renderConditions(); renderImages();
+    Object.assign(S, experiment); renderConditions(); renderImages(); renderHead();
     if (V.id && !S.images.some((i) => i.id === V.id)) closeImage();
     settingsBefore = null; useAnalysisSettings(settings);
   },
@@ -2296,8 +2666,13 @@ initResults({
     Object.assign(S, await (await api("/api/state")).json());
     if (!S.conditions.length) S.conditions.push({ name: "Condition 1", folders: [], pattern: "*", recursive: false });
     S.loaded = true;  // from now on the selection follows the image list
-    renderConditions(); renderImages(); renderSettings(); syncMode(); showProgress(S.batch);
+    renderConditions(); renderImages(); renderSettings(); syncMode(); showProgress(S.batch); renderHead();
     if (S.batch.running) poll();
+    // no experiment open: the list of experiments (when there are any)
+    if (!S.images.length && !S.conditions.some((c) => c.folders.length)) {
+      const list = await (await api("/api/experiments")).json().catch(() => ({ experiments: [] }));
+      if (list.experiments.length) showHome(true);
+    }
   } catch (e) { status(e.message, true); }
   /* the check runs in the background on the server (at start, and when asked here, at most every 6 hours) */
   loadUpdate(); setTimeout(loadUpdate, 20000); setInterval(loadUpdate, 3600 * 1000);

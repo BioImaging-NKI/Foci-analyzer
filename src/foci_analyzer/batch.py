@@ -11,9 +11,11 @@ Per image, the results folder also keeps
 - `.segmentation`: its nuclei or cells, with what they depend on (the image file and the settings of Image and
   Segmentation). A run with other foci settings uses them instead of segmenting again.
 
-An analysis (a run) with other settings than the analysis in the folder first moves that one to
-`previous analyses/<date time>`: its tables, settings, run.json and its `.viewer` store, so it can still be
-opened, compared and shown in the viewer.
+An analysis has a name and grows: analyzing some images with its settings adds them to it (its tables always hold
+all its images, not only the last ones analyzed). The results folder holds the latest analysis; the others are in
+`previous analyses/<name>`, each with its tables, settings, run.json and its `.viewer` store, so they can still be
+opened, compared and shown in the viewer. Analyzing with other settings either updates the latest analysis (its
+images analyzed again) or starts a new one (the latest moves to `previous analyses`); the window asks which.
 """
 
 from __future__ import annotations
@@ -22,6 +24,7 @@ import hashlib
 import json
 import multiprocessing
 import os
+import re
 import threading
 import time
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
@@ -94,6 +97,13 @@ def _file(entry: ImageEntry) -> list:
 
 def _fingerprint(*parts) -> str:
     return _hash(json.dumps([__version__, *parts], sort_keys=True, default=str))
+
+
+def image_stamp(entry: ImageEntry, removed: pd.DataFrame) -> list[str]:
+    """What says that the result of an image is still that of the image as it is: [the file, the cells removed
+    from it by hand]. Kept per image in run.json; when one differs, the image is out of date in its analysis."""
+    mine = removed[removed["image"] == entry.id][curation.COLUMNS[1:]].astype(float).to_numpy().tolist()
+    return [_hash(json.dumps(_file(entry), default=str)), _hash(json.dumps(mine))]
 
 
 def part_fingerprint(entry: ImageEntry, s: config.Settings, removed: pd.DataFrame, labels: bool, images) -> str:
@@ -301,41 +311,130 @@ def analyze_image(entry: ImageEntry, s: config.Settings, compute_lock: threading
 
 EARLIER = "previous analyses"
 RUN_FILES = ("cells.tsv", "foci.tsv", "cells.csv", "foci.csv", "tracks.tsv", "tracks.csv", "settings.toml", "run.json", ".viewer")
+MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
 
-def archive_previous(folder: str | Path, s: config.Settings) -> Path | None:
-    """Move the run in `folder` to `earlier runs/<date time>` when it used other settings than `s` (a run with the
-    same settings continues it instead). Returns where it went, or None."""
-    folder = Path(folder)
+def read_meta(folder: str | Path) -> dict:
     try:
-        meta = json.loads((folder / "run.json").read_text(encoding="utf-8"))
+        meta = json.loads((Path(folder) / "run.json").read_text(encoding="utf-8"))
+        return meta if isinstance(meta, dict) else {}
     except (OSError, ValueError):
-        return None
-    if meta.get("settings") == config.to_dict(s):
-        return None
-    stem = str(meta.get("when") or time.strftime("%Y-%m-%d %H:%M")).replace(":", ".")
-    dest, k = folder / EARLIER / stem, 2
+        return {}
+
+
+def short_when(when: str | None) -> str:
+    """"2026-12-09 14:30" → "9 Dec 14:30" (with the year when it is not this year)."""
+    try:
+        d, hm = str(when).split(" ")[:2]
+        y, m, day = (int(x) for x in d.split("-"))
+        return f"{day} {MONTHS[m - 1]}{'' if y == int(time.strftime('%Y')) else f' {y}'} {hm}"
+    except (ValueError, IndexError):
+        return str(when or "?")
+
+
+def analysis_name(meta: dict, folder: str | Path | None = None) -> str:
+    """The name of an analysis: the one given to it, else (made before 2.0.0b20) its date and time."""
+    if meta.get("name"):
+        return str(meta["name"])
+    if meta.get("when"):
+        return short_when(meta.get("created") or meta["when"])
+    return Path(folder).name if folder else "analysis"
+
+
+def folder_name(name: str) -> str:
+    """A folder name for an analysis name: without the characters a file name cannot have."""
+    out = " ".join(re.sub(r'[<>:"/\\|?*\x00-\x1f]+', " ", name).split()).strip(" .")
+    return out[:80] or "analysis"
+
+
+def _free(dest: Path) -> Path:
+    k, base = 2, dest
     while dest.exists():
-        dest, k = folder / EARLIER / f"{stem} ({k})", k + 1
-    dest.mkdir(parents=True)
-    for name in RUN_FILES:
-        if (folder / name).exists():
-            os.replace(folder / name, dest / name)
+        dest, k = base.with_name(f"{base.name} ({k})"), k + 1
     return dest
 
 
+def _move_run(src: Path, dest: Path) -> None:
+    dest.mkdir(parents=True, exist_ok=True)
+    for name in RUN_FILES:
+        if (src / name).exists():
+            os.replace(src / name, dest / name)
+
+
+def archive_previous(folder: str | Path, s: config.Settings | None = None, always: bool = False) -> Path | None:
+    """Move the latest analysis in `folder` to `previous analyses/<its name>`: always, or (the default) when it
+    used other settings than `s` (with the same settings it grows instead). Returns where it went, or None."""
+    folder = Path(folder)
+    meta = read_meta(folder)
+    if not meta or (not always and s is not None and meta.get("settings") == config.to_dict(s)):
+        return None
+    if meta.get("name"):
+        stem = folder_name(meta["name"])
+    else:
+        stem = str(meta.get("when") or time.strftime("%Y-%m-%d %H:%M")).replace(":", ".")
+    dest = _free(folder / EARLIER / stem)
+    _move_run(folder, dest)
+    return dest
+
+
+def activate(folder: str | Path, path: str | Path) -> None:
+    """Make a previous analysis (in `previous analyses`) the latest one again, to add images to it: the latest
+    analysis takes its place in `previous analyses`."""
+    folder, path = Path(folder), Path(path)
+    if path.resolve() == folder.resolve():
+        return
+    if path.parent.resolve() != (folder / EARLIER).resolve() or not (path / "run.json").is_file():
+        raise ValueError(f"{path} is not a previous analysis of {folder}")
+    archive_previous(folder, always=True)
+    _move_run(path, folder)
+    try:
+        path.rmdir()
+    except OSError:
+        pass  # other files in it (made by the user): left
+
+
+def rename(folder: str | Path, path: str | Path, name: str) -> Path:
+    """Give an analysis another name (a previous one: its folder too). Returns where it is now."""
+    name, path = " ".join(str(name).split()), Path(path)
+    if not name:
+        raise ValueError("an analysis needs a name")
+    meta = read_meta(path)
+    if not meta:
+        raise ValueError(f"{path} holds no analysis")
+    meta["name"] = name
+    _replace(path / "run.json", lambda p: p.write_text(json.dumps(meta, indent=1), encoding="utf-8"))
+    if path.parent.name == EARLIER and path.resolve() != Path(folder).resolve() and folder_name(name) != path.name:
+        dest = _free(path.parent / folder_name(name))
+        path.rename(dest)
+        return dest
+    return path
+
+
+def new_name(folder: str | Path) -> str:
+    """A name for a new analysis: "Analysis n", the first n that is not taken in the results folder."""
+    taken = {r["name"].lower() for r in runs(folder)} if folder else set()
+    n = len(taken) + 1
+    while f"analysis {n}" in taken:
+        n += 1
+    return f"Analysis {n}"
+
+
 def runs(folder: str | Path) -> list[dict]:
-    """The run in the results folder and its earlier runs, newest first: path, when, version, images, settings."""
+    """The analyses of the results folder, the latest first, then the previous ones (newest first): path, name,
+    when, version, images (how many), ids (which), settings."""
     folder = Path(folder)
     out = []
-    for path in [folder, *sorted((folder / EARLIER).glob("*"), reverse=True)]:
-        try:
-            meta = json.loads((path / "run.json").read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+    for path in [folder, *(folder / EARLIER).glob("*")]:
+        meta = read_meta(path)
+        if not meta:
             continue
         out.append({"path": str(path), "last": path == folder, "when": meta.get("when"), "version": meta.get("version"),
-                    "images": len(meta.get("images") or {}), "settings": meta.get("settings") or {},
-                    "errors": len(meta.get("errors") or [])})
+                    "name": analysis_name(meta, path), "created": meta.get("created") or meta.get("when"),
+                    "images": len(meta.get("images") or {}), "ids": list(meta.get("images") or {}),
+                    "settings": meta.get("settings") or {},
+                    "errors": len(meta.get("failed") or {}) or len(meta.get("errors") or [])})
+    out[1 if out and out[0]["last"] else 0:] = sorted(out[1 if out and out[0]["last"] else 0:],
+                                                       key=lambda r: str(r["when"] or ""), reverse=True)
     return out
 
 
@@ -377,18 +476,59 @@ class Results:
             _replace(folder / "tracks.tsv", lambda p: tracks.to_csv(p, sep="\t", index=False))
 
 
+def _merge(old: Results, ids: set, images: list[ImageEntry], experiment: list[ImageEntry] | None):
+    """The rows and image notes of the analysis before, of the images not analyzed now, with the conditions of the
+    experiment as it is now (an image may have moved to another condition)."""
+    cells, foci, meta = old.cells, old.foci, dict((old.meta or {}).get("images") or {})
+    if "path" in cells:
+        cells = cells[~cells["path"].isin(ids)]
+    again = {(e.folder, e.name) for e in images}  # foci have no path: their folder and image name
+    if len(foci) and {"folder", "image"} <= set(foci.columns):
+        foci = foci[[(f, i) not in again for f, i in zip(foci["folder"], foci["image"], strict=True)]]
+    now = {e.id: e for e in experiment or []}
+    if len(cells) and "path" in cells and now:
+        cells = cells.copy()
+        cells["condition"] = [now[p].condition if p in now else c for p, c in zip(cells["path"], cells["condition"], strict=True)]
+        by_place = {(now[p].folder, now[p].name): now[p].condition for p in set(cells["path"]) if p in now}
+        if len(foci) and by_place:
+            foci = foci.copy()
+            foci["condition"] = [by_place.get((f, i), c) for f, i, c in zip(foci["folder"], foci["image"], foci["condition"], strict=True)]
+    return cells, foci, {k: v for k, v in meta.items() if k not in ids}
+
+
+def _in_order(df: pd.DataFrame, order: dict, key) -> pd.DataFrame:
+    """The rows in the order of the images in the experiment (images that are not in it last), stable."""
+    keys = key(df) if len(df) else None
+    if keys is None:
+        return df
+    rank = [order.get(k, len(order)) for k in keys]
+    return df.iloc[np.argsort(rank, kind="stable")].reset_index(drop=True)
+
+
 def run(images: list[ImageEntry], s: config.Settings, folder: str, results: Results, progress: Progress,
-        compute_lock: threading.Lock, labels: bool = False, save_images: bool | str = False) -> None:
-    """Analyze the images one after another (meant for a thread); an image that fails is reported and skipped."""
+        compute_lock: threading.Lock, labels: bool = False, save_images: bool | str = False, how: str = "add",
+        name: str = "", experiment: list[ImageEntry] | None = None) -> None:
+    """Analyze the images one after another (meant for a thread); an image that fails is reported and skipped.
+
+    how: "add" (the default): the images join the latest analysis when it has these settings (its other images
+    stay in it), else that analysis moves to `previous analyses` and a new one starts. "update": the latest
+    analysis gets these settings and only the images analyzed now (the window passes all of its images).
+    "new": the latest analysis moves to `previous analyses` and a new one starts. name: of a new analysis (or a
+    new name). experiment: all images of the experiment, for the order of the rows and the conditions."""
     progress.running, progress.done, progress.total, progress.errors, progress.stop = True, 0, len(images), [], False
     progress.failed, progress.steps = [], {}
     progress.reused, progress.started = 0, time.time()
-    cells, foci, per_image = [], [], {}
+    cells, foci, per_image, failed = [], [], {}, {}
     try:
         try:
-            archive_previous(folder, s)
+            if how in ("add", "new"):
+                archive_previous(folder, s, always=how == "new")
         except OSError as e:
             progress.errors.append(f"the previous analysis could not be moved to '{EARLIER}' (it is replaced): {e}")
+        before = Results()
+        had = how in ("add", "update") and before.load(folder)
+        # with the same settings the analysis grows; "update" keeps only its name (and when it was started)
+        grows = had and how == "add" and before.meta.get("settings") == config.to_dict(s)
         # images whose tables of an earlier run (stopped, or with the same settings) still fit are taken over
         done: dict[int, tuple] = {}
         removed = curation.load(folder)
@@ -419,12 +559,12 @@ def run(images: list[ImageEntry], s: config.Settings, folder: str, results: Resu
                 why = report.explain(e)
                 progress.errors.append(f"{entry.name}: {why}")
                 progress.failed.append({"image": entry.name, "problems": why.split("; ")})
+                failed[entry.id] = why
                 if not isinstance(e, ValueError):  # unexpected: the details in the log, for a problem report
                     import traceback
                     report.note(f"Analyze all images, {entry.name}: {type(e).__name__}: {e}\n"
                                 + "".join(traceback.format_exception(e)))
             progress.done += 1
-
         if not todo:
             pass
         elif workers <= 1:
@@ -456,14 +596,36 @@ def run(images: list[ImageEntry], s: config.Settings, folder: str, results: Resu
         for i in sorted(done):
             cells.append(done[i][0])
             foci.append(done[i][1])
-            per_image[images[i].id] = done[i][2]
-        if cells:
-            results.cells = pd.concat(cells, ignore_index=True)
-            results.foci = pd.concat(foci, ignore_index=True)
-            units = {m["unit"] for m in per_image.values()}
-            results.meta = {"version": __version__, "when": time.strftime("%Y-%m-%d %H:%M"), "folder": str(folder),
-                            "settings": config.to_dict(s), "unit": units.pop() if len(units) == 1 else "mixed",
-                            "images": per_image, "errors": progress.errors, "reused": progress.reused}
+            per_image[images[i].id] = {**done[i][2], "stamp": image_stamp(images[i], removed)}
+        ids = {e.id for e in images}
+        old_failed = {}
+        if grows:  # the images of the analysis that were not analyzed now stay in it
+            old_cells, old_foci, old_images = _merge(before, ids, images, experiment)
+            cells, foci = [old_cells, *cells], [old_foci, *foci]
+            per_image = {**old_images, **per_image}
+            old_failed = {k: v for k, v in (before.meta.get("failed") or {}).items() if k not in ids}
+        if per_image:
+            order = {e.id: k for k, e in enumerate(experiment or images)}
+            place = {(e.folder, e.name): order[e.id] for e in experiment or images}
+            cells = [c for c in cells if len(c.columns)]
+            foci = [f for f in foci if len(f.columns)]
+            results.cells = _in_order(pd.concat(cells, ignore_index=True), order,
+                                      lambda d: d.get("path")) if cells else pd.DataFrame()
+            results.foci = _in_order(pd.concat(foci, ignore_index=True), place,
+                                     lambda d: list(zip(d["folder"], d["image"], strict=True)) if {"folder", "image"} <= set(d.columns) else None) if foci else pd.DataFrame()
+            units = {m["unit"] for m in per_image.values() if isinstance(m, dict) and "unit" in m}
+            now = time.strftime("%Y-%m-%d %H:%M")
+            old = before.meta if had else {}
+            # an analysis made before names (2.0.0b20) keeps the name it is shown with: its date and time
+            kept = (old.get("name") or analysis_name(old)) if old else ""
+            results.meta = {"name": name or kept, "version": __version__, "when": now,
+                            "created": old.get("created") or old.get("when") or now,
+                            "folder": str(folder), "settings": config.to_dict(s),
+                            "unit": units.pop() if len(units) == 1 else "mixed" if units else "",
+                            "images": dict(sorted(per_image.items(), key=lambda kv: order.get(kv[0], len(order)))),
+                            "failed": {**old_failed, **failed}, "errors": progress.errors, "reused": progress.reused}
+            if not results.meta["name"]:
+                results.meta["name"] = new_name(folder)
             try:
                 results.save(folder, s)
                 results.load(folder)  # as read back later: the tables taken over and the new ones alike

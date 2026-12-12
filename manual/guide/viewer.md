@@ -37,7 +37,8 @@ resolution that the zoom needs.
   channel with Spotiflow has no filtered image.
 - The image list above the viewer chooses the image. A ✓ marks analyzed images: green, in the results
   folder with the current settings; blue, analyzed in the viewer with the current settings; gray, analyzed
-  with other settings.
+  with other settings or out of date. ✕ marks an image that failed, ⊘ one left out (see
+  [The Experiment page](experiment.md#the-images-and-their-state)).
   The arrows ‹ › beside it (or ++page-up++ and ++page-down++) open the previous or the next image.
 
 All keys: [Keys](../reference/keys.md), and under **Keys** at the top of the Analyze page.

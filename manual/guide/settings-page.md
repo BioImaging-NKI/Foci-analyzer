@@ -62,10 +62,15 @@ used for the Cellpose 4 models as well when there is no Cellpose 4 environment o
   Edge or Chrome as an app window without tabs or address bar, like a normal program. Off: in a tab of your
   browser. It takes effect the next time Foci Analyzer starts; without Edge or Chrome it always opens in a tab.
 
-- **Kept deconvolutions**: deconvolutions that took 10 s or more are kept on disk (in the folder `cache` of the
-  folder named below), so the same image with the same deconvolution settings is not deconvolved again, also not
-  after a restart. They use at most 10 GB (the oldest go first), and none are kept when less than 5 GB would be
-  left free on the disk. The line says how much they use; **Clear** deletes them. Results do not change.
+- **Kept deconvolutions**: deconvolutions that took 10 s or more are kept on disk, so the same image with the
+  same deconvolution settings is not deconvolved again, also not after a restart. The line says how much they
+  use; **Clear** deletes them. Results do not change. None are kept when less than 5 GB would be left free on the
+  disk; the ones used longest ago go first.
+  - **At most … GB**: how much is kept; empty is 10 GB, 0 keeps nothing.
+  - **in**: the folder. By default it is `cache/deconvolved` in the folder named below, in your user folder,
+    which can be small (a roaming profile, a small system disk). **Choose…** takes a folder on a larger disk
+    and offers to move what is kept there (in the background; the line shows how far it is); **Default** goes
+    back to the default folder.
 
 The line below gives the version of Foci Analyzer and the folder where the window keeps its state (the last
 settings and experiment).

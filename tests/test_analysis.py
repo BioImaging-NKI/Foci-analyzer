@@ -367,14 +367,14 @@ def test_compare_with_another_run(tmp_path, monkeypatch):
     app.set_settings(config.to_dict(s))
     batch.run(app.images, s, app.results_folder(), app.results, app.progress, threading.Lock())
     import json
-    assert app.compare_with({"path": first}) == {"other": "analysis in first"}
+    assert app.compare_with({"path": first}) == {"other": "analysis “Analysis 1”"}
     r = json.loads(app.results_json())
-    assert r["meta"]["conditions"] == ["c", "c · first"]
+    assert r["meta"]["conditions"] == ["c", "c · Analysis 1 (first)"]
     assert any("sensitivity: 8.0 → 30.0" in d for d in r["meta"]["other"]["differences"])
     cond = r["cells"]["columns"].index("condition")
-    assert sorted({row[cond] for row in r["cells"]["data"]}) == ["c", "c · first"]
+    assert sorted({row[cond] for row in r["cells"]["data"]}) == ["c", "c · Analysis 1 (first)"]
     st = app.compare({"table": "cells", "measure": "foci_ch2", "unit": "cell"})
-    assert {x["condition"] for x in st["summary"]} == {"c", "c · first"}
+    assert {x["condition"] for x in st["summary"]} == {"c", "c · Analysis 1 (first)"}
     from foci_analyzer.server import ApiError
     with pytest.raises(ApiError, match="itself"):
         app.compare_with({"path": app.results_folder()})
@@ -415,7 +415,8 @@ def test_earlier_runs_are_kept_and_can_be_opened(tmp_path, monkeypatch):
     runs = app.runs()["runs"]
     assert [r["last"] for r in runs] == [True, False] and runs[0]["shown"]
     assert any("sensitivity: 8.0 → 30.0" in d for d in runs[1]["differences"])  # its value → the last run's
-    assert runs[1]["name"].startswith("previous analysis of ")
+    assert [r["name"] for r in runs] == ["Analysis 2", "Analysis 1"]
+    assert earlier[0].name == "Analysis 1"
     assert app.stored(image, 0) is not None  # the last run, with its settings
     # the earlier run, with its settings: its tables, and the viewer shows its outlines and foci
     r = app.open_run({"path": runs[1]["path"], "settings": True})

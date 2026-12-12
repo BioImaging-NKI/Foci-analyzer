@@ -5,14 +5,13 @@
 // viewer. The tables come as columns of numbers (columnar.py) and are read again only when they change; graphs
 // over time are drawn on a canvas (plots.js), the others with Plotly, and a graph is drawn again only when it changed.
 
-import { $, el, api, status, fmt, pvalue, helpIcon, isDark, store, condColor, ask } from "./util.js";
+import { $, el, api, status, fmt, pvalue, helpIcon, isDark, store, condColor, ask, askText } from "./util.js";
 import { trackColor } from "./viewer.js";
 import { Geom, drawBase, drawSelection, drawHover, pick, quantiles, legendHeight, SvgCtx, nearestIndex } from "./plots.js";
 
 const SKIP = new Set(["cell", "frame", "focus", "channel", "x", "y", "z", "track", "parent", "voxels"]);
 const HELP = {
-  run: "Which analysis the page shows: every Analyze all images (or This image only) is one, with its date and time. An analysis with other settings first moves the analysis before it to the folder 'previous analyses' in the results folder, with its tables, settings and outlines, so it can be shown again here. Other folder…: an analysis in another results folder. Use the settings of this analysis (in the banner, when the current settings differ) makes the viewer show its outlines and foci again. Open the images of this analysis (in the banner, when its images are not in the experiment): its images, results folder and settings are taken over, so the viewer shows what it found in them.",
-  compare: "Another analysis next to the one shown: its conditions get its date (Control · 9 Dec 14:30) and a paler color, in the graphs and the tests. The banner lists the settings that differ. The p-value between a condition and the same condition of the other analysis treats them as independent, while they are the same images analyzed twice.",
+  run: "The analyses of the results folder, one card each; the one shown on this page and in the viewer has a yellow border. An analysis has a name (✎ renames it) and grows: analyzing more images with its settings adds them to it, and its tables always hold all its images. Per condition a card shows how many of its images (without those left out on the Experiment page) the analysis holds. Each card says how its settings differ from those of the analysis shown. Show: show that analysis here and in the viewer. Compare: show it next to the one shown: its conditions get its name (Control · Analysis 2) and a paler color, in the graphs and the tests; the p-value between a condition and the same condition of the other analysis treats them as independent, while they are the same images analyzed twice. Use its settings: its settings become the current ones, so the viewer shows its outlines and foci again. Analyze the other n: analyze the images of the experiment that it does not hold yet, with its settings, and add them to it. When the settings differ from those of the latest analysis, Analyze asks whether to update it or to start a new one; the one that is not the latest any more goes to the folder 'previous analyses' in the results folder. Show… and Compare with…: an analysis in another results folder. Images left out on the Experiment page, or no longer in the experiment, are not used on this page (the banner names them; Use them too uses them anyway).",
   graphs: "The overview shows small graphs of the main measures. Click a graph to enlarge it: then you can change what it shows, its axis and its layers, and save it or its data. In an enlarged graph, point at a track or a point to see what it is, and click it to select that cell: the Cell card shows it, and the other graphs mark it. + Add graph adds a graph of your own. The page remembers the graphs, also for the next analysis. Reset graphs brings back the overview.",
   measure: "Per cell: one value per nucleus or cell. Number of foci = how many foci of that channel the cell has. Total and mean foci intensity = the summed and mean intensity of its foci, above the local background. Total and mean foci size = the summed and mean size of its foci. Mean intensity of the cell = the mean gray value of that channel in the whole cell. Share of ch A foci on a ch B focus = the fraction of the A foci that colocalize with a B focus; by chance = the same with the B foci at random places. Pearson and Manders = colocalization from the intensities inside the cell.\n\nPer focus: one value per focus of the chosen channel: its size, its mean and peak intensity, the integrated focus intensity (its summed intensity above the local background), and its height (the peak in the filtered image, in units of the threshold).\n\nPer track (time-lapse with tracking): one value per tracked cell, see the help at Tracking.\n\nPer image: cells per image (in a time-lapse: per frame).",
   plot: "Points and box: every cell is a point, the box shows median and quartiles, the large dots are the means per image. Violin and Histogram: the distribution per condition. Scatter: two measures against each other. Over time: a time-lapse frame by frame, shown as the mean with its SEM, as every track (in the color of its track, as in the viewer; with more conditions in the color of the condition) with the mean as a thick line, or as bands: the median with the middle 50 % and 80 % of the cells. Around division: the value of the mother cell before and of the daughters after each division, with time 0 at the frame where the daughters appear. Colocalization: per pair of foci channels, the share of the foci that lie on a focus of the other channel.",
@@ -212,37 +211,81 @@ function shortWhen(when) {  // "2026-12-09 14:30" → "9 Dec 14:30" (with the ye
   if (!m) return when || "?";
   return `${+m[3]} ${MONTHS[+m[2] - 1]}${+m[1] !== new Date().getFullYear() ? ` ${m[1]}` : ""} ${m[4]}`;
 }
-const runText = (r) => `${shortWhen(r.when)}${r.last ? " · latest" : ""}`;
-const runTitle = (r) => `${r.last ? "The latest analysis" : "A previous analysis"} in the results folder, ${r.when || ""}, ${r.images} image${r.images === 1 ? "" : "s"}`
-  + (r.differences && r.differences.length ? `. Its settings → those of the latest: ${r.differences.join("; ")}` : r.last ? "" : ". The same settings as the latest analysis");
-function runField() {
-  const OTHER = "\u0001other";
-  const s = el("select", { "aria-label": "Analysis", onchange: (e) => openRun(e.target.value === OTHER ? { browse: true } : { path: e.target.value }) },
-    R.runs.map((r) => el("option", { value: r.path, textContent: runText(r), title: runTitle(r) })),
-    el("option", { value: OTHER, textContent: "Other folder…" }));
-  const shown = R.runs.find((r) => r.shown);
-  if (shown) s.value = shown.path;
-  else s.prepend(el("option", { value: "", textContent: R.meta.run ? R.meta.run.name : "—", selected: true, disabled: true }));
-  return s;
+const imgsText = (n) => `${n} ${n === 1 ? "image" : "images"}`;
+// the analyses as cards above the graphs: each with its name, what differs from the one shown, how many images of
+// each condition it holds, and what can be done with it
+function dayTime(r) {
+  const a = shortWhen(r.created || r.when), b = shortWhen(r.when);
+  return a === b ? b : `${a} – ${b}`;
 }
-function compareField() {
-  const OTHER = "\u0001other";
-  const s = el("select", { "aria-label": "Compare with", onchange: (e) => compareWith(!e.target.value ? { clear: true } : e.target.value === OTHER ? {} : { path: e.target.value }) },
-    el("option", { value: "", textContent: "—" }),
-    R.runs.filter((r) => !r.shown).map((r) => el("option", { value: r.path, textContent: runText(r), title: runTitle(r) })),
-    el("option", { value: OTHER, textContent: "Other folder…" }));
-  const cmp = R.runs.find((r) => r.compared);
-  if (cmp) s.value = cmp.path;
-  else if (other()) s.prepend(el("option", { value: "\u0002", textContent: other().label, selected: true }));
-  return s;
+// "foci 1 · sensitivity: 8.0 → 12.0" (its value → that of the analysis shown) as "foci 1 · sensitivity 8.0"
+function diffText(x) {
+  return x.replace(/^(segmentation|foci general|image|timelapse|colocalization) · /, "").replace(/: (.*) → .*$/, " $1");
+}
+function analysisCard(r) {
+  const tags = [r.shown ? el("span", { class: "pill shown", textContent: "shown" }) : "", r.compared ? el("span", { class: "pill compared", textContent: "compared" }) : "",
+    r.last ? el("span", { class: "pill", textContent: "latest", title: "The latest analysis in the results folder: Analyze adds images to it" }) : ""];
+  const d = r.differences || [];
+  const what = r.shown ? el("div", { class: "muted", textContent: r.summary || "" })
+    : d.length ? el("div", {}, el("span", { class: "muted", textContent: "its own: " }),
+      ...d.slice(0, 4).map((x) => el("span", { class: "diff", textContent: diffText(x), title: `${x.replace(/: (.*) → (.*)$/, ": $1 here, $2 in the analysis shown")}` })),
+      d.length > 4 ? el("span", { class: "muted", textContent: ` and ${d.length - 4} more`, title: d.slice(4).map((x) => x.replace(/: (.*) → (.*)$/, ": $1 here, $2 in the analysis shown")).join("\n") }) : "")
+    : el("div", { class: "muted", textContent: "the same settings as the analysis shown" });
+  const conds = r.conditions.map((c, i) => [c, i]).filter(([c]) => c.of || c.images).map(([c, i]) => el("div", { class: "an-cond", style: `--g: ${condColor(i)}` },
+    el("span", { textContent: c.name, title: c.name }), el("div", { class: "meter" }, el("span", { style: `width:${c.of ? Math.round((100 * c.images) / c.of) : 0}%` })),
+    el("span", { textContent: `${c.images}/${c.of}`, title: `${c.images} of the ${imgsText(c.of)} of ${c.name} (without those left out) are in this analysis` })));
+  const n = r.missing.length;
+  return el("div", { class: "an-card" + (r.shown ? " shown" : "") + (r.compared ? " compared" : "") },
+    el("div", { class: "an-head" }, el("b", { textContent: r.name, title: r.path }), ...tags,
+      el("button", { class: "icon-btn", textContent: "✎", title: "Rename this analysis", "aria-label": "Rename this analysis", onclick: () => renameRun(r) })),
+    what,
+    ...conds,
+    r.outside ? el("div", { class: "muted", textContent: `and ${imgsText(r.outside)} no longer in the experiment` }) : "",
+    el("div", { class: "muted small", textContent: `${dayTime(r)} · ${imgsText(r.images)}${r.errors ? ` · ${r.errors} failed` : ""}${r.version ? ` · ${r.version}` : ""}` }),
+    el("div", { class: "row" },
+      r.shown ? "" : el("button", { textContent: "Show", title: "Show this analysis on this page and in the viewer", onclick: () => openRun({ path: r.path }) }),
+      r.shown ? "" : r.compared ? el("button", { textContent: "Stop comparing", onclick: () => compareWith({ clear: true }) })
+        : el("button", { textContent: "Compare", title: "Show this analysis next to the one shown: its conditions get its name and a paler color", onclick: () => compareWith({ path: r.path }) }),
+      r.current ? "" : el("button", { textContent: "Use its settings", title: "Make the settings of this analysis the current settings (save yours first with Save settings… if you want to keep them)", onclick: () => useRunSettings(r) }),
+      n ? el("button", { class: "primary", textContent: `Analyze the other ${n}`, title: `Analyze the ${imgsText(n)} of the experiment that are not in this analysis yet, with its settings, and add them to it${r.last ? "" : " (it becomes the latest analysis again)"}`,
+        onclick: () => hooks.analyzeInto && hooks.analyzeInto(r) }) : ""));
+}
+function drawAnalyses() {
+  const box = $("analyses");
+  box.hidden = !R.runs.length && !R.cells;
+  if (box.hidden) { box.replaceChildren(); return; }
+  const open = store("fa.analysesOpen") !== false;
+  box.replaceChildren(
+    el("div", { class: "an-top" },
+      el("h2", { textContent: `Analyses (${R.runs.length})` }), helpIcon(HELP.run),
+      el("button", { class: "link", textContent: open ? "Fold" : "Unfold", title: open ? "Show only the names of the analyses" : "Show the cards of the analyses", onclick: () => { store("fa.analysesOpen", !open); drawAnalyses(); } }),
+      open ? "" : el("span", { class: "muted", textContent: R.runs.map((r) => `${r.name}${r.shown ? " (shown)" : r.compared ? " (compared)" : ""}`).join(" · ") })),
+    open ? el("div", { class: "an-row" }, R.runs.map(analysisCard),
+      el("div", { class: "an-card other-folder" },
+        el("span", { class: "muted", textContent: "An analysis of another results folder:" }),
+        el("button", { textContent: "Show…", title: "Choose the folder of an analysis (with cells.tsv and run.json) and show it here", onclick: () => openRun({ browse: true }) }),
+        el("button", { textContent: "Compare with…", title: "Choose the folder of an analysis (with cells.tsv and run.json) and show it next to the one shown", onclick: () => compareWith({}) }))) : "");
 }
 async function openRun(body) {
   try {
     const r = await (await api("/api/results/run", body)).json();
     if (r.canceled) { render(); return; }
     await loadResults(); hooks.runChanged && hooks.runChanged();
-    status(`Shown: the ${r.name}${r.name === "latest analysis" && r.when ? ` (${r.when})` : ""}`);
+    status(`Shown: the ${r.name}${r.when ? ` (last analyzed ${shortWhen(r.when)})` : ""}`);
   } catch (e) { status(e.message, true); render(); }
+}
+async function renameRun(run) {
+  const shown = run || R.runs.find((x) => x.shown), now = shown ? shown.name : (R.meta.name || "");
+  const name = await askText("A name for this analysis, for example what is special about it (“wider border”, “3D deconvolved”).", { title: "Rename the analysis", value: now, ok: "Rename" });
+  if (name === null || !name.trim() || name.trim() === now) return;
+  try {
+    const r = await (await api("/api/results/rename", { path: shown ? shown.path : "", name })).json();
+    await loadResults(); hooks.runChanged && hooks.runChanged();
+    status(`The analysis is called “${r.name}” now`);
+  } catch (e) { status(e.message, true); }
+}
+async function useAll(on) {
+  try { await api("/api/results/use-all", { on }); await loadResults(); hooks.runChanged && hooks.runChanged(); } catch (e) { status(e.message, true); }
 }
 async function useRunImages() {
   if (!await ask("Open the images of this analysis? They replace the conditions on the Experiment page, and its settings replace the current settings.", { ok: "Open them" })) return;
@@ -253,12 +296,13 @@ async function useRunImages() {
     status(`The images of this analysis are the experiment now${r.missing ? ` (${r.missing} not found)` : ""}: the viewer shows its outlines and foci`);
   } catch (e) { status(e.message, true); }
 }
-async function useRunSettings() {
+async function useRunSettings(run) {
   try {
-    const s = await (await api("/api/results/use-settings", {})).json();
+    const s = await (await api("/api/results/use-settings", run ? { path: run.path } : {})).json();
     hooks.useSettings && hooks.useSettings(s);
     await loadResults();
-    status("The settings of this analysis are now the current settings: the viewer shows its outlines and foci for the images it analyzed");
+    status(run && !run.shown ? `The settings of “${run.name}” are now the current settings`
+      : "The settings of this analysis are now the current settings: the viewer shows its outlines and foci for the images it analyzed");
   } catch (e) { status(e.message, true); }
 }
 
@@ -357,15 +401,19 @@ function resetPanels() { C.removed = []; C.edits = {}; C.added = []; C.big = nul
 function render() {
   const side = $("results-side"), banner = $("results-banner");
   if (!R.cells) {
-    side.replaceChildren(el("h2", { textContent: "Results" }), el("p", { class: "hint", textContent: "There are no results yet. Choose 'Analyze all images' on the Analyze page." }),
-      R.runs.length ? el("div", { class: "field" }, el("label", { textContent: "Analysis" }), helpIcon(HELP.run), el("div", { class: "control" }, runField())) : null);
+    const unused = R.meta.unused || [];
+    side.replaceChildren(el("h2", { textContent: "Results" }),
+      unused.length ? el("p", { class: "hint" }, `All ${imgsText(unused.length)} of this analysis are left out on the Experiment page or no longer in the experiment, so there is nothing to show. `,
+        el("button", { textContent: "Use them anyway", onclick: () => useAll(true) }))
+        : el("p", { class: "hint", textContent: "There are no results yet. Choose 'Analyze all images' on the Analyze page." }));
+    drawAnalyses();
     for (const id of ["graphs", "stats-card", "tracking-card", "images-card", "check-card"]) $(id).replaceChildren();
     LIVE.clear(); CARDS.clear();
     $("tracking-card").hidden = true; $("cell-card").hidden = true;
     banner.hidden = true; return;
   }
   const notes = [];
-  if (R.meta.run && !R.meta.run.last) notes.push(`This is the ${R.meta.run.name}, not the latest analysis in the results folder.`);
+  if (R.meta.run && !R.meta.run.last) notes.push(`This is the ${R.meta.run.name}, not the latest analysis in the results folder: Analyze adds images to it only with its settings (it then becomes the latest again).`);
   if (!R.meta.current) notes.push(R.meta.run && !R.meta.run.last ? "The current settings are not those of this analysis."
     : "The settings have changed since this analysis: the results below belong to the earlier settings.");
   if (other()) {
@@ -374,13 +422,22 @@ function render() {
       + (d.length ? `Its settings → those of the analysis shown: ${d.slice(0, 8).join("; ")}${d.length > 8 ? `; and ${d.length - 8} more` : ""}.` : "Its settings are the same."));
   }
   for (const e of R.meta.errors || []) notes.push(e);
-  const outside = R.meta.outside || 0;
+  const unused = R.meta.unused || [];
+  if (unused.length) {
+    const left = unused.filter((u) => u.why === "left out"), gone = unused.filter((u) => u.why !== "left out");
+    const names = (list) => list.slice(0, 4).map((u) => u.image).join(", ") + (list.length > 4 ? ` and ${list.length - 4} more` : "");
+    notes.push(`Not used here (their results stay in the analysis): ${[left.length ? `${imgsText(left.length)} left out on the Experiment page (${names(left)})` : "",
+      gone.length ? `${imgsText(gone.length)} no longer in the experiment (${names(gone)})` : ""].filter(Boolean).join("; ")}.`);
+  } else if (R.meta.use_all && R.meta.could_leave) notes.push(`All images of the analysis are used, also the ${imgsText(R.meta.could_leave)} left out or no longer in the experiment.`);
+  const outside = unused.length ? 0 : R.meta.outside || 0;
   if (outside) notes.push(`${outside === 1 ? "An image" : `${outside} images`} of this analysis ${outside === 1 ? "is" : "are"} not in the experiment (Experiment page), so the viewer cannot show ${outside === 1 ? "it" : "them"}.`);
   banner.hidden = !notes.length; banner.style.whiteSpace = "pre-line";
-  banner.replaceChildren(notes.join("\n"), (!R.meta.current && R.meta.settings) || outside
+  banner.replaceChildren(notes.join("\n"), (!R.meta.current && R.meta.settings) || outside || unused.length || R.meta.use_all
     ? el("div", { class: "row", style: "margin-top:6px" },
+      unused.length ? el("button", { textContent: "Use them too", title: "Use all images of the analysis on this page, also those left out or no longer in the experiment", onclick: () => useAll(true) }) : "",
+      R.meta.use_all && R.meta.could_leave ? el("button", { textContent: "Leave them out again", onclick: () => useAll(false) }) : "",
       outside ? el("button", { textContent: "Open the images of this analysis", title: "Its images become the experiment (per condition), its folder the results folder and its settings the current settings (save yours first with Save settings… if you want to keep them): the viewer shows its outlines and foci for every image, without analyzing again", onclick: useRunImages }) : "",
-      !R.meta.current && R.meta.settings ? el("button", { textContent: "Use the settings of this analysis", title: "Make the settings of this analysis the current settings (save yours first with Save settings… if you want to keep them): the viewer then shows its outlines and foci for the images it analyzed", onclick: useRunSettings }) : "") : "");
+      !R.meta.current && R.meta.settings ? el("button", { textContent: "Use the settings of this analysis", title: "Make the settings of this analysis the current settings (save yours first with Save settings… if you want to keep them): the viewer then shows its outlines and foci for the images it analyzed", onclick: () => useRunSettings() }) : "") : "");
 
   const field = (lbl, input, help) => el("div", { class: "field" }, el("label", { textContent: lbl }), helpIcon(help), el("div", { class: "control" }, input));
   const unit = el("select", { "aria-label": "Test per", onchange: (e) => { C.unit = e.target.value; changed(); } },
@@ -390,8 +447,7 @@ function render() {
   put(side,
     el("h2", { textContent: "Results" }),
     el("p", { class: "hint small", textContent: `${R.meta.when || ""} · ${R.cells.n} cells${R.foci ? ` · ${R.foci.n} foci` : ""}${R.timelapse ? ` · ${frames} frames` : ""}${R.tracked ? ` · ${R.tracks.n} tracks` : ""}` }),
-    field("Analysis", runField(), HELP.run),
-    field("Compare with", compareField(), HELP.compare),
+    R.meta.run ? el("p", { class: "small" }, "Analysis “", el("b", { textContent: R.runs.find((r) => r.shown)?.name || R.meta.name || "" }), "”", other() ? ` · compared with “${other().label}”` : "") : "",
     field("Test per", unit, HELP.unit),
     el("h2", { textContent: "Conditions", style: "margin-top:12px" }),
     el("div", { class: "cond-list" }, conditions().map((c) => el("label", {},
@@ -404,7 +460,7 @@ function render() {
     el("div", { class: "row", style: "margin-top:12px" },
       el("button", { textContent: "Open results folder", title: R.meta.folder || "", onclick: async () => { try { await api("/api/results/open", {}); } catch (e) { status(e.message, true); } } }),
       helpIcon("The folder holds cells.tsv (one row per cell), foci.tsv (one row per focus), settings.toml (the settings of this analysis) and run.json; a saved track table is tracks.tsv, saved graphs and their data are in the folder 'graphs'. The tables open in Excel, R and Python.")));
-  drawGraphs(); drawStats(); drawTracking(); drawImages(); drawCheck(); drawCell();
+  drawAnalyses(); drawGraphs(); drawStats(); drawTracking(); drawImages(); drawCheck(); drawCell();
 }
 function changed() { store("fa.results", C); render(); }
 async function compareWith(body) {

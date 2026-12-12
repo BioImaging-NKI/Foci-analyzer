@@ -6,8 +6,8 @@ channel 1, and foci of two DNA-damage proteins in channels 2 and 3.
 
 ## 1. Choose the images
 
-On the **Experiment** page, click **Open a folder…** and choose the folder with the images. They appear in
-the list at the bottom of the page, as one condition called *Images*; type another name in its box if you
+On the **Experiment** page, click **Open a folder…** and choose the folder with the images. They appear as
+pictures at the bottom of the page, as one condition called *Images*; type another name in its box if you
 like (here: *Irradiated*). To compare groups, make one condition per group instead
 ([The Experiment page](../guide/experiment.md)).
 

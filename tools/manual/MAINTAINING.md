@@ -20,7 +20,7 @@ Microsoft Edge (`channel="msedge"`): no browser download.
 
 | Changed code | Check these pages |
 |---|---|
-| `static/app.html`, `app.js`: Experiment page | `guide/experiment.md`, `start/first-analysis.md` (step 1) |
+| `static/app.html`, `app.js`: Experiment page, the list of experiments (`recent.py`) | `guide/experiment.md`, `start/first-analysis.md` (step 1) |
 | `app.html`, `app.js`: settings panel, run box, Load/Save settings | `guide/analyze.md`, `start/first-analysis.md` (steps 3-5) |
 | `app.html`, `app.js`, `viewer.js`: viewer, channels, overlays, selected cell, removal, Save | `guide/viewer.md`, `reference/keys.md` |
 | keys (`keydown` in `app.js`) | `reference/keys.md`, `guide/viewer.md` |
@@ -78,12 +78,14 @@ print(c.groupby("image").size().to_dict(), c.groupby("image")[["foci_ch2", "foci
 | Screenshot (`manual/images/`) | Shows |
 |---|---|
 | `experiment.png` | the Experiment page with the example condition |
+| `experiments.png` | **‹ All experiments**: the list of experiments (only the example: the screenshot window starts with an empty home) |
 | `analyze.png` | the whole Analyze page after **Analyze this image** on foci_1 |
 | `analyze_empty.png` | the viewer with foci_1 before analysis (not used in a page yet) |
 | `settings_panel.png`, `display_panel.png` | the left and right panels of the Analyze page |
 | `viewer_cells.png` | zoomed in on the largest nucleus (selected, yellow), its nearest neighbor removed (red), Numbers and Smooth outlines on |
 | `selected_cell.png` | the Selected cell section of that nucleus |
 | `results.png` | the Results page after **Analyze all images** |
+| `analyses.png` | the cards of the analyses on the Results page (`guide/results.md`) |
 | `settings_page.png` | the Preferences page (lists this computer's graphics card and paths) |
 | `logo.png` | copy of `src/foci_analyzer/static/logo.png` |
 | `logo-320.png` | `installer/logo-512.png` made smaller, for the home page |

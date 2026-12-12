@@ -2,9 +2,10 @@
 threshold, the foci size) does not deconvolve again, also after a restart and for Analyze all images.
 
 A deconvolution of a large stack takes minutes; its result (about 0.6 GB for 34 × 2048 × 2048) is kept in
-`<home>/cache/deconvolved` under what it depends on: the pixels of the channel (a sample of them, with the size of
-the stack), the optics and the number of iterations. Only deconvolutions that took 10 seconds or more are kept.
-At most `FOCI_ANALYZER_CACHE_GB` (default 10) GB is kept; the ones used longest ago go first. 0 keeps nothing.
+`<home>/cache/deconvolved` (or the folder `FOCI_ANALYZER_CACHE_DIR`, chosen on the Preferences page) under what it
+depends on: the pixels of the channel (a sample of them, with the size of the stack), the optics and the number of
+iterations. Only deconvolutions that took 10 seconds or more are kept. At most `FOCI_ANALYZER_CACHE_GB` (default
+10, also on the Preferences page) GB is kept; the ones used longest ago go first. 0 keeps nothing.
 """
 
 from __future__ import annotations
@@ -27,8 +28,12 @@ def home() -> Path:
     return Path(os.environ.get("FOCI_ANALYZER_HOME") or Path.home() / ".foci_analyzer")
 
 
-def folder() -> Path:
+def default_folder() -> Path:
     return home() / "cache" / "deconvolved"
+
+
+def folder() -> Path:
+    return Path(os.environ.get("FOCI_ANALYZER_CACHE_DIR") or default_folder())
 
 
 def limit() -> float:
@@ -99,6 +104,33 @@ def clear() -> int:
         except OSError:
             pass
     return freed
+
+
+def move(src: Path, dest: Path, done=None) -> int:
+    """Move what is kept in `src` to `dest` (another folder chosen on the Preferences page); the number of bytes
+    moved. done(bytes so far): for the progress. What cannot be moved is left."""
+    moved = 0
+    try:
+        dest.mkdir(parents=True, exist_ok=True)
+        if src.resolve() == dest.resolve():
+            return 0
+        files = sorted(src.glob("*.npy"), key=lambda q: q.stat().st_mtime, reverse=True)  # the newest first
+    except OSError:
+        return 0
+    for npy in files:
+        try:
+            size = npy.stat().st_size
+            if shutil.disk_usage(dest).free < size + 5e9:
+                break
+            for p in (npy.with_suffix(".json"), npy):  # the head first: the stack makes it complete
+                if p.exists():
+                    shutil.move(str(p), str(dest / p.name))
+            moved += size
+            if done:
+                done(moved)
+        except OSError:
+            continue
+    return moved
 
 
 def used_bytes() -> int:

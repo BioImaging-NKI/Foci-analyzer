@@ -4,6 +4,35 @@ Every entry says whether results change.
 
 ## Unreleased
 
+- **Analyses grow and have names.** Analyzing some images with the settings of the latest analysis adds them to
+  it: its tables always hold all its images. Before, analyzing a few images replaced the tables with those few.
+  With other settings, **Analyze** asks whether to start a new analysis (with a name; the latest one moves to
+  `previous analyses/<its name>`), to update the latest one (all its images again), or to add the images to a
+  previous analysis that has exactly these settings. Analyses made before are named by their date. Results do
+  not change.
+- **Results page: a card per analysis** instead of the Analysis and Compare with lists: its name (**✎** renames
+  it), its main settings or how they differ from the analysis shown, per condition how many of its images it
+  holds, and **Show**, **Compare**, **Use its settings** and **Analyze the other *n*** (the images it does not
+  hold yet, with its settings). **Show…** and **Compare with…** take an analysis of another results folder.
+  Results do not change.
+- **Experiment page: pictures of the images**, per condition, with their state in the analysis (analyzed,
+  other settings, out of date, failed, not yet, previewed, left out), the number of cells and foci, and
+  **Analyze the *n* that need it**. A large image shows the part with the most cells; a time-lapse shows ▶ and
+  goes through its frames under the mouse (a cell of about 10 µm is at least 12 pixels in the picture).
+  **List** shows the table as before. The pictures are kept in
+  `.thumbs` in the results folder. Each condition says how many folders (= replicates) it has. Results do not
+  change.
+- **Leave out** (Experiment page): images left out are not analyzed and not used on the Results page; their
+  results stay. The Results page names the images it does not use (also images no longer in the experiment) and
+  can use them anyway. Results on the Results page change only when images are left out.
+- **Experiments**: **‹ All experiments** on the Experiment page lists the experiments opened before, with a few
+  pictures, their conditions and how far their latest analysis is; click one to go on with it (its conditions,
+  results and settings come back). **New experiment**, dropping folders on the list (one condition per folder),
+  and **Open a results folder…** (also one a colleague made) start or open one; **✎** names it. An experiment
+  lives in its results folder: `experiment.json` holds its name, conditions, the images left out, the settings
+  and its images. Results do not change.
+- Preferences › Program: the kept deconvolutions can be kept in another folder (for example on a large data
+  disk; what is kept can move along) and their maximum size can be set. Results do not change.
 - *Cell border shift* in 3D is about 10 times faster (an IRF3 stack of 34 × 2048 × 2048 pixels with 112 cells:
   4 to 6 s instead of 40 to 45 s), and with *whole image* too. Results do not change (only pixels exactly halfway
   between two cells can go to the other cell, about 0.01 % of the pixels).

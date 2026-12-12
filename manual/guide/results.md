@@ -1,8 +1,8 @@
 # The Results page
 
 The Results page shows the tables of an analysis as graphs, compares the conditions, and lists the images and
-the cells that need a second look. An *analysis* here is one **Analyze all images** (or **This image only**, or the selected images),
-with its date and time: usually the latest, but a previous one can be shown too (see below). When the settings
+the cells that need a second look. An *analysis* is a named set of results with one set of settings, which grows as more images are analyzed with
+those settings: usually the latest, but a previous one can be shown too (see below). When the settings
 have changed since that analysis, a banner says so: the results then belong to the earlier settings.
 
 ![The Results page](../images/results.png)
@@ -151,24 +151,61 @@ foci in a fraction of a second), and reads them again only when another analysis
 is drawn again only when what it shows changed. The graphs over time are drawn by the page itself, so a
 thousand tracks or more stay quick to point at and click.
 
-## Previous analyses
+## Analyses
 
-An **Analyze all images** with other settings than the analysis in the results folder does not throw that
-analysis away: it first moves it to the folder `previous analyses` in the results folder, named after its date
-and time, with its tables, its settings and the outlines and foci the viewer shows. (With the same settings it
-continues the analysis that is there instead, see [Analyze](analyze.md#analyze-this-image-or-all-images).)
+The analyses of the results folder are cards at the top of the page; the one shown has a yellow border. An
+analysis has a name (*Analysis 1*, *Analysis 2*, …; **✎** on its card renames it, for example to *wider
+border*) and grows: analyzing more images with its settings adds them to it, and its tables always hold all of
+its images, not only the ones analyzed last.
 
-**Analysis** at the top of the page chooses which analysis the page shows, by its date and time: the latest one
-(*· latest*), a previous one (hover over it to see the settings in which it differs from the latest), or
-**Other folder…** for an analysis in another results folder. When the current settings are not those of the
-analysis shown, the banner has **Use the settings of this analysis**: they become the current settings, and the
-viewer then shows its outlines and foci again, for every image it analyzed, without analyzing. (Save your own
-settings first with **Save settings…** if you want to keep them.) Choosing another results folder on the
-Experiment page shows its latest analysis.
+![The analyses of the results folder](../images/analyses.png)
+
+A card shows:
+
+- for the analysis shown, its main settings (method, foci channels, deconvolution, tracking); for the others,
+  their own values of the settings in which they differ from the one shown (hover for both values);
+- per condition, how many of its images the analysis holds (images left out on the Experiment page do not
+  count), and how many of its images are no longer in the experiment;
+- when it was started and last added to, its number of images, and the version of Foci Analyzer.
+
+Its buttons:
+
+- **Show**: the page and the viewer show that analysis.
+- **Compare** / **Stop comparing**: see [Comparing two analyses](#comparing-two-analyses).
+- **Use its settings**, when the current settings are not its settings: they become the current settings,
+  and the viewer then shows its outlines and foci again, for every image it analyzed, without analyzing. (Save
+  your own settings first with **Save settings…** if you want to keep them.)
+- **Analyze the other *n***: analyzes the images of the experiment that it does not hold yet, with its
+  settings, and adds them to it. A previous analysis becomes the latest one again.
+
+**Fold** shows only the names. The last card, **Show…** and **Compare with…**, takes an analysis of another
+results folder.
+
+When the settings differ from those of the latest analysis in the results folder, **Analyze** first asks
+**Which analysis?**, with the settings that changed:
+
+- **Start a new analysis** (the default), with a name: the latest analysis stays as it is. It moves to the folder
+  `previous analyses/<its name>` in the results folder, with its tables, settings and the outlines and foci the
+  viewer shows, and the Results page can show it again. The new analysis starts with the images analyzed now.
+- **Update “…”**: the latest analysis gets the new settings. All its images that are still in the experiment
+  are analyzed again (with the ones asked), and its tables are replaced.
+- **Add to “…”**, when a previous analysis has exactly the current settings (for example after **Use the
+  settings of this analysis**): the images join that analysis, which becomes the latest one again.
+
+With the same settings there is no question: the images join the latest analysis.
+
+When the current settings are not those of the analysis shown, the banner says so and has **Use the settings of
+this analysis**, as on its card. Choosing another results folder on the Experiment page shows its latest
+analysis. Analyses made before version 2.0.0b20 are named by their date and time.
+
+Images left out on the Experiment page, or no longer in the experiment, are not used on this page: the banner
+names them, and **Use them too** uses them anyway (**Leave them out again** undoes that). Their results stay in
+the analysis and in its tables in the results folder.
 
 An analysis keeps everything the viewer needs: besides the tables (`cells.tsv`, `foci.tsv`) and the settings, the
 folder `.viewer` in the results folder holds the outlines of the cells and the foci of every image and frame.
-So any analysis can be looked at again later, also of another experiment: choose it with **Other folder…**.
+So any analysis can be looked at again later, also of another experiment: choose it with **Show…** on the last
+card.
 When its images are not in the experiment, the banner has **Open the images of this analysis**: its images
 become the experiment (per condition, as analyzed), its folder the results folder and its settings the current
 settings, and the viewer shows its outlines and foci for every image, without analyzing again. The images must
@@ -177,11 +214,12 @@ file explorer.)
 
 ## Comparing two analyses
 
-**Compare with** chooses an analysis to show next to the one shown: a previous one, or **Other folder…**, for
-example an analysis with other foci settings or without deconvolution. Its conditions are shown next to those of
-the analysis shown, in a paler color of the same, with its date and time after them ("Control · 9 Dec 14:30";
-the folder name for an analysis in another folder); the graphs and the table of tests include them. The banner
-lists the settings that differ between the two analyses. **—** shows the analysis alone again.
+**Compare** on the card of an analysis (or **Compare with…** on the last card, for an analysis of another
+results folder) shows it next to the one shown, for example an analysis with other foci settings or without
+deconvolution. Its card gets a dashed blue border. Its conditions are shown next to those of the analysis shown,
+in a paler color of the same, with its name after them ("Control · Analysis 1"; with the folder name when both
+analyses have the same name); the graphs and the table of tests include them. The banner lists the settings
+that differ between the two analyses. **Stop comparing** shows the analysis alone again.
 
 The p-value between a condition and the same condition of the other analysis treats them as independent, while
 they are the same images analyzed twice: read it as a rough measure of the difference only.

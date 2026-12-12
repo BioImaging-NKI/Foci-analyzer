@@ -133,3 +133,57 @@ export function ask(text, { ok = "OK", cancel = "Cancel", title = "", danger = f
     document.body.append(box); box.showModal(); yes.focus();
   });
 }
+
+// A question with a few ways to go, in the window: each way a card with what it does, one picked (the first
+// with `on`, else the first); a way can have a text box (`input`: its label and value). Resolves to
+// { value, text } for OK, or null for Cancel, Escape or a click beside the box.
+export function choose(text, { title = "", options = [], ok = "OK", cancel = "Cancel", list = [] } = {}) {
+  return new Promise((resolve) => {
+    let picked = (options.find((o) => o.on) || options[0] || {}).value;
+    const inputs = {};
+    const cards = options.map((o) => {
+      const radio = el("input", { type: "radio", name: "choose-way", value: o.value, checked: o.value === picked });
+      const box = o.input ? (inputs[o.value] = el("input", { type: "text", value: o.input.value || "", "aria-label": o.input.label,
+        onfocus: () => { radio.checked = true; pick(o.value); } })) : null;
+      return el("label", { class: "way" + (o.value === picked ? " on" : ""), "data-value": o.value },
+        radio, el("span", { class: "way-text" }, el("b", { textContent: o.label }), el("span", { class: "muted", textContent: o.detail || "" }),
+          box ? el("span", { class: "way-input" }, `${o.input.label} `, box) : null));
+    });
+    const pick = (v) => { picked = v; for (const c of cards) c.classList.toggle("on", c.dataset.value === v); };
+    for (const c of cards) c.querySelector("input[type=radio]").onchange = (e) => pick(e.target.value);
+    const yes = el("button", { class: "primary", textContent: ok });
+    const no = el("button", { textContent: cancel });
+    const box = el("dialog", { class: "ask choose" },
+      title ? el("h2", { textContent: title }) : null,
+      ...text.split("\n\n").filter(Boolean).map((t) => el("p", { textContent: t })),
+      list.length ? el("ul", { class: "ask-list" }, list.map((t) => el("li", { textContent: t }))) : null,
+      el("div", { class: "ways" }, cards),
+      el("div", { class: "ask-buttons" }, no, yes));
+    const done = (v) => { box.close(); box.remove(); resolve(v); };
+    yes.onclick = () => done({ value: picked, text: inputs[picked] ? inputs[picked].value.trim() : "" });
+    no.onclick = () => done(null);
+    box.oncancel = (e) => { e.preventDefault(); done(null); };
+    box.onclick = (e) => { if (e.target === box) done(null); };
+    box.onkeydown = (e) => { if (e.key === "Enter" && e.target.tagName === "INPUT" && e.target.type === "text") { e.preventDefault(); yes.click(); } };
+    document.body.append(box); box.showModal(); yes.focus();
+  });
+}
+
+// A question with a line of text to answer, in the window (instead of prompt()): resolves to the text for OK
+// (or Enter), or null for Cancel, Escape or a click beside the box.
+export function askText(text, { title = "", value = "", ok = "OK", cancel = "Cancel" } = {}) {
+  return new Promise((resolve) => {
+    const input = el("input", { type: "text", value, style: "width:100%" });
+    const yes = el("button", { class: "primary", textContent: ok });
+    const no = el("button", { textContent: cancel });
+    const box = el("dialog", { class: "ask" }, title ? el("h2", { textContent: title }) : null,
+      ...text.split("\n\n").map((t) => el("p", { textContent: t })), input, el("div", { class: "ask-buttons" }, no, yes));
+    const done = (v) => { box.close(); box.remove(); resolve(v); };
+    yes.onclick = () => done(input.value);
+    no.onclick = () => done(null);
+    input.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); done(input.value); } };
+    box.oncancel = (e) => { e.preventDefault(); done(null); };
+    box.onclick = (e) => { if (e.target === box) done(null); };
+    document.body.append(box); box.showModal(); input.focus(); input.select();
+  });
+}

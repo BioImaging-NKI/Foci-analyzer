@@ -135,8 +135,9 @@ Two options write more files:
   the cells and foci as overlay.
 
 After **Analyze all images**, opening an image shows its stored result at once, as long as the settings are
-unchanged. An analysis with other settings does not replace the one before: that one is kept as a previous
-analysis, which the [Results page](results.md#previous-analyses) can show again.
+unchanged. Images analyzed with the settings of the latest analysis are added to it. With other settings,
+Foci Analyzer asks whether to start a new analysis (the one before is kept as a previous analysis, which the
+Results page can show again) or to update the latest one: see [Analyses](results.md#analyses).
 
 ## The status bar
 

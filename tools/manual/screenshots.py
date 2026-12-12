@@ -82,8 +82,14 @@ def setup(page: Page) -> None:
 
 
 def wait_preview(page: Page) -> None:
-    page.wait_for_function("window.FA && window.FA.V.preview && document.getElementById('status').textContent.startsWith('Ready')",
-                           timeout=300_000)
+    try:
+        # Ready: analyzed now; From the analysis: the settings are those of the analysis shown, whose stored
+        # outlines and foci the viewer then shows without analyzing
+        page.wait_for_function("window.FA && window.FA.V.preview && /^(Ready|From the analysis)/.test(document.getElementById('status').textContent)",
+                               timeout=300_000)
+    except Exception:
+        print("the status said:", page.inner_text("#status"))  # why it never became Ready
+        raise
     page.wait_for_timeout(1500)  # the tiles and outlines
 
 
@@ -101,8 +107,22 @@ def main(want_prefixes: list[str]) -> None:
             page.goto(URL)  # the page reads the settings and the experiment when it opens
             page.wait_for_function("window.FA && window.FA.S.images.length === 2")
             if want("experiment"):
+                # the pictures of the images, made in the background (the first time from the files)
+                page.wait_for_function("document.querySelectorAll('#thumbs .pic').length === 2 && "
+                                       "!document.querySelector('#thumbs .pic.loading')", timeout=120_000)
+                page.wait_for_timeout(300)
                 save(page, "experiment")
                 home_crop("experiment", 240)  # the page is centered
+            if want("experiments"):
+                # the experiments opened before (here only the example), with its pictures
+                page.click("#exp-all")
+                page.wait_for_function("document.querySelectorAll('.exp-card canvas[data-id]').length > 0 && "
+                                       "[...document.querySelectorAll('.exp-card canvas[data-id]')].every((c) => c.width > 1)",
+                                       timeout=120_000)
+                page.wait_for_timeout(300)
+                save(page, "experiments", clip={"x": 0, "y": 0, "width": VIEW["width"], "height": 460})
+                page.click(".exp-card")
+                page.wait_for_function("window.FA.S.images.length === 2 && !document.getElementById('exp-body').hidden")
 
             # Analyze: the first image, analyzed in the viewer
             page.click("[data-page=analyze]")
@@ -194,6 +214,8 @@ def main(want_prefixes: list[str]) -> None:
             if want("results"):
                 save(page, "results")
                 home_crop("results")
+            if want("analyses"):
+                save(page.locator("#analyses"), "analyses")
             if want("settings_page"):
                 page.click("[data-page=settings]")
                 page.wait_for_selector("#program table", timeout=120_000)

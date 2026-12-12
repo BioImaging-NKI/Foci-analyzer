@@ -41,8 +41,10 @@ from . import (
     keep,
     models,
     pipeline,
+    recent,
     report,
     stats,
+    thumbs,
     updates,
 )
 from . import analysis as an
@@ -151,13 +153,19 @@ class App:
         self.images: list[experiment.ImageEntry] = []
         self.remarks: list[str] = []
         self.output = ""
+        self.left_out: set[str] = set()  # images left out on the Experiment page: not analyzed, not in the Results
+        self.use_all = False  # the Results page uses the images left out (or not in the experiment) as well
+        self.exp_name = ""  # the name given to the experiment ("": named after its results folder)
+        self.exp_key = ""  # the results folder it was remembered under (recent.py)
         self.results = batch.Results()
         self.other: batch.Results | None = None  # an earlier run shown next to the last one on the Results page
         self.progress = batch.Progress()
         self._planes: OrderedDict[tuple, np.ndarray] = OrderedDict()
         self.last: OrderedDict[tuple, pipeline.FrameResult] = OrderedDict()  # what the viewer shows, per image and frame
         self.program = {"python": "", "pythons": {}, "gpu": True, "workers": 0,  # of this computer, not of an analysis
-                        "window": True}  # a browser window of its own (cli.open_window), else a tab
+                        "window": True,  # a browser window of its own (cli.open_window), else a tab
+                        "cache_dir": "", "cache_gb": None}  # the kept deconvolutions: where, and at most how much
+        self.moving = {"running": False, "done": 0, "total": 0}  # kept deconvolutions moving to another folder
         self.warm = False  # start the networks ahead of their first use (the window does, tests do not)
         self._warming: set[str] = set()
         self._curated: dict[tuple, tuple] = {}  # per image and frame: (raw result, removal version, curated result)
@@ -188,6 +196,7 @@ class App:
         self.closed = False  # that last request was a window's goodbye (closed or reloading)
         self.port = 0
         self.stop_server = None  # set by cli.main: stops serving (after handing over to the update)
+        self._set_env: set[str] = set()
         self._load()
 
     # ---- state on disk
@@ -196,7 +205,8 @@ class App:
             saved = json.loads((home() / "program.json").read_text(encoding="utf-8"))
             self.program = {"python": str(saved.get("python", "")), "pythons": dict(saved.get("pythons", {})),
                             "gpu": bool(saved.get("gpu", True)), "workers": int(saved.get("workers", 0) or 0),
-                            "window": bool(saved.get("window", True))}
+                            "window": bool(saved.get("window", True)), "cache_dir": str(saved.get("cache_dir") or ""),
+                            "cache_gb": float(saved["cache_gb"]) if saved.get("cache_gb") is not None else None}
         except (OSError, ValueError, AttributeError, TypeError):
             pass
         self._apply_program()
@@ -210,7 +220,10 @@ class App:
             saved = json.loads((home() / "last_experiment.json").read_text(encoding="utf-8"))
             if isinstance(saved, list):
                 saved = {"conditions": saved}
-            self.set_conditions(saved.get("conditions", []), saved.get("output", ""), save=False)
+            self.exp_name = str(saved.get("name") or "")
+            self.set_conditions(saved.get("conditions", []), saved.get("output", ""), save=False,
+                                left_out=saved.get("left_out") or [])
+            self.exp_key = self.results_folder() if self.images else ""
             self.results.load(self.results_folder())
         except (OSError, ValueError, ApiError):
             pass
@@ -278,7 +291,9 @@ class App:
                 "can_install": bool(self._installer()), "install": self.install, "upgrades": self.upgrades,
                 "bioformats": {"installed": bioformats.installed(), "python": bioformats.python(),
                                "version": None if busy else bioformats.version()},
-                "kept": {"bytes": keep.used_bytes(), "limit": keep.limit(), "folder": str(keep.folder())}}
+                "kept": {"bytes": keep.used_bytes(), "limit": keep.limit(), "folder": str(keep.folder()),
+                         "default_folder": str(keep.default_folder()), "own_folder": bool(self.program.get("cache_dir")),
+                         "gb": self.program.get("cache_gb"), "moving": self.moving}}
 
     # ---- installing a network from the Preferences page (installer/install.py --networks-only)
     @staticmethod
@@ -387,6 +402,15 @@ class App:
             models.USE_GPU = self.program.get("gpu", True)
             models.stop_all()
         batch.WORKERS = int(self.program.get("workers", 0) or 0)
+        # the kept deconvolutions (keep.py): environment variables, so that processes started later have them too
+        for var, value in (("FOCI_ANALYZER_CACHE_DIR", self.program.get("cache_dir")),
+                           ("FOCI_ANALYZER_CACHE_GB", self.program.get("cache_gb"))):
+            if value not in (None, ""):
+                os.environ[var] = str(value)
+                self._set_env.add(var)
+            elif var in self._set_env:  # set back to the default (an own value from outside is left)
+                os.environ.pop(var, None)
+                self._set_env.discard(var)
 
     # What the networks of an environment answered (versions, graphics card) is kept in versions.json in the home
     # folder, also after a restart, and asked again only when the environment changed: its packages folder (a
@@ -439,7 +463,18 @@ class App:
                         "pythons": {k: resolve(v) for k, v in pythons.items() if k in models.NETWORKS and str(v).strip()}
                         if "pythons" in body else self.program["pythons"],
                         "gpu": bool(body.get("gpu", self.program.get("gpu", True))), "workers": workers,
-                        "window": bool(body.get("window", self.program.get("window", True)))}
+                        "window": bool(body.get("window", self.program.get("window", True))),
+                        "cache_dir": self.program.get("cache_dir", ""), "cache_gb": self.program.get("cache_gb")}
+        if "cache_gb" in body:
+            try:
+                gb = None if body["cache_gb"] in (None, "") else float(body["cache_gb"])
+            except (TypeError, ValueError) as e:
+                raise ApiError("the size of the kept deconvolutions must be a number of GB") from e
+            if gb is not None and not 0 <= gb <= 10000:
+                raise ApiError("the size of the kept deconvolutions must be between 0 and 10000 GB")
+            self.program["cache_gb"] = gb
+        if "cache_dir" in body:
+            self._move_kept(str(body["cache_dir"] or "").strip().strip('"'), bool(body.get("move", True)))
         for path in [self.program["python"], *self.program["pythons"].values()]:
             if path and not Path(path).is_file():
                 raise ApiError(f"there is no such file or folder: {path} (give the folder of the environment, or its python)")
@@ -448,6 +483,33 @@ class App:
         self._apply_program()
         self._warming.clear()
         return self.program_info()
+
+    def _move_kept(self, new: str, move: bool) -> None:
+        """Keep the deconvolutions in another folder (empty: the default one); move: the ones kept so far go along
+        (in the background: gigabytes take a while)."""
+        if self.moving["running"]:
+            raise ApiError("the kept deconvolutions are still being moved")
+        old, dest = keep.folder(), Path(new) if new else keep.default_folder()
+        if new:
+            try:
+                dest.mkdir(parents=True, exist_ok=True)
+                probe = dest / ".write-test"
+                probe.write_text("", encoding="utf-8")
+                probe.unlink()
+            except OSError as e:
+                raise ApiError(f"Foci Analyzer cannot write to {dest}: {e.strerror or e}") from e
+        self.program["cache_dir"] = new
+        if not move or not old.is_dir() or old.resolve() == dest.resolve():
+            return
+        total = keep.used_bytes()
+        self.moving = {"running": True, "done": 0, "total": total, "from": str(old), "to": str(dest)}
+
+        def go():
+            try:
+                keep.move(old, dest, lambda n: self.moving.update(done=n))
+            finally:
+                self.moving["running"] = False
+        threading.Thread(target=go, daemon=True).start()
 
     def search_envs(self, body: dict) -> dict:
         """Environments with networks on this computer (envs.py), or in the folder the user chose."""
@@ -547,7 +609,7 @@ class App:
         self._warming.clear()
         return {"stopped": True}
 
-    def set_conditions(self, items: list[dict], output: str = "", save: bool = True) -> dict:
+    def set_conditions(self, items: list[dict], output: str = "", save: bool = True, left_out=None) -> dict:
         try:
             conditions = experiment.conditions_from_dicts(items)
         except (ValueError, TypeError, AttributeError) as e:
@@ -557,15 +619,149 @@ class App:
             before = self.results_folder() if self.images else None
             self.conditions, self.images, self.remarks = conditions, images, remarks
             self.output = str(output or "").strip().strip('"')
+            if left_out is not None:
+                self.left_out = {str(i) for i in left_out}
+            if not conditions:  # emptied (Clear all): what comes next is another experiment
+                self.exp_name, self.exp_key = "", ""
         if save and self.results_folder() != before and not self.progress.running:
             # another results folder: the Results page and the viewer show its last run (or nothing)
             self.results, self.other = batch.Results(), None
             if self.results_folder():
                 self.results.load(self.results_folder())
         if save:
-            home().mkdir(parents=True, exist_ok=True)
-            (home() / "last_experiment.json").write_text(
-                json.dumps({"conditions": self._conditions(), "output": self.output}), encoding="utf-8")
+            self._save_experiment()
+        return self.experiment_state()
+
+    def _save_experiment(self) -> None:
+        """The experiment, for the next start (home folder), in the list of experiments (start screen), and with
+        its results (experiment.json in the results folder, once that exists: a colleague who opens the folder gets
+        the conditions): its name, conditions, images left out, the current settings and its images."""
+        ids = {i.id for i in self.images}
+        counts: dict[str, int] = {}
+        for i in self.images:
+            counts[i.condition] = counts.get(i.condition, 0) + 1
+        state = {"name": self.exp_name, "conditions": self._conditions(), "output": self.output,
+                 "left_out": sorted(i for i in self.left_out if i in ids), "settings": config.to_dict(self.settings),
+                 "counts": counts, "images": [i.id for i in self.images],
+                 "image_conditions": [i.condition for i in self.images]}
+        home().mkdir(parents=True, exist_ok=True)
+        (home() / "last_experiment.json").write_text(json.dumps(state), encoding="utf-8")
+        folder = Path(self.results_folder()) if self.results_folder() else None
+        if folder and self.images:
+            recent.remember(home(), str(folder), state, before=self.exp_key)
+            self.exp_key = str(folder)
+        if folder and folder.is_dir() and self.images:
+            try:
+                batch._replace(folder / "experiment.json", lambda p: p.write_text(
+                    json.dumps({"version": __version__, **state, "output": str(folder)}, indent=1), encoding="utf-8"))
+            except OSError:
+                pass  # a folder that cannot be written: the results cannot be either, the check says so
+
+    # ---- experiments (the start screen of the Experiment page)
+    def experiments(self) -> dict:
+        """The experiments opened before, newest first, as cards; which one is open."""
+        return {"experiments": [recent.card(e) for e in recent.load(home())],
+                "current": recent.key(self.results_folder()) if self.images else ""}
+
+    def open_experiment(self, body: dict) -> dict:
+        """Open an experiment: one of the list (results: its results folder), or a folder chosen (browse): a results
+        folder, or a folder that holds one. Its conditions, results folder and settings become the current ones;
+        the experiment open until now keeps its own (in its experiment.json). A results folder of an older version
+        (no experiment.json): its latest analysis's images and settings."""
+        if self.progress.running:
+            raise ApiError("an analysis is running: open another experiment when it is done")
+        if body.get("browse"):
+            start = str(Path(self.results_folder() or ".").parent)
+            folder = next(iter(pick("folder", start)), "")
+            if not folder:
+                return {"canceled": True}
+            for name in ("Foci_Analyzer_results", "results"):  # the folder of the images: its results folder
+                if not (Path(folder) / "experiment.json").is_file() and not (Path(folder) / "run.json").is_file() \
+                        and (Path(folder) / name).is_dir():
+                    folder = str(Path(folder) / name)
+        else:
+            folder = str(body.get("results") or "")
+        if not folder:
+            raise ApiError("which experiment?")
+        state = recent.stored(home(), folder)
+        if state is None and not (Path(folder) / "run.json").is_file():
+            raise ApiError(f"{folder} holds no experiment of Foci Analyzer (experiment.json, or the tables of an "
+                           "analysis): choose its results folder")
+        if self.images:
+            self._save_experiment()  # the experiment open until now, with its last settings
+        self.other, self.use_all = None, False
+        if state is None:  # results of a version before 2.0.0b20: the images of its latest analysis
+            r = batch.Results()
+            if not r.load(folder):
+                raise ApiError(f"{folder} holds no experiment of Foci Analyzer")
+            self.results, self.exp_name, self.exp_key = r, "", str(folder)
+            out = self.use_run_images({})
+            return {**out, "opened": self.experiment_state()["name"]}
+        self.exp_name, self.exp_key = str(state.get("name") or ""), str(folder)
+        self.results = batch.Results()
+        self.set_conditions(state.get("conditions") or [], state.get("output") or folder, save=False,
+                            left_out=state.get("left_out") or [])
+        self.exp_name, self.exp_key = str(state.get("name") or ""), str(folder)
+        if self.results_folder():
+            self.results.load(self.results_folder())
+        settings = state.get("settings") or (self.results.meta or {}).get("settings")
+        if settings:
+            try:
+                self.set_settings(settings)
+            except ApiError:
+                pass  # settings of another version that no longer fit: the current ones stay
+        self._save_experiment()
+        return {**self.experiment_state(), "settings": config.to_dict(self.settings),
+                "opened": self.experiment_state()["name"]}
+
+    def new_experiment(self) -> dict:
+        """An empty experiment (the one open until now is kept, in the list and its results folder)."""
+        if self.progress.running:
+            raise ApiError("an analysis is running: start another experiment when it is done")
+        if self.images:
+            self._save_experiment()
+        self.other, self.use_all = None, False
+        self.results = batch.Results()
+        self.set_conditions([], "", save=False, left_out=[])
+        self._save_experiment()
+        return self.experiment_state()
+
+    def forget_experiment(self, body: dict) -> dict:
+        """Take an experiment off the list (nothing is deleted)."""
+        recent.forget(home(), str(body.get("results") or ""))
+        return self.experiments()
+
+    def rename_experiment(self, body: dict) -> dict:
+        self.exp_name = " ".join(str(body.get("name") or "").split())
+        self._save_experiment()
+        return self.experiment_state()
+
+    def experiment_thumb(self, q: dict) -> tuple[bytes, str]:
+        """The picture of an image of an experiment in the list (for its card): kept in its results folder, or made."""
+        results, image_id = q.get("results", ""), q.get("id", "")
+        state = recent.stored(home(), results) or {}
+        if image_id not in (state.get("images") or []):
+            raise ApiError("this image is not in that experiment", 404)
+        path, _, series = image_id.rpartition("::")
+        path, series = (path, int(series)) if path and series.isdigit() else (image_id, 0)
+        folders = [Path(results) / ".thumbs", home() / "cache" / "thumbs"]
+        nuclei = ((state.get("settings") or {}).get("image") or {}).get("nuclei_channel", self.settings.image.nuclei_channel)
+        try:
+            png, meta = thumbs.get(folders, image_id, path, series, int(nuclei or 0), lambda: read_image(path, series))
+        except (OSError, ValueError, TypeError) as err:
+            raise ApiError(f"cannot read {Path(path).name}: {report.explain(err)}") from err
+        return self._thumb_reply(png, meta, q, int(nuclei or 0),
+                                 int(((state.get("settings") or {}).get("image") or {}).get("cell_channel", 0) or 0))
+
+    def leave_out(self, body: dict) -> dict:
+        """Leave images out of the experiment (not analyzed, not used on the Results page; their results are kept)
+        or take them in again."""
+        ids = {str(i) for i in body.get("ids") or []}
+        if body.get("out", True):
+            self.left_out |= ids
+        else:
+            self.left_out -= ids
+        self._save_experiment()
         return self.experiment_state()
 
     def results_folder(self) -> str:
@@ -578,15 +774,65 @@ class App:
         return [vars(c) for c in self.conditions]
 
     def experiment_state(self) -> dict:
-        return {"conditions": self._conditions(), "images": [i.to_dict() for i in self.images],
+        folder = self.results_folder()
+        return {"name": self.exp_name or (recent.default_name(folder) if folder else ""), "named": bool(self.exp_name),
+                "conditions": self._conditions(), "images": [i.to_dict() for i in self.images],
                 "remarks": self.remarks, "output": self.output, "results_folder": self.results_folder(),
-                "analyzed": self.analyzed()}
+                "left_out": sorted(self.left_out & {i.id for i in self.images}), "analyzed": self.analyzed()}
 
     def analyzed(self) -> dict:
-        """The images of the last batch run, and whether it used the current settings."""
+        """The analysis on the Results page (the latest one, unless another is shown): its images, whether it used
+        the current settings, and per image of the experiment its state there."""
         meta = self.results.meta or {}
         return {"ids": list(meta.get("images", {})), "current": bool(meta) and meta.get("settings") == config.to_dict(self.settings),
-                "settings": meta.get("settings"), "when": meta.get("when")}
+                "settings": meta.get("settings"), "when": meta.get("when"),
+                "name": self._run_label(self.results.folder) if self.results.folder else None,
+                "last": bool(self.results.folder) and Path(self.results.folder).resolve() == Path(self.results_folder() or ".").resolve(),
+                "states": self.image_states()}
+
+    def image_states(self) -> dict:
+        """Per image of the experiment, in the analysis on the Results page: state "done" (analyzed with the
+        current settings), "other" (with other settings), "changed" (the file changed, or cells were removed or
+        put back by hand, since), "failed" (with why) or "new" (not in it); its number of cells (in the first frame)
+        and its mean number of foci per cell (per foci channel)."""
+        r, meta = self.results, self.results.meta or {}
+        had, failed = meta.get("images") or {}, meta.get("failed") or {}
+        same = bool(meta) and meta.get("settings") == config.to_dict(self.settings)
+        try:
+            removed = self.removed_table() if had else None
+        except (OSError, ValueError):
+            removed = None
+        counts: dict = {}
+        c = r.cells
+        if len(c) and "path" in c:
+            first = c[c["frame"] == 1] if "frame" in c else c
+            foci = [k for k in first.columns if re.fullmatch(r"foci_ch\d+", k)]
+            g = first.groupby("path", sort=False)
+            n = g.size()
+            means = g[foci].mean() if foci else None
+            for path, k in n.items():
+                counts[path] = {"cells": int(k), "foci": {col.removeprefix("foci_"): round(float(means.loc[path, col]), 1)
+                                                         for col in foci} if means is not None else {}}
+        out = {}
+        for e in self.images:
+            if e.id in had:
+                st = {"state": "done" if same else "other"}
+                stamp = had[e.id].get("stamp") if isinstance(had[e.id], dict) else None
+                if isinstance(stamp, list) and len(stamp) == 2 and removed is not None:
+                    now = batch.image_stamp(e, removed)
+                    if now[0] != stamp[0]:
+                        st = {"state": "changed", "why": "the file changed since it was analyzed"}
+                    elif now[1] != stamp[1]:
+                        st = {"state": "changed", "why": "cells were removed or put back by hand since it was analyzed"}
+                st.update(counts.get(e.id, {"cells": 0}))
+            elif e.id in failed:
+                st = {"state": "failed", "why": str(failed[e.id])}
+            else:
+                st = {"state": "new"}
+            if e.id in self.left_out:
+                st["out"] = True
+            out[e.id] = st
+        return out
 
     def state(self) -> dict:
         return {"version": __version__, "schema": config.schema(), "settings": config.to_dict(self.settings),
@@ -606,6 +852,43 @@ class App:
             return self.store.get(e.id, e.path, e.series)
         except (OSError, ValueError) as err:
             raise ApiError(f"cannot read {Path(e.path).name}: {err}") from err
+
+    def thumb(self, q: dict) -> tuple[bytes, str]:
+        """The small picture of an image for the Experiment page (thumbs.py): a PNG of 8-bit gray rows (frame by
+        frame, channel by channel) and what it shows, with the colors of its channels as the viewer would show the
+        image (look: {"mode": "image"|"fa", "picked": {channel: "#rrggbb"}})."""
+        e = self.entry(q.get("path", ""))
+        folders = [Path(self.results_folder()) / ".thumbs"] if self.results_folder() else []
+        folders.append(home() / "cache" / "thumbs")  # when the results folder cannot be written
+
+        def read():
+            if self.store.has(e.id):
+                im = self.store.get(e.id, e.path, e.series)
+                return im.data, im.info
+            return read_image(e.path, e.series)
+        try:
+            png, meta = thumbs.get(folders, e.id, e.path, e.series, self.settings.image.nuclei_channel, read)
+        except (OSError, ValueError) as err:
+            raise ApiError(f"cannot read {Path(e.path).name}: {report.explain(err)}") from err
+        return self._thumb_reply(png, meta, q, self.settings.image.nuclei_channel, self.settings.image.cell_channel)
+
+    @staticmethod
+    def _thumb_reply(png: Path, meta: dict, q: dict, nuclei: int, cell: int) -> tuple[bytes, str]:
+        """A picture and what it shows, with the colors of its channels (look: {"mode", "picked"})."""
+        try:
+            look = json.loads(q["look"]) if q.get("look") else {}
+        except ValueError:
+            look = {}
+        look = look if isinstance(look, dict) else {}
+        n = meta["channels"]
+        colors = export.default_colours(n, nuclei, cell, meta.get("colors") if look.get("mode", "image") == "image" else None)
+        picked = look.get("picked") if isinstance(look.get("picked"), dict) else {}
+        hexes = []
+        for c in range(n):
+            h = picked.get(str(c))
+            hexes.append(h if isinstance(h, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", h) else "#{:02x}{:02x}{:02x}".format(*colors[c]))
+        info = {k: meta[k] for k in ("w", "h", "channels", "frames", "of_frames", "slices", "size", "crop")}
+        return png.read_bytes(), json.dumps({**info, "colors": hexes})
 
     def image_info(self, image_id: str) -> dict:
         im = self.image(image_id)
@@ -1425,21 +1708,77 @@ class App:
 
     # ---- batch and results
     def start_batch(self, body: dict) -> dict:
+        """Analyze images and keep the results in the results folder. how (asked by the window when the settings
+        differ from those of the latest analysis): "add" to the latest analysis (with other settings: a new one,
+        the latest moves to previous analyses), "update" it (its images in the experiment are analyzed again with
+        these settings), "new" (a new analysis named `name`), or "switch": add to the previous analysis `path`,
+        which has these settings and becomes the latest one again."""
         if "settings" in body:
             self.set_settings(body["settings"])
         if self.progress.running:
             raise ApiError("an analysis is already running")
         if not self.images:
             raise ApiError("there are no images; add them on the Experiment page")
-        wanted = set(body.get("images") or [])
-        images = [i for i in self.images if not wanted or i.id in wanted]
+        how = str(body.get("how") or "add")
+        if how not in ("add", "update", "new", "switch"):
+            raise ApiError(f"unknown way to analyze: {how}")
+        folder = self.results_folder()
+        images = self._asked(body.get("images"))
+        try:
+            Path(folder).mkdir(parents=True, exist_ok=True)
+            self._save_experiment()  # experiment.json with the results
+        except OSError as e:
+            raise ApiError(f"the results cannot be written to {folder}: {e.strerror or e}") from e
+        if how == "switch":
+            try:
+                batch.activate(folder, body.get("path", ""))
+            except (ValueError, OSError) as e:
+                raise ApiError(f"that analysis cannot be continued: {e}") from e
+            how = "add"
+        elif how == "update":  # all images of the analysis that are in the experiment, analyzed again
+            had = set(batch.read_meta(folder).get("images") or {})
+            ids = {i.id for i in images} | had
+            images = [i for i in self.images if i.id in ids and i.id not in self.left_out]
+        if not images:
+            raise ApiError("there are no images to analyze (all are left out on the Experiment page)")
         self.progress.running = True
         threading.Thread(target=batch.run, daemon=True, args=(
-            images, self.settings, self.results_folder(), self.results, self.progress, self.compute_lock,
+            images, self.settings, folder, self.results, self.progress, self.compute_lock,
             bool(body.get("labels")),
             # images with overlays: "fa" for the Foci Analyzer channel colors, else those of the image files
-            (body.get("color_mode") or "image") if body.get("images_overlay") else False)).start()
+            (body.get("color_mode") or "image") if body.get("images_overlay") else False),
+            kwargs={"how": how, "name": " ".join(str(body.get("name") or "").split()),
+                    "experiment": list(self.images)}).start()
         return self.progress.to_dict()
+
+    def _asked(self, wanted) -> list:
+        """The images to analyze: those asked (all when none are), without those left out."""
+        wanted = set(wanted or [])
+        return [i for i in self.images if (not wanted or i.id in wanted) and i.id not in self.left_out]
+
+    def batch_plan(self, images: list) -> dict:
+        """What Analyze will do with the latest analysis in the results folder, for the question the window asks
+        when the settings differ from its settings: its name and images, how many images an update analyzes, and a
+        previous analysis with exactly these settings (to add the images to that one)."""
+        folder = self.results_folder()
+        found = batch.runs(folder) if folder else []
+        latest = found[0] if found and found[0]["last"] else None
+        now = config.to_dict(self.settings)
+        plan = {"latest": None, "same": True, "match": None, "suggest": batch.new_name(folder) if folder else "Analysis 1",
+                "asked": len(images), "left_out": len(self.left_out & {i.id for i in self.images})}
+        if latest:
+            had = set(batch.read_meta(folder).get("images") or {})
+            in_exp = [i.id for i in self.images if i.id in had and i.id not in self.left_out]
+            plan["latest"] = {"name": latest["name"], "images": latest["images"], "in_experiment": len(in_exp),
+                              "update": len(set(in_exp) | {i.id for i in images}),
+                              "new_images": sum(i.id not in had for i in images),
+                              "differences": self.settings_differences(now, latest["settings"])}
+            plan["same"] = latest["settings"] == now
+            if not plan["same"]:
+                match = next((r for r in found[1:] if r["settings"] == now), None)
+                if match:
+                    plan["match"] = {"name": match["name"], "path": match["path"], "images": match["images"]}
+        return plan
 
     CHECK_SECONDS = 20.0  # reading images to check them before a run stops after this long
 
@@ -1449,8 +1788,7 @@ class App:
         if "settings" in body:
             self.set_settings(body["settings"])
         s = self.settings
-        wanted = set(body.get("images") or [])
-        images = [i for i in self.images if not wanted or i.id in wanted]
+        images = self._asked(body.get("images"))
         warnings: list[str] = []
         have = models.installed()
         seg = s.segmentation
@@ -1519,19 +1857,57 @@ class App:
             who = (names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}" if len(names) <= 3
                    else f"{', '.join(names[:2])} and {len(names) - 2} more")
             warnings.append(f"{who} {what.replace('has ', 'have ', 1) if len(names) > 1 and what.startswith('has ') else what}")
-        return {"warnings": warnings, "checked": checked, "of": len(images), "sample": len(sample)}
+        return {"warnings": warnings, "checked": checked, "of": len(images), "sample": len(sample),
+                "plan": self.batch_plan(images)}
 
     def _other_suffix(self) -> str:
         return f" · {self.other.meta.get('label', 'other run')}" if self.other else ""
 
-    def _tables(self):
-        """The cells and foci of the last run, with those of the other run (when comparing) after them; the
-        conditions of the other run get its name: "Control · run of 3 Dec"."""
-        r, o = self.results, self.other
-        if o is None or not len(r.cells):
+    def _unused(self, r: batch.Results, always: bool = False) -> dict[str, str]:
+        """The images of an analysis that the Results page leaves out, with why: left out on the Experiment page,
+        or not in the experiment (any more). None when Use all is on, or when none of its images are in the
+        experiment (an analysis of other images, opened from another folder: shown whole)."""
+        if (self.use_all and not always) or not len(r.cells) or "path" not in r.cells:
+            return {}
+        ids = {i.id for i in self.images}
+        paths = set(r.cells["path"].astype(str).unique())
+        if not paths & ids:
+            return {}
+        return {p: "left out" if p in self.left_out else "not in the experiment"
+                for p in sorted(paths) if p not in ids or p in self.left_out}
+
+    def _used(self, r: batch.Results) -> tuple[pd.DataFrame, pd.DataFrame]:
+        """The cells and foci of an analysis without the images the Results page leaves out (kept a while)."""
+        unused = self._unused(r)
+        if not unused:
             return r.cells, r.foci
+        key = (id(r.cells), id(r.foci), tuple(unused))
+        cached = getattr(r, "_used", None)
+        if cached and cached[0] == key:
+            return cached[1]
+        out = r.cells["path"].astype(str).isin(unused)
+        cells = r.cells[~out].reset_index(drop=True)
+        foci = r.foci
+        if len(foci) and {"folder", "image"} <= set(foci.columns):
+            gone = set(zip(r.cells.loc[out, "folder"], r.cells.loc[out, "image"], strict=True))
+            foci = foci[[(f, i) not in gone for f, i in zip(foci["folder"], foci["image"], strict=True)]].reset_index(drop=True)
+        r._used = (key, (cells, foci))
+        return cells, foci
+
+    def set_use_all(self, body: dict) -> dict:
+        self.use_all = bool(body.get("on"))
+        return {"use_all": self.use_all}
+
+    def _tables(self):
+        """The cells and foci of the analysis shown (without the images left out), with those of the other analysis
+        (when comparing) after them; the conditions of the other analysis get its name: "Control · Analysis 2"."""
+        r, o = self.results, self.other
+        mine_c, mine_f = self._used(r)
+        if o is None or not len(r.cells):
+            return mine_c, mine_f
+        theirs_c, theirs_f = self._used(o)
         out = []
-        for mine, theirs in ((r.cells, o.cells), (r.foci, o.foci)):
+        for mine, theirs in ((mine_c, theirs_c), (mine_f, theirs_f)):
             theirs = theirs.copy()
             if "condition" in theirs:
                 theirs["condition"] = theirs["condition"].astype(str) + self._other_suffix()
@@ -1557,44 +1933,76 @@ class App:
         return out
 
     def _run_label(self, folder: str | Path) -> str:
-        """A short name of an analysis (after its conditions when compared): "9 Dec 14:30" for a previous analysis,
-        "latest" for the latest one in the results folder, else the name of its folder."""
+        """The name of an analysis (after its conditions when compared): the name given to it; one made before
+        2.0.0b20: its date and time, or (outside the results folder) the name of its folder."""
         folder = Path(folder)
-        if folder.parent.name == batch.EARLIER:
-            import datetime
-            stem, _, extra = folder.name.partition(" (")
-            try:
-                when = datetime.datetime.strptime(stem, "%Y-%m-%d %H.%M")
-                stem = f"{when.day} {when:%b %H:%M}" if when.year == datetime.date.today().year else f"{when.day} {when:%b %Y %H:%M}"
-            except ValueError:
-                pass
-            return stem + (f" ({extra}" if extra else "")
-        if folder.resolve() == Path(self.results_folder() or ".").resolve():
-            return "latest"
-        return folder.name
+        meta = batch.read_meta(folder)
+        mine = folder.parent.name == batch.EARLIER or folder.resolve() == Path(self.results_folder() or ".").resolve()
+        return batch.analysis_name(meta, folder) if meta.get("name") or mine else folder.name
 
     def _run_name(self, folder: str | Path) -> str:
-        """The name of an analysis in a sentence: "previous analysis of 9 Dec 14:30", "latest analysis", or
-        "analysis in <folder>"."""
-        label, folder = self._run_label(folder), Path(folder)
-        if folder.parent.name == batch.EARLIER:
-            return f"previous analysis of {label}"
-        return "latest analysis" if label == "latest" else f"analysis in {label}"
+        """The name of an analysis in a sentence: 'analysis “Analysis 2”'."""
+        return f"analysis “{self._run_label(folder)}”"
 
     def runs(self) -> dict:
-        """The runs of the results folder (the last one and the earlier ones), with the settings in which each differs
-        from the last run, and which one the Results page shows."""
+        """The analyses of the results folder (the latest and the previous ones), for their cards on the Results
+        page: which one is shown and compared, the settings in which each differs from the one shown (a short
+        description of the settings of the one shown), how many images of each condition it holds, its images that
+        are no longer in the experiment, and the images of the experiment it does not hold yet."""
         found = batch.runs(self.results_folder()) if self.results_folder() else []
-        last = found[0]["settings"] if found and found[0]["last"] else None
         shown = str(Path(self.results.folder).resolve()) if self.results.folder else ""
+        base = (self.results.meta or {}).get("settings") if shown else (found[0]["settings"] if found else None)
+        now = config.to_dict(self.settings)
+        exp = {i.id for i in self.images}
+        used = [i for i in self.images if i.id not in self.left_out]
         for r in found:
-            r["differences"] = [] if r["last"] or last is None else self.settings_differences(last, r["settings"])
             r["shown"] = str(Path(r["path"]).resolve()) == shown
+            r["differences"] = [] if r["shown"] or base is None else self.settings_differences(base, r["settings"])
+            r["summary"] = self.settings_summary(r["settings"])
             r["compared"] = bool(self.other) and str(Path(r["path"]).resolve()) == str(Path(self.other.folder).resolve())
-            r["name"] = self._run_name(r["path"])
+            r["current"] = r["settings"] == now
+            ids = set(r.pop("ids"))
+            r["conditions"] = [{"name": c.name, "images": sum(i.id in ids for i in used if i.condition == c.name),
+                                "of": sum(i.condition == c.name for i in used)} for c in self.conditions]
+            r["outside"] = len(ids - exp)
+            r["missing"] = [i.id for i in used if i.id not in ids]
             del r["settings"]
         return {"runs": found, "shown_elsewhere": bool(shown) and not any(r["shown"] for r in found),
                 "shown": self._run_name(self.results.folder) if self.results.folder else None}
+
+    @staticmethod
+    def settings_summary(s: dict) -> str:
+        """The settings of an analysis in a few words: "StarDist 2D · foci 3D in channels 2, 3 · deconvolved"."""
+        seg, fg = s.get("segmentation") or {}, s.get("foci_general") or {}
+        names = {"stardist": "StarDist", "cellpose": "Cellpose", "instanseg": "InstanSeg"}
+        method = str(seg.get("method") or "")
+        parts = [f"{names.get(method, method)} {seg.get('dimension', '')}".strip()] if method else []
+        chans = [str(f.get("channel")) for f in s.get("foci") or [] if isinstance(f, dict)]
+        if chans:
+            parts.append(f"foci {fg.get('dimension', '')} in channel{'s' if len(chans) > 1 else ''} {', '.join(chans)}"
+                         .replace("  ", " "))
+        if fg.get("deconvolve"):
+            parts.append("deconvolved")
+        if (s.get("timelapse") or {}).get("tracking", "off") != "off":
+            parts.append("tracked")
+        return " · ".join(parts)
+
+    def rename_run(self, body: dict) -> dict:
+        """Give an analysis (of the results folder, or the one shown) another name."""
+        path = body.get("path") or self.results.folder
+        if not path:
+            raise ApiError("there is no analysis to rename")
+        if self.progress.running and Path(path).resolve() == Path(self.results_folder()).resolve():
+            raise ApiError("the analysis is running: rename it when it is done")
+        try:
+            moved = batch.rename(self.results_folder() or path, path, str(body.get("name", "")))
+        except (ValueError, OSError) as e:
+            raise ApiError(str(e)) from e
+        for r in (self.results, self.other):
+            if r is not None and r.folder and Path(r.folder).resolve() == Path(path).resolve():
+                r.folder = str(moved)
+                r.meta["name"] = " ".join(str(body.get("name", "")).split())
+        return {"name": self._run_label(moved), "path": str(moved)}
 
     def open_run(self, body: dict) -> dict:
         """Show another run on the Results page (and in the viewer): one of the results folder, or of a folder chosen
@@ -1648,10 +2056,12 @@ class App:
         return {**self.experiment_state(), "settings": settings, "missing": total - found}
 
     def use_run_settings(self, body: dict) -> dict:
-        """The settings of the run on the Results page become the current settings."""
-        if not self.results.meta.get("settings"):
+        """The settings of an analysis (path: one of the results folder; else the one on the Results page) become the
+        current settings."""
+        meta = batch.read_meta(body["path"]) if body.get("path") else self.results.meta
+        if not (meta or {}).get("settings"):
             raise ApiError("there is no analysis with settings")
-        return self.set_settings(self.results.meta["settings"])
+        return self.set_settings(meta["settings"])
 
     def compare_with(self, body: dict) -> dict:
         """Show an earlier run (its results folder) next to the last one on the Results page; clear: stop that."""
@@ -1670,10 +2080,12 @@ class App:
         if not other.load(folder):
             raise ApiError(f"{folder} holds no results of Foci Analyzer (cells.tsv and run.json)")
         other.meta["label"] = self._run_label(folder)
-        other.meta["name"] = self._run_name(folder)
+        if self.results.folder and other.meta["label"] == self._run_label(self.results.folder):
+            other.meta["label"] += f" ({Path(folder).name})"  # two analyses of the same name: which folder
+        other.meta["title"] = self._run_name(folder)
         other.meta["folder"] = str(folder)
         self.other = other
-        return {"other": other.meta["name"]}
+        return {"other": other.meta["title"]}
 
     def _results_meta(self) -> dict:
         """What the Results page knows about the analysis shown, besides its tables."""
@@ -1682,6 +2094,12 @@ class App:
         meta["current"] = bool(r.meta) and r.meta.get("settings") == config.to_dict(self.settings)
         ids = {i.id for i in self.images}  # its images that are not in the experiment: the viewer cannot open them
         meta["outside"] = sum(i not in ids for i in (r.meta or {}).get("images", {}))
+        names = {}
+        if len(r.cells) and {"path", "image"} <= set(r.cells.columns):
+            names = dict(zip(r.cells["path"].astype(str), r.cells["image"].astype(str), strict=True))
+        meta["unused"] = [{"path": p, "image": names.get(p, Path(p).stem), "why": why} for p, why in self._unused(r).items()]
+        meta["use_all"] = self.use_all
+        meta["could_leave"] = len(self._unused(r, always=True)) if self.use_all else 0
         if r.folder:
             meta["run"] = {"name": self._run_name(r.folder), "path": r.folder,
                            "last": Path(r.folder).resolve() == Path(self.results_folder() or ".").resolve()}
@@ -1690,7 +2108,7 @@ class App:
             o = self.other.meta
             suffix = self._other_suffix()
             meta["conditions"] = [n for c in names for n in (c, c + suffix)]
-            meta["other"] = {"label": o.get("label"), "name": o.get("name"), "folder": o.get("folder"), "when": o.get("when"),
+            meta["other"] = {"label": o.get("label"), "name": o.get("title"), "folder": o.get("folder"), "when": o.get("when"),
                              "suffix": suffix, "version": o.get("version"),
                              "differences": self.settings_differences(r.meta.get("settings") or {}, o.get("settings") or {})}
         else:
@@ -1709,9 +2127,10 @@ class App:
     def _results_key(self) -> str:
         """Changes when the tables of the Results page change (another analysis shown or compared, a new one)."""
         r, o = self.results, self.other
-        parts = [r.folder, r.meta.get("when"), id(r.cells), len(r.cells), id(r.foci), len(r.foci)]
+        parts = [r.folder, r.meta.get("when"), id(r.cells), len(r.cells), id(r.foci), len(r.foci), list(self._unused(r))]
         if o is not None:
-            parts += [o.folder, o.meta.get("when"), id(o.cells), len(o.cells), id(o.foci), len(o.foci), self._other_suffix()]
+            parts += [o.folder, o.meta.get("when"), id(o.cells), len(o.cells), id(o.foci), len(o.foci), self._other_suffix(),
+                      list(self._unused(o))]
         import hashlib
         return hashlib.sha1(json.dumps(parts, default=str).encode()).hexdigest()[:16]
 
@@ -1929,7 +2348,7 @@ class App:
         from . import timelapse
         r, o = self.results, self.other
         key = (id(r.cells), len(r.cells), id(o.cells) if o is not None else None, len(o.cells) if o is not None else 0,
-               self._other_suffix())
+               self._other_suffix(), tuple(self._unused(r)), tuple(self._unused(o)) if o is not None else ())
         cache = getattr(self, "_tracks_cache", None)
         if cache is None or cache[0] != key:
             cells, _ = self._tables()
@@ -2247,6 +2666,10 @@ def make_handler(app: App):
                 report.note(f"{self.path.split('?')[0]}: {type(e).__name__}: {e}\n{traceback.format_exc()}")
                 self._json({"error": report.explain(e)}, 500)
 
+        def _thumb(self, result):  # a PNG and what it shows
+            png, meta = result
+            self._send(200, png, "image/png", {"X-Thumb": meta})
+
         def _picture(self, result):  # a PNG and the slice it shows
             png, z = result
             self._send(200, png, "image/png", {"X-Z": z})
@@ -2298,6 +2721,9 @@ def make_handler(app: App):
                 "/api/results/info": lambda: self._json(app.results_info()),
                 "/api/results/tables": lambda: self._binary(app.results_tables()),
                 "/api/results/cell": lambda: self._picture(app.results_cell(q)),
+                "/api/thumb": lambda: self._thumb(app.thumb(q)),
+                "/api/experiments": lambda: self._json(app.experiments()),
+                "/api/experiments/thumb": lambda: self._thumb(app.experiment_thumb(q)),
                 "/api/runs": lambda: self._json(app.runs()),
             }
             if url.path in gets:
@@ -2317,7 +2743,15 @@ def make_handler(app: App):
 
             posts = {
                 "/api/settings": lambda: app.set_settings(body.get("settings", {})),
-                "/api/experiment": lambda: app.set_conditions(body.get("conditions", []), body.get("output", "")),
+                "/api/experiment": lambda: app.set_conditions(body.get("conditions", []), body.get("output", ""),
+                                                              left_out=body.get("left_out")),
+                "/api/experiment/leave-out": lambda: app.leave_out(body),
+                "/api/experiments/open": lambda: app.open_experiment(body),
+                "/api/experiments/new": lambda: app.new_experiment(),
+                "/api/experiments/forget": lambda: app.forget_experiment(body),
+                "/api/experiment/rename": lambda: app.rename_experiment(body),
+                "/api/results/rename": lambda: app.rename_run(body),
+                "/api/results/use-all": lambda: app.set_use_all(body),
                 "/api/pick": lambda: {"paths": pick(body.get("kind") if body.get("kind") in ("files", "env") else "folder",
                                                     str(body.get("start") or ""))},
                 "/api/preview": lambda: app.preview(body),
