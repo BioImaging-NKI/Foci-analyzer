@@ -4,13 +4,16 @@ Every entry says whether results change.
 
 ## 2.0.0b21 (2026-12-13)
 
+- **Deconvolve image**, next to the *Deconvolution* heading of the advanced foci settings: deconvolves the image
+  in the viewer and shows it, without finding cells or foci, to judge the deconvolution settings. Results do not
+  change.
 - **Dropping images and folders works from anywhere.** A dropped file or folder is now looked for first in what
   is selected in the open Explorer windows (macOS: Finder) and in the folders they show, so files on another
   disk or a network share are found too. Before, only files near the experiment's folders, in recently chosen
   folders or in the usual user folders were found, and other drops ended in an error. When a file still cannot
   be found, the file dialog opens without an error. Results do not change.
 - **One way of explaining.** Explanations are behind a **?** (click it), also for *Visible part only*, the
-  two *Also save* boxes, the replicates of a condition, *Estimate* of the deconvolution iterations and the
+  two *Also save* boxes, the replicates of a condition and the
   deconvolved values above 65535; they were long texts that appeared when pointing at them. Pointing at a button
   now says in a few words what it does. Results do not change.
 - **The experiment open before 2.0.0b20 is in the list of experiments** at the next start, without changing

@@ -271,7 +271,9 @@ Foci Analyzer chooses everything else:
 It runs on the graphics card when the neural networks are installed (Preferences page), else on the processor:
 from about 15 seconds to a few minutes per channel, depending on the size of the stack. The result is kept, so
 changing the threshold or the foci size afterwards does not deconvolve again. **Deconvolved** next to **Raw**
-and **Filtered** in the viewer (++r++) shows the deconvolved image.
+and **Filtered** in the viewer (++r++) shows the deconvolved image. **Deconvolve image**, next to the
+*Deconvolution* heading of the advanced foci settings, deconvolves the image in the viewer with the current
+settings and shows it, without finding cells or foci: the quick way to judge the deconvolution settings.
 
 Check the foci counts with and without it
 on a few images: in a projection it often finds more faint foci, and whether those are real depends on

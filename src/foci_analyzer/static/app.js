@@ -791,7 +791,7 @@ function control(f, group, sectionKey, index) {
   return el("div", { class: `field${f.type === "bool" ? " check" : ""}${range ? " slider" : ""}${off ? " off" : ""}` },
     el("label", { htmlFor: id }, marks, f.label, marks.reset), helpIcon(f.help, f.link, f.link && f.link.includes("cellpose") ? "The Cellpose settings ↗" : "More ↗"),
     el("div", { class: "control" }, input, f.unit ? el("span", { class: "unit", textContent: f.unit }) : null,
-      iters ? el("span", { class: "estimate" }, el("button", { class: "small-btn", textContent: "Estimate", onclick: estimateIterations }), helpIcon(ITER_HELP)) : null), range,
+      iters ? el("button", { class: "small-btn", textContent: "Estimate", title: "Estimate the number of iterations from the image in the viewer (see the ? of Iterations)", onclick: estimateIterations }) : null), range,
     lock3d ? el("div", { class: "sub", textContent: "The cells are segmented in 3D, so the foci are detected in 3D too. Set 'Segment in' to 2D to use a projection." }) : null,
     iters && iterEstimate && iterEstimate.value === v ? el("div", { class: "sub", textContent: iterEstimate.text }) : null);
 }
@@ -836,7 +836,10 @@ function fieldsOf(section, group, index) {
   const open = store(`fa.adv.${section.key}`);
   // advanced settings of one topic (f.group, such as deconvolution) come last, under a subheading of their own
   const groups = [...new Set(adv.map((f) => f.group || ""))].sort((a, b) => (a ? 1 : 0) - (b ? 1 : 0));
-  const advanced = groups.flatMap((g) => [g ? el("div", { class: "subhead", textContent: g }) : null,
+  const advanced = groups.flatMap((g) => [g ? el("div", { class: "subhead" }, g,
+    g === "Deconvolution" && section.key === "foci_general" && group.deconvolve ? el("span", { class: "estimate" },
+      el("button", { class: "small-btn", textContent: "Deconvolve image", title: "Deconvolve the shown image and show it (View: Deconvolved)", onclick: deconvolveImage }),
+      helpIcon(DECONVOLVE_HELP)) : null) : null,
     ...adv.filter((f) => (f.group || "") === g).map(one)]);
   return [...basic.map(one),
     adv.length ? el("details", { class: "advanced", open: !!open, ontoggle: (e) => store(`fa.adv.${section.key}`, e.target.open) },
@@ -845,10 +848,6 @@ function fieldsOf(section, group, index) {
       advanced) : null];
 }
 // The number of deconvolution iterations, estimated on a part of the shown image (the image is not deconvolved)
-const ITER_HELP = "Estimate the number of iterations from the image in the viewer: a tenth of the photons is set aside, "
-  + "the rest of a small, bright part of the image is deconvolved, and the number is where the result predicts the set-aside "
-  + "photons best (more iterations then only add noise). A few seconds on the graphics card, about a minute on the "
-  + "processor; the image itself is not deconvolved.";
 let iterEstimate = null;
 async function estimateIterations() {
   if (!V.id) { status("Open an image first: the estimate uses the image in the viewer", true); return; }
@@ -867,6 +866,15 @@ async function estimateIterations() {
     renderSettings(); settingsChanged(0, true);
     status(iterEstimate.text);
   } catch (e) { status(e.message, true); }
+}
+const DECONVOLVE_HELP = "Deconvolves the foci channels of the image in the viewer with the current settings, without "
+  + "finding cells or foci, and shows the result (View: Deconvolved), to judge the deconvolution settings. With Visible "
+  + "part only on, only that part. The deconvolution is kept, so Analysis preview with the same settings does not "
+  + "deconvolve again. Nothing is written to the results folder.";
+function deconvolveImage() {
+  if (!V.id) { status("Open an image first", true); return; }
+  V.wantView = "deconvolved";
+  runPreview("deconvolve");
 }
 const ESTIMATE_HELP = "Estimate the foci size and threshold of this channel from the shown image (after Analysis preview), "
   + "as a starting point. Threshold: the number "
