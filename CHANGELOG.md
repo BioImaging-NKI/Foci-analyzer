@@ -2,7 +2,7 @@
 
 Every entry says whether results change.
 
-## Unreleased
+## 2.0.0b20 (2026-12-12)
 
 - **Analyses grow and have names.** Analyzing some images with the settings of the latest analysis adds them to
   it: its tables always hold all its images. Before, analyzing a few images replaced the tables with those few.
