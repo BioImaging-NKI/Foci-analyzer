@@ -124,3 +124,12 @@ def test_an_analysis_from_before_names_keeps_its_date_when_it_grows(tmp_path, mo
     app.results.load(app.results_folder())
     _analyze(app, images=ids[1:2])
     assert app.results.meta["name"] == batch.short_when(when) and len(app.results.meta["images"]) == 2
+
+
+def test_the_experiment_of_an_older_version_joins_the_list(tmp_path, monkeypatch):
+    app = _app(tmp_path, monkeypatch)
+    (tmp_path / "home" / recent.FILE).unlink()  # as after an update from 2.0.0b19: only last_experiment.json
+    from foci_analyzer.server import App
+    again = App()
+    assert [x["name"] for x in again.experiments()["experiments"]] == [tmp_path.name]
+    assert again.experiments()["current"] == recent.key(app.results_folder())

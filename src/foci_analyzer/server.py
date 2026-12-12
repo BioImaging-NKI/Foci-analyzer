@@ -225,6 +225,9 @@ class App:
                                 left_out=saved.get("left_out") or [])
             self.exp_key = self.results_folder() if self.images else ""
             self.results.load(self.results_folder())
+            # opened by a version before the list of experiments (2.0.0b20): it joins the list
+            if self.images and not any(recent.same(x["results"], self.results_folder()) for x in recent.load(home())):
+                self._save_experiment()
         except (OSError, ValueError, ApiError):
             pass
 
