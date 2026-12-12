@@ -200,7 +200,8 @@ function showRemoved(c) {
   $("reset-all").hidden = !c.all;
 }
 async function resetCells(scope) {
-  if (scope === "all" && !confirm("Put every cell removed by hand back in the analysis, in all images of the experiment?\n\nCtrl+Z undoes this.")) return;
+  if (scope === "all" && !await ask("Put every cell removed by hand back in the analysis, in all images of the experiment?\n\nCtrl+Z undoes this.",
+    { title: "Put back in all images", ok: "Put back" })) return;
   try {
     const r = await (await api("/api/cells/reset", { scope, path: shownId(), t: V.t })).json();
     if (r.changed) remember({ reset: scope, id: V.id, t: V.t, rows: r.rows, n: r.changed });

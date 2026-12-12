@@ -20,6 +20,7 @@ Every entry says whether results change.
   an image that is not open in the viewer: before, such a picture had the colors of the image file even with
   *Foci Analyzer* colors chosen. Results do not change.
 - **Preview this image** is now called **Analysis preview** (key A). Results do not change.
+- **Put back in all images…** asks in the window itself instead of in a box of the browser. Results do not change.
 - Smooth outlines: a slice no longer borrows the outlines of another slice while its own are on their way, which
   made many foci outlines seem lost. With very many objects in one plane that plane shows the outlines along the
   pixels instead of turning smooth outlines off. Results do not change.
