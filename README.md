@@ -68,6 +68,11 @@ done.
   [issue](https://github.com/BioImaging-NKI/Foci-analyzer/issues). *Problem report* on the Preferences page
   makes one file with what we need to find the cause.
 
+## Who makes it
+
+Foci Analyzer is written and maintained by the BioImaging Facility of the
+[Netherlands Cancer Institute](https://www.nki.nl/) (NKI) in Amsterdam.
+
 ## For developers
 
 ```
