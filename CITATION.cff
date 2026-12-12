@@ -13,8 +13,8 @@ authors:
     family-names: Broek
     orcid: "https://orcid.org/0000-0003-1037-907X"
     affiliation: "BioImaging Facility, Netherlands Cancer Institute, Amsterdam, the Netherlands"
-version: 2.0.0b20
-date-released: 2026-12-12
+version: 2.0.0b21
+date-released: 2026-12-13
 license: GPL-3.0-or-later
 repository-code: "https://github.com/BioImaging-NKI/Foci-analyzer"
 url: "https://bioimaging-nki.github.io/Foci-analyzer/"

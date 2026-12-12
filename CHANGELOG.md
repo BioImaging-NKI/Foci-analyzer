@@ -2,7 +2,7 @@
 
 Every entry says whether results change.
 
-## Unreleased
+## 2.0.0b21 (2026-12-13)
 
 - **Dropping images and folders works from anywhere.** A dropped file or folder is now looked for first in what
   is selected in the open Explorer windows (macOS: Finder) and in the folders they show, so files on another
