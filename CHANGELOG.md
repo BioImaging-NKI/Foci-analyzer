@@ -14,6 +14,12 @@ Every entry says whether results change.
   shows how much and has **Clear**), also after a restart. Results do not change.
 - Visible part only: outside the dashed frame the viewer keeps the nuclei or cells and the deconvolved and
   filtered channels of the whole image, instead of hiding them. Results do not change.
+- Results page, Cell card: a stack can be shown slice by slice (**Slice**, the slider, ↑ ↓ or the mouse wheel)
+  or as max projection (**Max**; **P** switches); it starts as the viewer shows the image. The overlays follow
+  the viewer (cells, foci channels, colocalization, smooth outlines). The colors are those of the viewer also for
+  an image that is not open in the viewer: before, such a picture had the colors of the image file even with
+  *Foci Analyzer* colors chosen. Results do not change.
+- **Preview this image** is now called **Analysis preview** (key A). Results do not change.
 - Smooth outlines: a slice no longer borrows the outlines of another slice while its own are on their way, which
   made many foci outlines seem lost. With very many objects in one plane that plane shows the outlines along the
   pixels instead of turning smooth outlines off. Results do not change.

@@ -215,7 +215,7 @@ function afterCells(r) {  // the answer of a reset or restore: the analysis show
 $("reset-image").onclick = () => resetCells("image");
 $("reset-all").onclick = () => resetCells("all");
 // green: in the results folder with the current settings (Analyze all images); blue: analyzed in the viewer
-// with the current settings (Preview this image); gray: analyzed, but with other settings
+// with the current settings (Analysis preview); gray: analyzed, but with other settings
 const viewed = {};  // image id: the settings it was analyzed with in the viewer (this session)
 function analyzedMark(id) {
   if (S.analyzed.ids.includes(id) && S.analyzed.current) return "done";
@@ -291,7 +291,7 @@ function settingsChanged(delay = 300, full = false) {
     }
     try {
       adoptSettings(await (await api("/api/settings", { settings: S.settings })).json());
-      status(V.id ? "Settings saved · press Preview this image (A) to see their effect" : "Settings saved");
+      status(V.id ? "Settings saved · press Analysis preview (A) to see their effect" : "Settings saved");
       refreshAnalyzed();
     }
     catch (e) { status(e.message, true); }
@@ -553,7 +553,7 @@ async function estimateIterations() {
     status(iterEstimate.text);
   } catch (e) { status(e.message, true); }
 }
-const ESTIMATE_HELP = "Estimate the foci size and threshold of this channel from the shown image (after Preview this image), "
+const ESTIMATE_HELP = "Estimate the foci size and threshold of this channel from the shown image (after Analysis preview), "
   + "as a starting point. Threshold: the number "
   + "of foci is counted at many thresholds; where that number levels off (a plateau between the noise and the foci) the "
   + "threshold is taken there; without such a plateau, Otsu's method splits the peak heights into a low (noise) and a high "
@@ -563,7 +563,7 @@ const ESTIMATE_HELP = "Estimate the foci size and threshold of this channel from
   + "Check the result in the image, for example with Filtered (key R).";
 const estimates = {};
 async function estimateFoci(i) {
-  if (!V.id || !V.preview) { status(`Press ${$("segment-label").textContent} (S) or Preview this image (A) first: the estimate uses the cells found`, true); return; }
+  if (!V.id || !V.preview) { status(`Press ${$("segment-label").textContent} (S) or Analysis preview (A) first: the estimate uses the cells found`, true); return; }
   status(`Estimating the foci size and threshold of foci channel ${i + 1}…`, false, -1);
   try {
     const r = await (await api("/api/estimate", { path: V.id, t: V.t, index: i })).json();
@@ -681,13 +681,13 @@ async function openImage(id, analyze = false) {
     // default for a large image or stack, or as chosen last
     const offered = info.width > PART_OFFER || info.height > PART_OFFER;
     $("part-wrap").hidden = !offered;
-    $("analyze-label").textContent = info.frames > 1 ? "Preview this frame" : "Preview this image";
+    $("analyze-label").textContent = info.frames > 1 ? "Analysis preview" : "Analysis preview";
     $("run-one").textContent = info.frames > 1 ? "This time-lapse only" : "This image only";
     $("part").checked = offered && info.width * info.height * info.slices >= LARGE;
     viewer.setImage(info.width, info.height); viewer.pixelSize = info.pixel_size; viewer.unit = info.unit;
     renderCellColor(); renderColorMode(); renderChannels(); syncMode(); syncLayers(); viewer.fit(); status("");
     previewInfo();
-    if (analyze) runPreview();  // otherwise the user first checks the settings and presses Preview this image,
+    if (analyze) runPreview();  // otherwise the user first checks the settings and presses Analysis preview,
     else await loadStored();  // unless the last batch run already analyzed it with these settings
   } catch (e) { status(e.message, true); }
 }
@@ -724,7 +724,7 @@ async function loadStored(replace = false) {  // replace: also when an analysis 
       if (i >= 0) selectCell(r.table.cell[i], [r.table.x[i] * k + r.border + r.offset[0], r.table.y[i] * k + r.border + r.offset[1]]);
     }
     return true;
-  } catch { return false; /* nothing stored: the image waits for Preview this image */ }
+  } catch { return false; /* nothing stored: the image waits for Analysis preview */ }
 }
 function syncLayers() {
   saveDisplay();
@@ -926,7 +926,7 @@ async function runPreview(segment = false) {
       if (V.wantView) { const w = V.wantView; V.wantView = null; if (canShow(w)) setFiltered(w); }
       if (V.filtered) renderChannels(); renderCellColor(); syncMode(); syncLayers(); previewInfo(); selectCell(V.sel, V.selPt);
       const secs = (performance.now() - start) / 1000, why = r.segment_only ? "" : noDecon(r), took = secs < 10 ? secs.toFixed(1) : Math.round(secs);
-      if (r.deconvolve_only) status(why ? `Not deconvolved · ${why}` : `Ready · deconvolved in ${took} s (Preview this image finds the cells and foci)`, !!why);
+      if (r.deconvolve_only) status(why ? `Not deconvolved · ${why}` : `Ready · deconvolved in ${took} s (Analysis preview finds the cells and foci)`, !!why);
       else status(`Ready · ${r.cells} ${r.cells === 1 ? "cell" : "cells"}${r.channels.map((c) => `, ${c.foci} foci in channel ${c.channel}`).join("")}`
         + ` · ${r.segment_only ? "segmented" : "analyzed"} in ${took} s` + (why ? ` · ${why}` : ""), !!why);
     } else status("");
@@ -969,12 +969,12 @@ function previewInfo() {
     box.replaceChildren(...[facts, !V.id ? null : other
       ? el("div", { title: other.length ? `Changed since that analysis: ${other.join("; ")}` : "" }, "The analysis on the Results page has this image, with other settings than now (the orange dots on the left). ",
         el("button", { class: "small-btn", textContent: "Set all back", title: "Use the settings of that analysis again: the viewer shows its outlines and foci. Undo (above the settings) brings your changes back.", onclick: setAllBack }),
-        " shows it; or press Preview this image (A) to analyze it with the current settings.")
-      : el("div", { textContent: "Not analyzed yet. Check the settings, then press Preview this image (A)." })].filter(Boolean));
+        " shows it; or press Analysis preview (A) to analyze it with the current settings.")
+      : el("div", { textContent: "Not analyzed yet. Check the settings, then press Analysis preview (A)." })].filter(Boolean));
     return;
   }
   if (p.deconvolve_only) {  // only deconvolved, to look at: no cells or foci yet
-    box.replaceChildren(...[facts, el("div", {}, "Deconvolved only. Press Preview this image (A) for the cells and foci."),
+    box.replaceChildren(...[facts, el("div", {}, "Deconvolved only. Press Analysis preview (A) for the cells and foci."),
       ...p.remarks.map((r) => el("div", { textContent: r }))].filter(Boolean));
     return;
   }
@@ -1553,7 +1553,7 @@ function setFiltered(mode) {
       // the deconvolved image needs no cells or foci: only that is computed (an analysis later takes it from the cache)
       runPreview(mode === "deconvolved" ? "deconvolve" : false);
       return;
-    } else status("Press Preview this image first", true);
+    } else status("Press Analysis preview first", true);
     mode = "";
   }
   V.filtered = mode;
@@ -1605,7 +1605,7 @@ const toggleBox = (id) => { $(id).checked = !$(id).checked; $(id).onchange({ tar
 const hasFrames = () => !!(V.info && V.info.frames > 1);
 const KEYS = [
   { group: "Image", keys: ["pageup", "pagedown"], show: ["Page Up", "Page Down"], what: "previous / next image", act: (k) => stepImage(k === "pageup" ? -1 : 1) },
-  { group: "Image", keys: ["a"], show: ["A"], what: "analyze the image (Preview this image)", act: () => runPreview() },
+  { group: "Image", keys: ["a"], show: ["A"], what: "analyze the image (Analysis preview)", act: () => runPreview() },
   { group: "Image", keys: ["s"], show: ["S"], what: "segment the nuclei or cells only", act: () => runPreview(true) },
   { group: "Image", keys: ["l"], show: ["L"], what: "Live on / off", act: () => toggleBox("live") },
   { group: "View", keys: ["0"], show: ["0"], what: "fit the whole image", act: () => viewer.fit() },
@@ -2273,6 +2273,13 @@ initResults({
   runChanged: () => refreshAnalyzed(),
   // the channels as the viewer shows them, for the pictures of the Cell card of the Results page (else its own)
   display: (id) => (V.id === id && V.info && V.ch && V.ch.length === V.info.channels ? displayForServer() : null),
+  // of an image that is not open: how the viewer would show it on opening (its color choice, the contrast kept)
+  look: () => ({ mode: colorMode(), picked: store("fa.colors") || {}, kept: store("fa.display") || null }),
+  // the overlays as chosen in the viewer (also without a preview)
+  overlays: () => ({ cells: $("show-cells").checked, smooth: $("smooth").checked, coloc: $("show-coloc").checked,
+    foci: $("show-foci").checked ? [...Array(16).keys()].map((c) => c + 1).filter((c) => V.fociOn[c] !== false) : [] }),
+  // the projection or slice the viewer shows (the slice only of that image)
+  view: (id) => ({ mode: V.mode === "slice" ? "slice" : "mip", z: V.id === id && V.mode === "slice" ? V.z : null }),
   // its settings: the viewer shows what that run found in the image
   useSettings: (settings) => { settingsBefore = null; useAnalysisSettings(settings); },
   // its images: the experiment of that analysis (Experiment page), and its settings

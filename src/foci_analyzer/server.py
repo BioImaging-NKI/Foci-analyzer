@@ -1011,7 +1011,7 @@ class App:
             data = data[:, :, y0:y0 + r.labels.shape[1] * r.binning + 2 * r.border, x0:x0 + r.labels.shape[2] * r.binning + 2 * r.border]
         prepared, cal, _ = pipeline._prepare(data, im.info, s)
         if prepared.shape[-2:] != r.labels.shape[-2:]:
-            raise ApiError("the analysis does not fit this image any more: press Preview this image")
+            raise ApiError("the analysis does not fit this image any more: press Analysis preview")
         # the image the foci are detected in: the deconvolved one when the foci are detected in it
         ch = next((c for c in r.channels if c.channel == fc.channel), None)
         stack = ch.deconvolved if ch is not None and ch.deconvolved is not None and ch.detected_on == "deconvolved" \
@@ -1208,13 +1208,13 @@ class App:
         if kind == "filtered":  # the filtered image as a percentage of the threshold (100 = at the threshold)
             ch = next((c for c in r.channels if str(c.channel) == q.get("ch")), None)
             if ch is None or ch.filtered is None:
-                raise ApiError("no filtered image for this channel: press Preview this image")
+                raise ApiError("no filtered image for this channel: press Analysis preview")
             F, div = ch.filtered
             return np.clip(App._one_plane(F, z) / div / max(ch.threshold, 1e-12) * 100, 0, 65535).astype(np.uint16)
         if kind == "deconvolved":  # the deconvolved detection image (the option Deconvolve)
             ch = next((c for c in r.channels if str(c.channel) == q.get("ch")), None)
             if ch is None or ch.deconvolved is None:
-                raise ApiError("no deconvolved image for this channel: switch on Deconvolve and press Preview this image")
+                raise ApiError("no deconvolved image for this channel: switch on Deconvolve and press Analysis preview")
             # peaks above 65535: the whole image scaled down to fit, or (fit=clip) cut off at 65535
             f = ch.deconvolved_display(q.get("fit") == "clip")[1]
             # found in a projection: a slice shows that slice of the deconvolved stack, a projection the projection
@@ -1758,11 +1758,16 @@ class App:
                 cache.popitem(last=False)
         return r
 
-    def results_cell(self, q: dict) -> bytes:
+    def results_cell(self, q: dict) -> tuple[bytes, int]:
         """A picture (PNG) of one cell of the analysis shown on the Results page, in frame `frame` (1, 2, ...):
         the image around it with its outline, the outlines of its neighbors and its foci, as the analysis found
-        them (its results folder), also when the current settings differ. `display`: the channels as the viewer
-        shows them (JSON), else a contrast of its own."""
+        them (its results folder), also when the current settings differ. Returns the PNG and the slice shown
+        (-1: the max projection).
+
+        display: the channels as the viewer shows them (JSON), else `look`: how the viewer would show this image
+        when it opened it ({"mode": "image"|"fa", "picked": {channel: "#rrggbb"}, "kept": contrast of the image
+        shown before}). z: "mip", a slice, or "cell" (the middle of the cell in Z). overlays: what the viewer
+        shows ({"cells", "foci": [channels], "coloc", "smooth"}); the cell itself is always outlined."""
         from PIL import Image
         image_id = q.get("path", "")
         try:
@@ -1784,38 +1789,129 @@ class App:
         ys, xs = np.nonzero(small == cell)
         if not len(ys):
             raise ApiError(f"cell {cell} is not in frame {t + 1}", 404)
+        z = self._card_z(q.get("z", "mip"), stored, cell, im.info.slices)
         k, oy, ox = stored.binning, stored.offset[1] + stored.border, stored.offset[0] + stored.border
         y0, y1, x0, x1 = ys.min() * k + oy, (ys.max() + 1) * k + oy, xs.min() * k + ox, (xs.max() + 1) * k + ox
         side = max(48, int(1.6 * max(y1 - y0, x1 - x0)))
         cy, cx = (y0 + y1) // 2, (x0 + x1) // 2
         top, left = max(0, min(H - side, cy - side // 2)), max(0, min(W - side, cx - side // 2))
         crop = (slice(top, min(H, top + side)), slice(left, min(W, left + side)))
-        planes = [im.plane(t, c, None, 0)[crop] for c in range(im.info.channels)]
+        planes = [im.plane(t, c, z, 0)[crop] for c in range(im.info.channels)]
+        display = self._card_display(q, im, r)
         try:
-            display = json.loads(q["display"]) if q.get("display") else None
+            o = json.loads(q["overlays"]) if q.get("overlays") else {}
         except ValueError:
-            display = None
-        if not isinstance(display, list) or len(display) != im.info.channels:
-            s = config.from_dict(r.meta["settings"]) if r.meta.get("settings") else self.settings
-            colors = export.default_colours(im.info.channels, s.image.nuclei_channel, s.image.cell_channel, im.info.colors)
-            display = [{"on": True, "lo": lo, "hi": hi, "color": colors[c]}  # as the viewer shows it at first
-                       for c, (lo, hi) in enumerate(im.display_range(c) for c in range(im.info.channels))]
-        cells = export.full_plane(stored, stored.labels, None, H, W)[crop]
-        overlays = [{"labels": np.where(cells == cell, 0, cells), "color": (150, 150, 150)}]
+            o = {}
+        if not isinstance(o, dict):
+            o = {}
+        show_cells, foci_on, smooth = o.get("cells", True), o.get("foci"), bool(o.get("smooth"))
+        cells = export.full_plane(stored, stored.labels, z, H, W)[crop]
+        overlays = []
+        if show_cells:
+            overlays.append({"labels": np.where(cells == cell, 0, cells), "color": (150, 150, 150), "cells": True})
+        mine = cells == cell
+        if not mine.any():  # not in this slice: its foci are those of the whole cell, seen through the stack
+            mine = export.full_plane(stored, stored.labels, None, H, W)[crop] == cell
         for ch in stored.channels:
-            if ch.labels is not None and display[ch.channel - 1].get("on", True):
-                foci = export.full_plane(stored, ch.labels, None, H, W)[crop]
-                overlays.append({"labels": np.where(cells == cell, foci, 0), "fill": 0.35, "halo": True,
-                                 "color": export.foci_color(display[ch.channel - 1].get("color") or (255, 255, 255))})
-        overlays.append({"labels": (cells == cell).astype(np.int32), "color": (255, 255, 255), "halo": True})
+            if ch.labels is None or not display[ch.channel - 1].get("on", True):
+                continue
+            if foci_on is not None and ch.channel not in foci_on:
+                continue
+            foci = export.full_plane(stored, ch.labels, z, H, W)[crop]
+            overlays.append({"labels": np.where(mine, foci, 0), "fill": 0.35, "halo": True,
+                             "color": export.foci_color(display[ch.channel - 1].get("color") or (255, 255, 255))})
+        if o.get("coloc") and len(stored.channels) > 1:
+            try:
+                lab = self._overlay_labels(stored, "coloc", {})
+                overlays.append({"labels": np.where(mine, export.full_plane(stored, lab, z, H, W)[crop], 0),
+                                 "color": (255, 255, 255), "halo": True})
+            except ApiError:
+                pass  # this analysis has no colocalization
+        overlays.append({"labels": (cells == cell).astype(np.int32), "color": (255, 255, 255), "halo": True, "cells": True})
+        if smooth:
+            for ov in overlays:
+                ov["outline"] = False
         rgb = export.render_rgb(planes, display, overlays)
         zoom = max(1, size // max(rgb.shape[:2]))
         if zoom > 1:  # sharp pixels and outlines
             rgb = np.repeat(np.repeat(rgb, zoom, 0), zoom, 1)
+        picture = Image.fromarray(rgb)
+        if smooth:
+            self._smooth_outlines(picture, overlays, zoom, stored.binning)
         import io as _io
         buf = _io.BytesIO()
-        Image.fromarray(rgb).save(buf, format="PNG", compress_level=1)
-        return buf.getvalue()
+        picture.save(buf, format="PNG", compress_level=1)
+        return buf.getvalue(), -1 if z is None else z
+
+    @staticmethod
+    def _card_z(want, stored, cell: int, slices: int):
+        """The slice of the Cell card: None for the max projection; "cell": the slice with most of the cell."""
+        if want in (None, "", "mip") or slices <= 1:
+            return None
+        if want == "cell":  # the middle of the cell in Z (a cell through the whole stack: the middle slice)
+            lab = stored.labels
+            if lab.ndim == 3 and lab.shape[0] > 1:
+                per = (lab == cell).sum(axis=(1, 2)).astype(float)
+                if per.sum() > 0:
+                    return int(min(slices - 1, round(float((per * np.arange(len(per))).sum() / per.sum()))))
+            return slices // 2
+        try:
+            z = int(want)
+        except ValueError as e:
+            raise ApiError("z must be 'mip', 'cell' or a slice") from e
+        return max(0, min(slices - 1, z))
+
+    def _card_display(self, q: dict, im, r) -> list[dict]:
+        """The channels of the Cell card: as the viewer shows them, else as it would show the image on opening."""
+        n = im.info.channels
+        try:
+            display = json.loads(q["display"]) if q.get("display") else None
+        except ValueError:
+            display = None
+        if isinstance(display, list) and len(display) == n:
+            return display
+        try:
+            look = json.loads(q["look"]) if q.get("look") else {}
+        except ValueError:
+            look = {}
+        look = look if isinstance(look, dict) else {}
+        s = config.from_dict(r.meta["settings"]) if r.meta.get("settings") else self.settings
+        colors = export.default_colours(n, s.image.nuclei_channel, s.image.cell_channel,
+                                        im.info.colors if look.get("mode", "image") == "image" else None)
+        picked = look.get("picked") if isinstance(look.get("picked"), dict) else {}
+        for c in range(n):
+            h = picked.get(str(c))
+            if isinstance(h, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", h):
+                colors[c] = tuple(int(h[i:i + 2], 16) for i in (1, 3, 5))
+        display = [{"on": True, "lo": lo, "hi": hi, "color": colors[c]}  # as the viewer shows it at first
+                   for c, (lo, hi) in enumerate(im.display_range(c) for c in range(n))]
+        kept = look.get("kept")  # the contrast of the image shown before, as the viewer takes it over
+        if (isinstance(kept, dict) and kept.get("n") == n and kept.get("dtype") == im.info.dtype
+                and kept.get("scale") == im.scale and isinstance(kept.get("ch"), list) and len(kept["ch"]) == n):
+            for d, k in zip(display, kept["ch"], strict=True):
+                if isinstance(k, dict) and all(isinstance(k.get(a), (int, float)) for a in ("lo", "hi")):
+                    d.update(on=bool(k.get("on", True)), lo=k["lo"], hi=k["hi"])
+        return display
+
+    @staticmethod
+    def _smooth_outlines(picture, overlays: list[dict], zoom: int, binning: int) -> None:
+        """The outlines of the overlays as smooth lines on the (enlarged) picture, as the viewer draws them with
+        Smooth outlines: the cells as splines, the foci along their pixel edges cut at the corners."""
+        from PIL import ImageDraw
+        draw = ImageDraw.Draw(picture)
+        width = 1 if zoom < 4 else 2
+        for ov in overlays:
+            color = tuple(int(v) for v in ov["color"])
+            for _, pts in export._contours(ov["labels"]):
+                if ov.get("cells"):
+                    pts = export.spline_outline(pts, 1.5 * binning)
+                xy = [(float(x), float(y)) for x, y in (np.asarray(pts, float) + 0.5) * zoom]
+                if len(xy) < 2:
+                    continue
+                xy.append(xy[0])
+                if ov.get("halo"):
+                    draw.line(xy, fill=(0, 0, 0), width=width + 2, joint="curve")
+                draw.line(xy, fill=color, width=width, joint="curve")
 
     # ---- time-lapse: one row per track (timelapse.py), for the Results page
     def _frame_intervals(self) -> dict | None:
@@ -2042,7 +2138,7 @@ class App:
             if r is not None:
                 frames[t] = r
         if not frames:
-            raise ApiError("analyze the image first (Preview this image), then save it")
+            raise ApiError("analyze the image first (Analysis preview), then save it")
         colors = [tuple(round(255 * v) for v in c) for c in (body.get("colors") or [])]
         if len(colors) != im.info.channels:
             s = self.settings
@@ -2151,6 +2247,10 @@ def make_handler(app: App):
                 report.note(f"{self.path.split('?')[0]}: {type(e).__name__}: {e}\n{traceback.format_exc()}")
                 self._json({"error": report.explain(e)}, 500)
 
+        def _picture(self, result):  # a PNG and the slice it shows
+            png, z = result
+            self._send(200, png, "image/png", {"X-Z": z})
+
         def _binary(self, result):
             if isinstance(result, tuple):
                 body, w, h = result
@@ -2197,7 +2297,7 @@ def make_handler(app: App):
                 "/api/results": lambda: self._send(200, app.results_json(), "application/json"),
                 "/api/results/info": lambda: self._json(app.results_info()),
                 "/api/results/tables": lambda: self._binary(app.results_tables()),
-                "/api/results/cell": lambda: self._send(200, app.results_cell(q), "image/png"),
+                "/api/results/cell": lambda: self._picture(app.results_cell(q)),
                 "/api/runs": lambda: self._json(app.runs()),
             }
             if url.path in gets:

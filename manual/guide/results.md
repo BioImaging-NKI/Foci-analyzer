@@ -57,10 +57,18 @@ in, a track its first frame, and an image opens in the viewer.
 The card under the settings on the left shows the selected cell as the analysis found it:
 
 - its **picture** in the frame shown: the image around the cell, its outline in white, its neighbors in gray and
-  its foci in the color of their channel. The channels have the contrast of the viewer when the viewer shows
-  the same image, otherwise the contrast the viewer starts with. The picture comes from the results folder
+  its foci in the color of their channel. It is shown as the viewer on the Analyze page shows it: the channels
+  in the same colors (also *Foci Analyzer* or *the image's* colors, and colors picked by hand) and, when the
+  viewer shows the same image, with the same contrast and channels on or off, otherwise with the contrast the
+  viewer would start with. The overlays follow the viewer as well: **Cells** off leaves out the neighbors,
+  **Foci** and the foci channels switched off leave out those foci, **Colocalization** outlines the foci that
+  colocalize, and **Smooth outlines** draws smooth lines. The picture comes from the results folder
   of the analysis shown (its folder `.viewer`), so it shows that analysis even when the current settings
   differ; the image itself must be in the experiment.
+- of a stack: **Max** shows the max projection, **Slice** one slice; the slider, **↑** and **↓**, or the
+  mouse wheel over the picture step through the slices, and **P** switches between the two. The card starts as
+  the viewer shows the image (the projection, or the slice the viewer shows); a slice starts in the middle of
+  the cell in Z, and stays when you step through the frames of a track.
 - in a time-lapse with tracking: **◀ ▶** and the slider step through the frames of its track (or press **←**
   and **→**), and **▶** in the middle plays them. The small graph below shows the track over time (the measure
   of the enlarged graph over time, else the number of foci) against the cells of its condition: their median

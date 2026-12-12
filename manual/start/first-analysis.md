@@ -35,9 +35,9 @@ The settings that matter most are visible; the others are under **Advanced**. Fo
 Every setting has a **?** with an explanation. All settings with their defaults are listed in
 [All settings](../reference/settings.md).
 
-## 4. Preview this image
+## 4. Analysis preview
 
-Click **Preview this image** (or press ++a++). The status bar at the bottom shows what is being done. The
+Click **Analysis preview** (or press ++a++). The status bar at the bottom shows what is being done. The
 first time, starting the neural network takes up to a minute; after that, a change of a setting gives a new
 result in seconds. For the first example image: 21 nuclei, 1675 foci in channel 2 and 1028 in channel 3.
 

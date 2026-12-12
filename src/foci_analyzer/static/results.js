@@ -22,7 +22,7 @@ const HELP = {
   coloc: "Per pair of foci channels: the share of the foci of one channel that colocalize with a focus of the other, per cell (boxes) with the mean per image (dots). Gray: the share expected when the foci of the other channel lay at random places in the same cell (the chance control). A share clearly above the gray box means real colocalization.",
   unit: "What counts as one independent value in the test, and in the SEM of the condition means in the graphs. Cells of one image are not independent of each other, so a test per cell easily gives very small p-values. Per image or per folder (one folder = one experiment) tests the means, which is the careful choice. Per cell uses Mann-Whitney, means use the Welch t-test; all pairwise p-values are Holm-corrected.",
   tracking: "A track is one cell followed over the frames. In all frames: tracks from the first to the last frame of their image. Divisions: a new track that splits off from a track (its parent); with overlap tracking a cell that the segmentation splits in two counts as a division too. Appear: tracks that start later without a parent (a cell moving in, or a track that broke). Disappear: tracks that end early without dividing (a cell moving out, dying, or a track that broke).\n\nPer track measures (the measure list, Per track): the number of foci at the start and the end of the track, its mean and its peak, the frame of the peak, the time from the start of the track to the peak, the time from the peak until the count is at most half the peak (empty when it does not drop that far), and the count just before the cell divides. Which of these make sense depends on the experiment: a peak and a half-time fit foci that come and go after damage, not foci that stay. Times are in minutes when the time between frames is known, otherwise in frames.\n\nSave track table writes tracks.tsv (one row per track, with all these values) to the results folder.",
-  cell: "The cell selected in a graph (a click on a track, a point or a row of Cells to check): its picture as the analysis found it, with its outline (white), its neighbors (gray) and its foci, in the frame shown; below, its values and, in a time-lapse, its track over time against the cells of its condition (the median and the middle 50 %). Step through the frames of the track with the arrows or the slider (or ← and → on the keyboard), or play them. Open in viewer shows the cell on the Analyze page. The picture uses the contrast of the viewer when the viewer shows the same image. Esc clears the selection.",
+  cell: "The cell selected in a graph (a click on a track, a point or a row of Cells to check): its picture as the analysis found it, with its outline (white), its neighbors (gray) and its foci, in the frame shown; below, its values and, in a time-lapse, its track over time against the cells of its condition (the median and the middle 50 %). Step through the frames of the track with the arrows or the slider (or ← and → on the keyboard), or play them. Open in viewer shows the cell on the Analyze page. The picture is shown as the viewer shows it: its colors and overlays, and its contrast when the viewer shows the same image. Of a stack, Max shows the max projection and Slice one slice: step through the slices with the slider, ↑ and ↓, or the mouse wheel over the picture (P switches). Esc clears the selection.",
 };
 const PLOTS = { points: "Points and box", violin: "Violin", histogram: "Histogram", scatter: "Scatter", time: "Over time", division: "Around division", coloc: "Colocalization" };
 const SHOWS = { mean: "Mean ± SEM", lines: "Each track and the mean", bands: "Median and spread (bands)" };
@@ -192,6 +192,7 @@ export async function loadResults() {
       status("");
     }
     R.summary = info.track_summary || [];
+    CZ.mode = null;  // the Z of the Cell card: as the viewer shows it now
     R.meta = info.meta || {}; R.loaded = true; R.runs = runs.runs || [];
     R.version = JSON.stringify([R.key, R.meta.when, R.meta.conditions, R.meta.other && R.meta.other.suffix]);
     R.images = R.cells ? imagesTable(R.cells) : null;
@@ -1075,21 +1076,52 @@ function onKey(e) {
   if (tag === "SELECT" || tag === "TEXTAREA" || t.isContentEditable || (tag === "INPUT" && t.type !== "checkbox")) return;
   if (e.key === "Escape") { clearSelection(); return; }
   if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); stepFrame(e.key === "ArrowLeft" ? -1 : 1); }
+  if ((e.key === "ArrowUp" || e.key === "ArrowDown") && slicesOf(R.sel.path) > 1 && CZ.mode === "slice") {
+    e.preventDefault(); stepZ(e.key === "ArrowUp" ? 1 : -1);  // as in the viewer: ↑ the next slice
+  }
+  if ((e.key === "p" || e.key === "P") && slicesOf(R.sel.path) > 1) {
+    if (CZ.mode === "slice") setCardZ("mip"); else if (typeof CZ.z === "number") setCardZ(CZ.z); else { CZ.mode = "slice"; drawCell(); }
+  }
 }
 
 // ---- the Cell card: the selected cell as the analysis found it, its values and its track
-const PICS = new Map();  // picture url → object URL (a few dozen kept)
+const PICS = new Map();  // picture url → {u: object URL, z: the slice shown, -1 the max projection} (a few dozen kept)
 function picture(url) {
   if (PICS.has(url)) { const p = PICS.get(url); PICS.delete(url); PICS.set(url, p); return p; }
-  const p = api(url).then((r) => r.blob()).then((b) => URL.createObjectURL(b));
+  const p = api(url).then(async (r) => ({ z: +(r.headers.get("X-Z") ?? -1), u: URL.createObjectURL(await r.blob()) }));
   p.catch(() => PICS.delete(url));
   PICS.set(url, p);
-  while (PICS.size > 80) { const [k, old] = PICS.entries().next().value; PICS.delete(k); old.then((u) => URL.revokeObjectURL(u), () => {}); }
+  while (PICS.size > 80) { const [k, old] = PICS.entries().next().value; PICS.delete(k); old.then((x) => URL.revokeObjectURL(x.u), () => {}); }
   return p;
 }
-function pictureUrl(path, frame, cell) {
-  const d = hooks.display ? hooks.display(path) : null;
-  return `/api/results/cell?path=${encodeURIComponent(path)}&frame=${frame}&cell=${cell}&size=264${d ? `&display=${encodeURIComponent(JSON.stringify(d))}` : ""}`;
+// the Z of the card: the max projection or a slice ("cell": the middle of the cell); taken over from the
+// viewer each time the page is shown, after that its own
+const CZ = { mode: null, z: "cell", of: null };
+const slicesOf = (path) => ((R.meta.images || {})[path] || {}).slices || 1;
+const cardZ = (path) => (slicesOf(path) > 1 && CZ.mode === "slice" ? CZ.z : "mip");
+function pictureUrl(path, frame, cell, z = cardZ(path)) {
+  // the channels and overlays as the viewer shows them (of another image: as it would show it on opening)
+  const d = hooks.display ? hooks.display(path) : null, look = !d && hooks.look ? hooks.look() : null;
+  const o = hooks.overlays ? hooks.overlays() : null, enc = (v) => encodeURIComponent(JSON.stringify(v));
+  return `/api/results/cell?path=${encodeURIComponent(path)}&frame=${frame}&cell=${cell}&size=264&z=${z}`
+    + `${d ? `&display=${enc(d)}` : ""}${look ? `&look=${enc(look)}` : ""}${o ? `&overlays=${enc(o)}` : ""}`;
+}
+function setCardZ(z) {  // a slice (clamped), or "mip"
+  const s = R.sel;
+  if (!s) return;
+  const n = slicesOf(s.path);
+  if (n < 2) return;
+  if (z === "mip") CZ.mode = "mip";
+  else { CZ.mode = "slice"; CZ.z = Math.max(0, Math.min(n - 1, z)); }
+  drawCell();
+}
+function stepZ(d) {
+  const s = R.sel;
+  if (!s || slicesOf(s.path) < 2) return false;
+  if (CZ.mode !== "slice" || typeof CZ.z !== "number") return false;
+  const z = Math.max(0, Math.min(slicesOf(s.path) - 1, CZ.z + d));
+  if (z === CZ.z) return false;
+  setCardZ(z); return true;
 }
 let play = 0;
 function stopPlay() { if (play) { clearInterval(play); play = 0; } }
@@ -1129,19 +1161,49 @@ function drawCell() {
     return;
   }
   const c = R.cells, i = s.row, rows = s.key ? index().tracks.get(s.key) || [i] : [i], k = rows.indexOf(i);
-  const frames = R.timelapse ? maxOf(c.frame) : 1;
+  const frames = R.timelapse ? maxOf(c.frame) : 1, slices = slicesOf(s.path);
+  const of = s.key || `${s.path}|${s.frame}|${s.cell}`;
+  if (slices > 1 && CZ.mode === null) {  // as the viewer shows it: the projection, or its slice of this image
+    const v = hooks.view ? hooks.view(s.path) : null;
+    CZ.mode = v && v.mode === "slice" ? "slice" : "mip"; CZ.z = v && typeof v.z === "number" ? v.z : "cell"; CZ.of = of;
+  }
+  if (CZ.of !== of) { CZ.of = of; if (!s.key || typeof CZ.z !== "number") CZ.z = "cell"; }  // another cell: its own slice
   head.append(el("span", { class: "muted small", textContent: s.track ? ` track ${s.track}` : ` ${c.cell[i]}` }),
     el("button", { class: "gp-btn gp-x cc-close", textContent: "×", title: "Clear the selection (Esc)", onclick: clearSelection }));
   const pic = el("div", { class: "cc-pic" }), img = el("img", { alt: `cell ${c.cell[i]}` });
   pic.append(img);
   const shown = card.querySelector(".cc-pic img");  // the picture of before stays until the new one is there
   if (shown && shown.src) { img.src = shown.src; img.style.opacity = "0.6"; }
-  picture(pictureUrl(s.path, s.frame, s.cell)).then((u) => { if (R.sel === s) { img.src = u; img.style.opacity = ""; } })
-    .catch((e) => { if (R.sel === s) pic.replaceChildren(el("p", { class: "hint small", textContent: `No picture: ${e.message}.` })); });
+  const zAsked = cardZ(s.path);
+  picture(pictureUrl(s.path, s.frame, s.cell)).then((p) => {
+    if (R.sel !== s) return;
+    img.src = p.u; img.style.opacity = "";
+    if (zAsked === "cell" && CZ.mode === "slice" && CZ.z === "cell" && p.z >= 0) { CZ.z = p.z; syncZ(); }
+  }).catch((e) => { if (R.sel === s) pic.replaceChildren(el("p", { class: "hint small", textContent: `No picture: ${e.message}.` })); });
   for (const d of [1, 2, -1]) {  // the next frames of the track, ahead
     const j = rows[k + d];
     if (j !== undefined) picture(pictureUrl(c.path[j], c.frame[j], c.cell[j])).catch(() => {});
   }
+  if (slices > 1 && CZ.mode === "slice" && typeof CZ.z === "number") {  // the slices next to it, ahead
+    for (const d of [1, -1, 2, -2]) if (CZ.z + d >= 0 && CZ.z + d < slices) picture(pictureUrl(s.path, s.frame, s.cell, CZ.z + d)).catch(() => {});
+  }
+  pic.addEventListener("wheel", (e) => {  // the mouse wheel over the picture steps through the slices
+    if (slices < 2 || CZ.mode !== "slice" || e.ctrlKey) return;
+    if (stepZ(e.deltaY > 0 ? 1 : -1)) e.preventDefault();
+  }, { passive: false });
+  const zNum = typeof CZ.z === "number" ? CZ.z : 0, zLabel = el("span", { class: "muted small cc-zl" });
+  const zRange = el("input", { type: "range", min: 0, max: slices - 1, value: zNum, disabled: CZ.mode !== "slice", "aria-label": "Slice",
+    oninput: (e) => setCardZ(+e.target.value) });
+  const syncZ = () => {
+    zRange.value = typeof CZ.z === "number" ? CZ.z : 0;
+    zLabel.textContent = CZ.mode === "slice" ? (typeof CZ.z === "number" ? `z ${CZ.z + 1}/${slices}` : `z …/${slices}`) : "";
+  };
+  syncZ();
+  const zrow = slices > 1 ? el("div", { class: "cc-frames cc-z" },
+    el("button", { class: `gp-btn${CZ.mode === "mip" ? " on" : ""}`, textContent: "Max", title: "The max projection (P switches)", onclick: () => setCardZ("mip") }),
+    el("button", { class: `gp-btn${CZ.mode === "slice" ? " on" : ""}`, textContent: "Slice", title: "One slice: ↑ ↓ or the mouse wheel over the picture step through them (P switches)",
+      onclick: () => { if (typeof CZ.z === "number") setCardZ(CZ.z); else { CZ.mode = "slice"; drawCell(); } } }),
+    zRange, zLabel) : null;
   const stepper = rows.length > 1 ? el("div", { class: "cc-frames" },
     el("button", { class: "gp-btn", textContent: "◀", title: "The frame before (←)", disabled: k <= 0, onclick: () => stepFrame(-1) }),
     el("button", { class: "gp-btn", textContent: play ? "❚❚" : "▶", title: play ? "Stop" : "Play the frames of the track", onclick: togglePlay }),
@@ -1176,7 +1238,7 @@ function drawCell() {
     });
     trace = el("div", {}, el("div", { class: "muted small", style: "margin-top:6px", textContent: cap(label("cells", col)) }), cv);
   }
-  put(card, head, pic, stepper, trace, table,
+  put(card, head, pic, zrow, stepper, trace, table,
     el("div", { class: "row", style: "margin-top:8px" },
       el("button", { class: "primary", textContent: "Open in viewer", title: "Show this cell on the Analyze page, in this frame", onclick: () => openRow(c, i) })));
 }

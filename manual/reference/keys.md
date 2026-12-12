@@ -6,7 +6,7 @@ all of them under **Keys** at the top of the Analyze page.
 | Key | What it does |
 |---|---|
 | ++s++ | Segment nuclei (or Segment cells): the nuclei or cells only, without the foci |
-| ++a++ | Preview this image |
+| ++a++ | Analysis preview |
 | ++l++ | Live on or off |
 | ++1++ … ++9++ | show or hide channel 1 to 9 |
 | ++c++ | Cells overlay |

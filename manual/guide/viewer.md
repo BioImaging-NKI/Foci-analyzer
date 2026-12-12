@@ -16,7 +16,7 @@ resolution that the zoom needs.
 - The buttons after **View** change only what the viewer shows, not the analysis.
 - **Slice** and **Max projection** (++p++ switches): one Z slice or the brightest value over Z. A stack opens
   on its middle slice. When the foci are detected on a projection, the viewer shows that projection after
-  **Preview this image**; for extended depth of focus or sum a third button shows it.
+  **Analysis preview**; for extended depth of focus or sum a third button shows it.
 - Under the viewer, a stack has a **Z** slider (++arrow-up++ and ++arrow-down++, or ++comma++ and ++period++)
   for the slice, and a time-lapse a **T** slider (++arrow-left++ and ++arrow-right++, or ++bracket-left++ and
   ++bracket-right++) for the time frame, with a play button (++space++) that steps through the frames (four per
@@ -25,7 +25,7 @@ resolution that the zoom needs.
   ++bracket-left++ and ++bracket-right++ step through the slices. The handle of each slider is one slice or frame wide. The Z slider is dimmed in a projection.
   Each time frame is analyzed on its own: a frame that **Analyze all images** analyzed with the current
   settings is shown from the results folder; otherwise, with **Live** on, a frame you move to is analyzed as soon
-  as the image has been previewed in the viewer, or press **Preview this frame** (++a++) for it.
+  as the image has been previewed in the viewer, or press **Analysis preview** (++a++) for it.
 - **Raw**, **Deconvolved** and **Filtered** (++r++ switches), in the order the analysis makes them. A view that
   does not exist yet is gray, in italics; a click computes it: *Deconvolved* only deconvolves the shown image
   (no cells, no foci), *Filtered* analyzes it. *Deconvolved* is there when *Deconvolve the foci channels* is on
