@@ -92,6 +92,17 @@ edge of the new part are left out, as with *Remove objects on the image edge*). 
 those of the whole image, because the noise is estimated in that part only. **Analyze all images** always
 uses whole images.
 
+Outside the dashed frame the viewer keeps showing what a preview of the whole image found before (the nuclei or
+cells, and the deconvolved and filtered channels), as long as their settings are the same; foci are found only
+inside the frame. Clicking a cell outside the frame says so: preview the whole image to analyze it.
+
+Changing a setting analyzes only what depends on it. *Cell border shift*, for example, does not segment the
+nuclei again, and does not deconvolve or filter again; settings of a method that is not chosen change nothing.
+The nuclei or cells of a whole-image preview are saved in the results folder (`.segmentation`), so they are
+also used after a restart and by **Analyze all images**. A deconvolution that took 10 s or more is kept on disk
+(see [Kept deconvolutions](settings-page.md#program)), so the same image is not deconvolved again with the same
+settings.
+
 Before it starts, **Analyze all images** checks for what would make the analysis useless, and asks whether to go on
 when it finds something: a network that is not installed, a labels folder that is not set, a results folder that
 cannot be written, a channel used twice, and, in the first image of every condition, a channel the image does not

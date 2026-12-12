@@ -800,20 +800,24 @@ function layersFor(z, ahead) {
   }
   return layers;
 }
+// the cells of the whole frame shown around an analyzed part are numbered from here (server.App.AROUND)
+const AROUND = 1e6;
 // outlines as polygons, asked once per plane; until they are there the previous ones stay
 function polysKey(kind, extra, z) {
   // the outlines of the cells follow the segmentation only; the rest (foci, reach) every analysis
   const pk = kind === "cells" && V.preview.seg_key ? V.preview.seg_key : V.preview.key;
   return [`${kind + extra}|${z}|${pk}|${V.id}|${V.t}`, `${pk}|${V.id}|${V.t}`];
 }
-// Smooth outlines that can be drawn in plane z (else the outlines along the pixels stand in: a new frame shows
-// its outlines at once, the smooth ones follow)
+// Smooth outlines that can be drawn in plane z (else the outlines along the pixels stand in: a new frame, slice or
+// projection shows its outlines at once, the smooth ones follow). Never those of another plane: in a stack those
+// are other foci.
 function polysThere(kind, extra, z) {
   if (!V.preview) return false;
-  const [k, same] = polysKey(kind, extra, z), prev = V.polysPrev[kind + extra];
-  return !!V.polys[k] || (z === shownZ() && !!prev && prev.same === same);
+  return !!V.polys[polysKey(kind, extra, z)[0]];
 }
-function polys(kind, extra = "") {
+// stand: until they are there, those of another plane of the same analysis (for what has no outline along the
+// pixels to stand in: the selected and removed cells, the numbers, the distance outside cells)
+function polys(kind, extra = "", stand = false) {
   const z = shownZ(), name = kind + extra, [k, same] = polysKey(kind, extra, z);
   const have = V.polys[k];
   if (have === undefined) {
@@ -821,25 +825,24 @@ function polys(kind, extra = "") {
     const id = V.id;
     api(`/api/contours?kind=${kind}${extra}&path=${encodeURIComponent(V.id)}&t=${V.t}&z=${z}`).then((r) => r.arrayBuffer())
       .then((b) => { if (id === V.id) { V.polys[k] = parsePolys(b); if ($("smooth").checked) syncLayers(); else syncShapes(); } })
-      .catch((e) => {
+      .catch((e) => {  // too many objects in this plane: the outlines along the pixels stay (smooth stays on for other planes)
         V.polys[k] = false;
-        if (kind !== "cells" && $("smooth").checked) { $("smooth").checked = false; status(`${e.message}: outlines along the pixels`, true); syncLayers(); }
+        if (kind !== "cells" && $("smooth").checked) { status(`${e.message} in this plane: outlines along the pixels`, true); syncLayers(); }
       });
   }
-  // until they are there: those of another slice of the same analysis (not of an analysis before: elsewhere)
   const prev = V.polysPrev[name];
   if (have) V.polysPrev[name] = { same, polys: have };
-  return have || (prev && prev.same === same ? prev.polys : null);
+  return have || (stand && prev && prev.same === same ? prev.polys : null);
 }
 function syncShapes() {
   const p = V.preview;
   if (!p || !V.info) { viewer.shapes = []; viewer.numbers = null; viewer.requestDraw(); return; }
   const smooth = $("smooth").checked, cellsOn = $("show-cells").checked, removed = new Set(p.removed || []);
   // smooth: the nuclei or cells as splines (their steps rounded off), the foci along their pixels, smoothed
-  const cells = smooth ? polys("cells", "&spline=1") : polys("cells"), sh = [];
-  if (p.outside !== 0 && cellsOn) sh.push({ polys: polys("reach", smooth ? "&spline=1" : ""), stroke: "rgba(215,215,215,.8)", width: 1, dash: [4, 3], on: true });
+  const extra = smooth ? "&spline=1" : "", cells = polys("cells", extra, true), sh = [];
+  if (p.outside !== 0 && cellsOn) sh.push({ polys: polys("reach", extra, true), stroke: "rgba(215,215,215,.8)", width: 1, dash: [4, 3], on: true });
   if (smooth) {
-    sh.push({ polys: cells, stroke: "rgba(255,255,255,.85)", width: 1.3, on: cellsOn });
+    sh.push({ polys: polys("cells", extra), stroke: "rgba(255,255,255,.85)", width: 1.3, on: cellsOn });
     p.channels.forEach((ch) => {
       const col = fociColor(ch.channel);
       sh.push({ polys: polys("foci", `&ch=${ch.channel}`), stroke: hex(col), width: 1.2, halo: 1.4, fill: rgba(col, 0.35),
@@ -853,7 +856,8 @@ function syncShapes() {
   viewer.shapes = sh;
   // in a tracked time-lapse the number of a cell is its track, so it stays the same from frame to frame
   const tr = hasTracks() ? new Map(p.table.cell.map((c, i) => [c, p.table.track[i]])) : null;
-  viewer.numbers = { on: $("show-numbers").checked, polys: cells, removed, text: tr ? (id) => (tr.get(id) ? String(tr.get(id)) : "") : null };
+  viewer.numbers = { on: $("show-numbers").checked, polys: cells, removed,
+    text: (id) => (id >= AROUND ? "" : tr ? (tr.get(id) ? String(tr.get(id)) : "") : String(id)) };
   syncTracks();
   viewer.requestDraw();
 }
@@ -1133,6 +1137,7 @@ viewer.onclick = (x, y, e) => {
   const cells = polys("cells");  // the cell under the click; else the nearest center
   let id = 0;
   if (cells) id = (cells.find((poly) => inside(poly, x, y)) || {}).id || 0;
+  if (id >= AROUND) { selectCell(0, null); status("This cell lies outside the analyzed part (the dashed frame): preview the whole image to analyze it", true); return; }
   else {
     const k = p.binning / p.pixel_size; let bestD = Infinity;
     p.table.cell.forEach((c, i) => {
@@ -1937,6 +1942,10 @@ async function loadProgram(change) {
     envRedraw = () => $("env-finder")?.replaceWith(envFinder(p, inputs, apply));
     general.style.width = "100%";
     renderBioformats(p);
+    const gb = (b) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.round(b / 1e6)} MB`);
+    $("kept-info").textContent = `Kept deconvolutions: ${gb(p.kept.bytes)} of at most ${gb(p.kept.limit)}`;
+    $("kept-info").title = p.kept.folder;
+    $("kept-clear").disabled = !p.kept.bytes;
     $("program-about").replaceChildren(el("b", { textContent: `Foci Analyzer ${p.version}` }), p.build ? ` (${p.build})` : "",
       ` · Python ${p.app_python} · the window keeps its state in ${p.home}`);
     status("");
@@ -2293,3 +2302,7 @@ initResults({
   addEventListener("pageshow", (e) => { if (e.persisted) alive(); });  /* back from the browser's page cache */
   document.addEventListener("resume", alive);  /* unfrozen */
 })();
+
+$("kept-clear").onclick = async () => {
+  try { const r = await (await api("/api/program/clear-kept", {})).json(); status(`Removed the kept deconvolutions (${Math.round(r.freed / 1e6)} MB)`); loadProgram(); } catch (e) { status(e.message, true); }
+};

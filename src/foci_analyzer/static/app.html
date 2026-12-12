@@ -226,6 +226,11 @@
       <label><input type="checkbox" id="opt-window"> Open Foci Analyzer in a window of its own</label>
       <span class="help" data-help="On: Foci Analyzer starts in a window of its own (Edge or Chrome as an app window, without tabs or address bar), like a normal program. Off: in a tab of your browser. Takes effect the next time Foci Analyzer starts. Needs Edge or Chrome; otherwise it opens in a tab."></span>
     </div>
+    <div class="row">
+      <span id="kept-info">Kept deconvolutions</span>
+      <button id="kept-clear">Clear</button>
+      <span class="help" data-help="A deconvolution of a large stack takes minutes. Foci Analyzer keeps the deconvolved images on disk (at most 10 GB, never when the disk has less than 5 GB free; the ones used longest ago go first), so that changing a setting after the deconvolution (the cell border shift, the threshold, the foci size), a restart, or Analyze all images afterwards does not deconvolve again. Clear removes them; nothing else changes."></span>
+    </div>
     <div id="program-about"></div>
   </section>
   <section class="card">

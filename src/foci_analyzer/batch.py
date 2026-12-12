@@ -102,11 +102,26 @@ def part_fingerprint(entry: ImageEntry, s: config.Settings, removed: pd.DataFram
     return _fingerprint(config.to_dict(s), _file(entry), mine, bool(labels), images or False)
 
 
-def segmentation_fingerprint(entry: ImageEntry, s: config.Settings) -> str | None:
-    """What the nuclei or cells of an image depend on (None: not kept, as labels from files are read anyway)."""
+def segmentation_fingerprint(entry: ImageEntry, s: config.Settings, before_b19: bool = False) -> str | None:
+    """What the nuclei or cells of an image depend on (None: not kept, as labels from files are read anyway): the
+    settings of Image and of the chosen method. before_b19: as made up to 2.0.0b18, with all settings of
+    Nuclei / cells (those of other methods too), so that segmentations kept then are still found."""
     if s.segmentation.method == "labels from file" or not (s.image.cell_channel or s.image.nuclei_channel):
         return None
-    return _fingerprint(config.to_dict(s)["image"], config.to_dict(s)["segmentation"], _file(entry), _network(s))
+    seg = config.to_dict(s)["segmentation"] if before_b19 else config.used(s.segmentation)
+    return _fingerprint(config.to_dict(s)["image"], seg, _file(entry), _network(s))
+
+
+def find_segmentation(folder: str | Path, entry: ImageEntry, s: config.Settings) -> tuple[list, list] | None:
+    """The kept nuclei or cells of an image (labels per frame, notes per frame) that fit these settings, or None."""
+    if not folder:
+        return None
+    for old in (False, True):
+        fp = segmentation_fingerprint(entry, s, old)
+        found = load_segmentation(folder, entry.id, fp) if fp else None
+        if found:
+            return found
+    return None
 
 
 def _network(s: config.Settings) -> list:
@@ -176,6 +191,15 @@ def load_segmentation(folder: str | Path, image_id: str, fingerprint: str) -> tu
         return None
 
 
+def has_segmentation(folder: str | Path, image_id: str, fingerprint: str) -> bool:
+    """Whether a segmentation with this fingerprint is kept (without reading its labels)."""
+    try:
+        with np.load(_seg_path(folder, image_id)) as f:
+            return json.loads(bytes(f["meta"]).decode())["fingerprint"] == fingerprint
+    except (OSError, ValueError, KeyError):
+        return False
+
+
 def save_segmentation(folder: str | Path, image_id: str, fingerprint: str, labels: list, notes: list) -> None:
     path = _seg_path(folder, image_id)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -205,7 +229,7 @@ def analyze_image(entry: ImageEntry, s: config.Settings, compute_lock: threading
     remark = ""
     removed = curation.load(folder)  # cells removed by hand in the viewer
     seg_print = segmentation_fingerprint(entry, s) if folder else None
-    known = load_segmentation(folder, entry.id, seg_print) if seg_print else None
+    known = find_segmentation(folder, entry, s) if seg_print else None
     if known and len(known[0]) != info.frames:
         known = None
     segs, seg_notes = [], []

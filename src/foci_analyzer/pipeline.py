@@ -9,6 +9,7 @@ repeats the extents and measurements only.
 from __future__ import annotations
 
 import json
+import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field, replace
 from itertools import combinations
@@ -20,8 +21,8 @@ import tifffile
 from scipy import ndimage as ndi
 
 from . import analysis as an
-from . import deconvolution, models
-from .config import Settings
+from . import deconvolution, keep, models
+from .config import Settings, prepare_key, used
 from .io import ImageInfo
 from .stages import StageCache
 
@@ -138,6 +139,27 @@ class FrameResult:
     # a part inside this one cuts them from here instead of deconvolving again (server.App.frame)
     decon: dict = field(default_factory=dict)
     seg_key: str = ""  # of the segmentation: the same while only foci settings change (the viewer keeps the outlines)
+    # what the cells and per foci channel the deconvolved and filtered images depend on in the settings (not in the
+    # pixels): a part analyzed with other foci settings shows these of the whole frame around it when they agree
+    sigs: dict = field(default_factory=dict)
+
+
+DECON_GENERAL = ("deconvolve", "microscope", "iterations", "numerical_aperture", "immersion", "dimension")
+
+
+def view_signatures(s: Settings) -> dict:
+    """What the images the viewer shows of an analysis depend on in the settings (view_signatures of a part and of
+    the whole frame agree: the whole frame's cells, deconvolved and filtered images also hold around the part)."""
+    def sig(*parts):
+        return json.dumps(parts, sort_keys=True, default=str)
+    g = asdict(s.foci_general)
+    cells = sig(used(s.segmentation), asdict(s.image))
+    dec, filt = {}, {}
+    for fc in s.foci:
+        dec[fc.channel] = sig(prepare_key(s.image), {k: g[k] for k in DECON_GENERAL}, fc.channel, fc.emission)
+        filt[fc.channel] = sig(dec[fc.channel], cells, g["z_elongation"], g["detect_on"],
+                               {k: getattr(fc, k) for k in ("method", "size", "size_max", "filter", "threshold_scope")})
+    return {"cells": cells, "deconvolved": dec, "filtered": filt}
 
 
 def _prepare(data: np.ndarray, info: ImageInfo, s: Settings):
@@ -256,8 +278,16 @@ def _deconvolved(cache: StageCache, k_prep: str, data: np.ndarray, info: ImageIn
     def run_decon(ch=fc.channel):
         if known and did in known:
             return known[did]
+        name = keep.key(data[ch - 1], did)  # kept on disk from before (a restart, another setting, the batch)
+        kept = keep.get(name)
+        if kept is not None:
+            return kept
+        start = time.perf_counter()
         k = deconvolution.psf(optics, cal.pixel_size, cal.z_spacing, data.shape[1])
-        return deconvolution.deconvolve(data[ch - 1], k, its, stop=lambda: cache.canceled, progress=cache.report)
+        out = deconvolution.deconvolve(data[ch - 1], k, its, stop=lambda: cache.canceled, progress=cache.report)
+        if time.perf_counter() - start >= keep.MIN_SECONDS:
+            keep.put(name, *out)
+        return out
 
     k_dec, (dstack, where) = cache.run(
         "deconvolve", {"ch": fc.channel, "optics": asdict(optics), "it": its}, (k_prep,), run_decon,
@@ -294,7 +324,7 @@ def analyze_frame(cache: StageCache, image_key: str, data: np.ndarray, info: Ima
         s = replace(s, foci_general=replace(s.foci_general, dimension="3D"))
         remarks.append("the cells are segmented in 3D, so the foci are detected in 3D as well")
     steps = 3 if segment_only else 1 + len(s.foci) if deconvolve_only else 2 + 3 * len(s.foci) + (0 if only_candidates else 2)
-    k_prep, (data, cal, border) = cache.run("prepare", asdict(s.image) | {"k": "p"}, (image_key,),
+    k_prep, (data, cal, border) = cache.run("prepare", prepare_key(s.image) | {"k": "p"}, (image_key,),
                                             lambda: _prepare(data, info, s), "Preparing the image", (1, steps))
     if deconvolve_only:
         channels = []
@@ -315,7 +345,7 @@ def analyze_frame(cache: StageCache, image_key: str, data: np.ndarray, info: Ima
         empty = pd.DataFrame()
         return FrameResult(f"{k_prep}|deconvolved", cal, s.image.xy_binning, border,
                            np.zeros((1, *data.shape[-2:]), np.int32), channels, empty, empty, remarks, decon=found)
-    seg_params = asdict(s.segmentation) | {"n": s.image.nuclei_channel, "c": s.image.cell_channel}
+    seg_params = used(s.segmentation) | {"n": s.image.nuclei_channel, "c": s.image.cell_channel}
     what = "cells" if s.image.cell_channel else "nuclei"
     known = labels
     k_seg, (labels, seg_notes) = cache.run(

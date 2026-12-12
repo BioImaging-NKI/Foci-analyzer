@@ -352,3 +352,21 @@ def load(path: Path) -> Settings:
 def save(s: Settings, path: Path) -> None:
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     Path(path).write_text(tomli_w.dumps(to_dict(s)), encoding="utf-8")
+
+
+def used(group) -> dict:
+    """The settings of a group (a dataclass) that are used with its other values: without those that only apply
+    to another choice (their `when` does not hold, or their `off_when` does). What a stage of the analysis depends
+    on, so that changing a setting the chosen method does not use repeats nothing."""
+    from dataclasses import fields as _fields
+    values = {f.name: getattr(group, f.name) for f in _fields(group)}
+
+    def holds(cond: dict | None) -> bool:
+        return bool(cond) and all(values.get(k) in v for k, v in cond.items())
+    return {f.name: values[f.name] for f in _fields(group)
+            if (not f.metadata.get("when") or holds(f.metadata["when"])) and not holds(f.metadata.get("off_when"))}
+
+
+def prepare_key(image) -> dict:
+    """What preparing an image depends on (Image settings): not the nuclei and cell channel."""
+    return {"crop_border": image.crop_border, "xy_binning": image.xy_binning}

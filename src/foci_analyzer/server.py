@@ -38,6 +38,7 @@ from . import (
     experiment,
     export,
     finder,
+    keep,
     models,
     pipeline,
     report,
@@ -87,7 +88,7 @@ def _env_stamp(py: str) -> list:
 
 def home() -> Path:
     """Where the window keeps its last settings and experiment."""
-    return Path(os.environ.get("FOCI_ANALYZER_HOME") or Path.home() / ".foci_analyzer")
+    return keep.home()
 
 
 class ApiError(Exception):
@@ -174,6 +175,7 @@ class App:
         self._ranges: dict[tuple, dict] = {}
         # the cells of parts of images segmented before: (image, frame, settings, x, y) -> (labels, border, binning)
         self._segs: OrderedDict[tuple, tuple] = OrderedDict()
+        self._whole: OrderedDict[tuple, pipeline.FrameResult] = OrderedDict()  # last result of each whole frame
         # deconvolutions of parts (or the whole image), for a part inside them: (image, t, settings, x, y) ->
         # ({decon_id: (stack, where)}, border). Few: the stacks are large (they are in the stage cache as well)
         self._decs: OrderedDict[tuple, tuple] = OrderedDict()
@@ -275,7 +277,8 @@ class App:
                 "default_python": models.default_python(), **self.program, "networks": rows, "installed": models.installed(), "gpu_ready": models.gpu_ready(),
                 "can_install": bool(self._installer()), "install": self.install, "upgrades": self.upgrades,
                 "bioformats": {"installed": bioformats.installed(), "python": bioformats.python(),
-                               "version": None if busy else bioformats.version()}}
+                               "version": None if busy else bioformats.version()},
+                "kept": {"bytes": keep.used_bytes(), "limit": keep.limit(), "folder": str(keep.folder())}}
 
     # ---- installing a network from the Preferences page (installer/install.py --networks-only)
     @staticmethod
@@ -665,12 +668,15 @@ class App:
             x0, y0, x1, y1 = max(0, x0), max(0, y0), min(im.info.width, x1), min(im.info.height, y1)
             if x1 - x0 < 32 or y1 - y0 < 32:
                 raise ApiError("the visible part of the image is too small to analyze")
-        seg_key = (image_id, t, json.dumps(asdict(settings.segmentation) | asdict(settings.image), sort_keys=True,
+        seg_key = (image_id, t, json.dumps(config.used(settings.segmentation) | asdict(settings.image), sort_keys=True,
                                            default=str))
         known, (x0, y0) = self._known_cells(seg_key, x0, y0, x1, y1, im.info, settings)
-        dec_key = (image_id, t, json.dumps(asdict(settings.image), sort_keys=True, default=str))
+        if known is None and not deconvolve_only and self._kept_cells(image_id, t, seg_key, im.info, settings):
+            known, (x0, y0) = self._known_cells(seg_key, x0, y0, x1, y1, im.info, settings)
+        dec_key = (image_id, t, json.dumps(config.prepare_key(settings.image), sort_keys=True, default=str))
         decons, (x0, y0) = self._known_decon(dec_key, x0, y0, x1, y1, settings, moveable=known is None)
-        if (x0, y0, x1, y1) != (0, 0, im.info.width, im.info.height):
+        whole = (x0, y0, x1, y1) == (0, 0, im.info.width, im.info.height)
+        if not whole:
             data, key, offset = data[:, :, y0:y1, x0:x1], f"{key}|{x0},{y0},{x1},{y1}", (x0, y0)
         try:
             with self.compute_lock:
@@ -679,27 +685,81 @@ class App:
         except ValueError as e:
             raise ApiError("stopped" if self.cache.canceled else str(e)) from e
         r.offset = offset
+        r.sigs = pipeline.view_signatures(settings)
         if known is None and not deconvolve_only:
             with self.lock:
                 self._segs[seg_key + (x0, y0)] = (r.labels, r.border, r.binning)
                 while len(self._segs) > 8:
                     self._segs.popitem(last=False)
+            if whole:
+                self._keep_cells(image_id, settings, r, im.info)
         if r.decon and not decons:  # deconvolved here: parts inside this one take it from here
             with self.lock:
                 self._decs[dec_key + (x0, y0)] = (r.decon, r.border)
                 while len(self._decs) > 2:
                     self._decs.popitem(last=False)
         if not only_candidates:
-            self._keep(image_id, t, r, None)
+            self._keep(image_id, t, r, None, whole)
         return r
 
+    def _kept_cells(self, image_id: str, t: int, seg_key: tuple, info, s) -> bool:
+        """The nuclei or cells of this frame as an analysis in the results folder found them with these settings
+        (its `.segmentation`), made known like a segmentation of the whole frame: changing a foci setting of an
+        image analyzed before does not segment again. True when found."""
+        folder = self.results_folder()
+        if not folder or (seg_key + (0, 0)) in self._segs:
+            return False
+        try:
+            found = batch.find_segmentation(folder, self.entry(image_id), s)
+        except ApiError:
+            return False
+        if not found or t >= len(found[0]):
+            return False
+        lab, (n, b) = found[0][t], (s.image.xy_binning, s.image.crop_border)
+        b = b if b and min(info.height, info.width) > 2 * b + 8 else 0
+        if lab.ndim != 3 or lab.shape[1:] != ((info.height - 2 * b) // n, (info.width - 2 * b) // n):
+            return False
+        with self.lock:
+            self._segs[seg_key + (0, 0)] = (lab, b, n)
+            while len(self._segs) > 8:
+                self._segs.popitem(last=False)
+        return True
+
+    def _keep_cells(self, image_id: str, s, r: pipeline.FrameResult, info) -> None:
+        """A segmentation of a whole single image goes to the results folder (`.segmentation`, in the background),
+        so that Analyze all images and a later preview take it instead of segmenting again."""
+        folder = self.results_folder()
+        if not folder or info.frames != 1 or not (s.image.cell_channel or s.image.nuclei_channel):
+            return
+        try:
+            entry = self.entry(image_id)
+        except ApiError:
+            return
+        fp = batch.segmentation_fingerprint(entry, s)
+        if not fp or batch.has_segmentation(folder, image_id, fp):
+            return
+        notes = [n for n in r.remarks if n.startswith(("nuclei: ", "cells: "))]
+
+        def go():
+            try:
+                batch.save_segmentation(folder, image_id, fp, [r.labels], [notes])
+            except OSError:
+                pass  # only a help
+        threading.Thread(target=go, daemon=True, name="keep-cells").start()
+
     # ---- the frames the viewer shows (self.last): the shown one, the ones before, and those read ahead
-    def _keep(self, image_id: str, t: int, r: pipeline.FrameResult, stamp: tuple | None) -> None:
+    def _keep(self, image_id: str, t: int, r: pipeline.FrameResult, stamp: tuple | None, whole: bool = True) -> None:
         """Frame t is shown or read ahead: kept, the oldest go. stamp: what a frame from the results folder was read
-        for (None: analyzed here)."""
+        for (None: analyzed here). whole: of the whole frame (not a part): a part analyzed later shows its cells and
+        images around it (_context)."""
         with self.lock:
             self.last[(image_id, t)] = r
             self.last.move_to_end((image_id, t))
+            if whole:
+                self._whole[(image_id, t)] = r
+                self._whole.move_to_end((image_id, t))
+                while len(self._whole) > 2:
+                    self._whole.popitem(last=False)
             if stamp is None:
                 self._stamps.pop((image_id, t), None)
             else:
@@ -1031,6 +1091,7 @@ class App:
             r = export.load_store(export.store_path(self.results.folder or meta.get("folder", ""), image_id), t, cells, foci)
         except (OSError, ValueError, KeyError):
             return None
+        r.sigs = pipeline.view_signatures(self.settings)
         return curation.apply(r, curation.points(self.removed_table(), image_id, t))
 
     def preview(self, body: dict) -> dict:
@@ -1203,6 +1264,53 @@ class App:
             return _grown(r, float(q.get("d", 0)))
         raise ApiError("no such overlay")
 
+    @staticmethod
+    def _small(r: pipeline.FrameResult, kind: str, q: dict, z) -> np.ndarray:
+        """The plane z (or the projection) of an overlay, in the grid of the analysis."""
+        lab = App._overlay_labels(r, kind, q, z)
+        return lab[0] if lab.shape[0] == 1 else (lab[z] if isinstance(z, int) else lab.max(0))
+
+    AROUND = 1_000_000  # the cells of the whole frame around a part are numbered from here (never selected)
+
+    def _context(self, image_id: str, t: int, r: pipeline.FrameResult, kind: str, q: dict):
+        """For a part (the visible part analyzed after a change of a foci setting): the last analysis of the whole
+        frame, when the overlay `kind` (cells, deconvolved or filtered image) is the same there; else None. Then the
+        viewer shows the nuclei and images around the part too, not only the part (the foci only in the part: they
+        follow the new settings)."""
+        if kind not in ("cells", "deconvolved", "filtered") or (kind == "cells" and q.get("by")):
+            return None
+        with self.lock:
+            base = self._whole.get((image_id, t))
+        if (base is None or base.key == r.key or not r.sigs or not base.sigs or base.binning != r.binning
+                or (r.offset == base.offset and r.labels.shape == base.labels.shape)):  # not a part of it
+            return None
+        if kind == "cells":
+            same = base.sigs["cells"] == r.sigs["cells"]
+        else:
+            ch = int(q.get("ch", 0) or 0)
+            same = r.sigs[kind].get(ch) is not None and base.sigs[kind].get(ch) == r.sigs[kind].get(ch)
+            has = next((c for c in base.channels if c.channel == ch), None)
+            same = same and has is not None and (has.deconvolved if kind == "deconvolved" else has.filtered) is not None
+        dy, dx = (r.offset[1] + r.border - base.offset[1] - base.border), (r.offset[0] + r.border - base.offset[0] - base.border)
+        return base if same and dy % r.binning == 0 and dx % r.binning == 0 and dy >= 0 and dx >= 0 else None
+
+    def _around(self, base: pipeline.FrameResult, r: pipeline.FrameResult, small: np.ndarray, kind: str, q: dict, z) -> np.ndarray:
+        """The plane of the part `small` inside that of the whole frame, in the grid of the whole frame. Cells: the
+        part's own, and around them (and where the part has none: cells on its edge are not in it) those of the
+        whole frame, numbered from AROUND."""
+        out = self._small(base, kind, q, z)
+        if kind == "cells":
+            out = np.where(out > 0, out.astype(np.int64) + self.AROUND, 0)
+        else:
+            out = out.copy()
+        i = (r.offset[1] + r.border - base.offset[1] - base.border) // r.binning
+        j = (r.offset[0] + r.border - base.offset[0] - base.border) // r.binning
+        h, w = min(small.shape[0], out.shape[0] - i), min(small.shape[1], out.shape[1] - j)
+        if h > 0 and w > 0:
+            part, there = small[:h, :w], out[i:i + h, j:j + w]
+            there[...] = np.where(part > 0, part, there) if kind == "cells" else part
+        return out
+
     def contours(self, q: dict) -> bytes:
         """The outlines of an overlay in one plane as polygons in image pixels, for smooth drawing: per object
         float32 [label, n, x1, y1, ..., xn, yn]."""
@@ -1221,14 +1329,17 @@ class App:
                 w.move_to_end(want)
                 while len(w) > 8:
                     w.popitem(last=False)
-        key = (r.key, kind, q.get("ch"), q.get("d"), "flat" if self._flat(r, kind, q) else z, spline)
+        base = self._context(q.get("path", ""), t, r, kind, q)
+        key = (r.key, kind, q.get("ch"), q.get("d"), "flat" if self._flat(r, kind, q) else z, spline,
+               base.key if base is not None else "")
         with self.lock:
             out = self._contours.get(key)
         if out is None:
-            lab = self._overlay_labels(r, kind, q, z)
-            small = lab[0] if lab.shape[0] == 1 else (lab[z] if isinstance(z, int) else lab.max(0))
+            small = self._small(r, kind, q, z)
+            if base is not None:  # a part: with the cells of the whole frame around it
+                small, r = self._around(base, r, small, kind, q, z), base
             # reach: one outline per grown cell, so where two meet shows which cell a focus counts for
-            if len(np.unique(small)) > 40001:
+            if len(np.unique(small)) > 120001:
                 raise ApiError("too many objects for smooth outlines", 413)
             parts, shift = [], np.array([r.offset[0] + r.border, r.offset[1] + r.border], np.float32)
             for i, pts in export._contours(small):
@@ -1249,13 +1360,15 @@ class App:
         t, z, level = self._plane_args(q, im.info)
         r = self.shown(q.get("path", ""), t)
         kind = q.get("kind", "cells")
+        base = self._context(q.get("path", ""), t, r, kind, q)
         key = (r.key, kind, q.get("ch"), q.get("col"), q.get("lo"), q.get("hi"), q.get("pair"), q.get("fit"), q.get("by"), len(r.removed),
-               "flat" if self._flat(r, kind, q) else z)
+               "flat" if self._flat(r, kind, q) else z, base.key if base is not None else "")
         with self.lock:
             plane = self._planes.get(key)
         if plane is None:
-            lab = self._overlay_labels(r, kind, q, z)
-            small = lab[0] if lab.shape[0] == 1 else (lab[z] if isinstance(z, int) else lab.max(0))
+            small = self._small(r, kind, q, z)
+            if base is not None:  # a part: with the cells or images of the whole frame around it
+                small, r = self._around(base, r, small, kind, q, z), base
             if r.binning > 1:
                 small = np.repeat(np.repeat(small, r.binning, 0), r.binning, 1)
             plane = np.zeros((im.info.height, im.info.width), "<u2")
@@ -2113,6 +2226,7 @@ def make_handler(app: App):
                 "/api/program/install": lambda: app.install_network(body),
                 "/api/program/upgrades": lambda: app.check_upgrades(body),
                 "/api/program/search": lambda: app.search_envs(body),
+                "/api/program/clear-kept": lambda: {"freed": keep.clear()},
                 "/api/experiment/find": lambda: finder.existing(body.get("paths") or []) if body.get("paths")
                 else finder.find(body.get("files") or [], body.get("hints") or [], home()),
                 "/api/update/check": lambda: app.check_updates(),

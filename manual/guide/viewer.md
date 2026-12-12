@@ -104,7 +104,9 @@ choice.
   Zoomed out, outlines smaller than about 2 screen pixels are left out (the foci markers still show them).
   In a new frame or slice the outlines along the pixels show at once, and the smooth ones replace them a moment
   later. In a time-lapse from the results folder, the frames next to the one shown are prepared in the
-  background, so stepping or playing through it shows their outlines without waiting.
+  background, so stepping or playing through it shows their outlines without waiting. With very many objects
+  in one plane (more than about 120,000, for example foci in a projection of a large stack) that plane keeps the
+  outlines along the pixels, and the status bar says so.
 - **Colocalization** (++o++): colocalizing foci get a white outline with a black edge; where foci of two
   channels lie on top of each other is filled in the mix of their colors (green and red give yellow, as in a
   merged image). That fill appears from a zoom of 150%: further out it would hide the foci.

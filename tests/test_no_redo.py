@@ -1,0 +1,102 @@
+"""Changing a foci setting repeats only what depends on it: not the segmentation (also not after a restart: the
+results folder keeps it), not the deconvolution (kept on disk), and a part analyzed after the change shows the
+cells and images of the whole frame around it."""
+
+import numpy as np
+import tifffile
+
+from foci_analyzer import config, keep, pipeline
+from foci_analyzer.stages import StageCache
+from test_analysis import PX, ZS, settings, synthetic
+
+
+def test_settings_of_another_method_or_the_nuclei_channel_repeat_nothing():
+    data, info, _ = synthetic()
+    s = settings()
+    cache = StageCache()
+    pipeline.analyze_frame(cache, "k", data, info, s)
+    cache.computed.clear()
+    s.segmentation.flow_threshold = 1.2  # Cellpose only: the threshold method does not use it
+    s.segmentation.probability = 0.3  # StarDist and InstanSeg only
+    pipeline.analyze_frame(cache, "k", data, info, s)
+    assert cache.computed == []
+    s.foci_general.outside_distance = 1.0  # the cell border shift: no new segmentation or filtering
+    pipeline.analyze_frame(cache, "k", data, info, s)
+    assert "segment" not in cache.computed and "filter" not in cache.computed and "prepare" not in cache.computed
+    assert "grow" in cache.computed and "candidates" in cache.computed
+
+
+def test_used_settings():
+    s = config.Settings()
+    s.segmentation.method = "stardist"
+    u = config.used(s.segmentation)
+    assert "probability" in u and "flow_threshold" not in u and "threshold_factor" not in u
+    s.segmentation.method = "cellpose"
+    assert "flow_threshold" in config.used(s.segmentation)
+
+
+def test_deconvolution_kept_on_disk(tmp_path, monkeypatch):
+    monkeypatch.setenv("FOCI_ANALYZER_HOME", str(tmp_path))
+    rng = np.random.default_rng(1)
+    stack = rng.integers(0, 1000, (4, 40, 50)).astype(np.uint16)
+    name = keep.key(stack, "optics")
+    assert keep.get(name) is None
+    keep.put(name, stack.astype(np.float32) * 2, "processor")
+    arr, where = keep.get(name)
+    assert np.array_equal(arr, stack * 2.0) and where.startswith("processor")
+    assert keep.key(stack, "other optics") != name and keep.key(stack[:, 1:], "optics") != name
+    monkeypatch.setenv("FOCI_ANALYZER_CACHE_GB", "0")
+    assert keep.get(name) is None
+
+
+def _image(tmp_path):
+    data, _, _ = synthetic()
+    big = np.zeros((3, 5, 256, 320), data.dtype) + 20
+    big[:, :, :128, :160], big[:, :, 128:, 160:] = data, data  # four nuclei, two on each side
+    path = tmp_path / "one.tif"
+    tifffile.imwrite(path, big.transpose(1, 0, 2, 3), imagej=True, metadata={"axes": "ZCYX", "spacing": ZS, "unit": "micron"},
+                     resolution=(1 / PX, 1 / PX))
+    return path
+
+
+def test_kept_cells_and_the_whole_frame_around_a_part(tmp_path, monkeypatch):
+    monkeypatch.setenv("FOCI_ANALYZER_HOME", str(tmp_path / "home"))
+    from foci_analyzer.server import App
+    path = _image(tmp_path)
+    app = App()
+    app.set_conditions([{"name": "c", "folders": [str(path)], "pattern": "*", "recursive": False}], str(tmp_path / "out"))
+    image = app.images[0].id
+    s = config.to_dict(settings())
+    p = app.preview({"path": image, "settings": s})
+    assert p["cells"] == 4 and p["part"] is None
+    # the segmentation of the whole image went to the results folder (in the background)
+    for _ in range(100):
+        if list((tmp_path / "out" / ".segmentation").glob("*.npz")):
+            break
+        import time
+        time.sleep(0.05)
+    assert list((tmp_path / "out" / ".segmentation").glob("*.npz"))
+    # after a restart, another cell border shift: the nuclei come from the results folder
+    app2 = App()
+    app2.set_conditions([{"name": "c", "folders": [str(path)], "pattern": "*", "recursive": False}], str(tmp_path / "out"))
+    s["foci_general"]["outside_distance"] = 1.0
+    def no(*a, **k):
+        raise AssertionError("segmented again")
+    monkeypatch.setattr(pipeline, "_segment", no)
+    p2 = app2.preview({"path": image, "settings": s})
+    assert p2["cells"] == 4
+    # now only the top left part, with yet another border shift: the cells around it stay in the overlay
+    s["foci_general"]["outside_distance"] = 0.5
+    p3 = app2.preview({"path": image, "settings": s, "box": [0, 0, 150, 120]})
+    assert p3["part"] is not None
+    raw, w, h = app2.overlay({"path": image, "kind": "cells", "z": "mip"})
+    plane = np.frombuffer(raw, "<u2").reshape(h, w)
+    assert plane[:120, :150].any() and plane[140:, 170:].any()  # inside the part, and the cells of the whole frame
+    poly = np.frombuffer(app2.contours({"path": image, "kind": "cells", "z": "mip"}), "<f4")
+    ids, k = [], 0
+    while k < len(poly):
+        ids.append(int(poly[k])); k += 2 + 2 * int(poly[k + 1])
+    assert any(i < App.AROUND for i in ids) and any(i >= App.AROUND for i in ids)
+    raw, w, h = app2.overlay({"path": image, "kind": "foci", "ch": "2", "z": "mip"})
+    foci = np.frombuffer(raw, "<u2").reshape(h, w)
+    assert foci[:120, :150].any() and not foci[140:, 170:].any()  # the foci only in the part: they follow the change

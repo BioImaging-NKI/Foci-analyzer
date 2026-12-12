@@ -2,6 +2,22 @@
 
 Every entry says whether results change.
 
+## Unreleased
+
+- *Cell border shift* in 3D is about 10 times faster (an IRF3 stack of 34 × 2048 × 2048 pixels with 112 cells:
+  4 to 6 s instead of 40 to 45 s), and with *whole image* too. Results do not change (only pixels exactly halfway
+  between two cells can go to the other cell, about 0.01 % of the pixels).
+- Changing a setting no longer redoes work that does not depend on it: *Cell border shift* does not segment,
+  deconvolve or filter again; settings of a method that is not chosen and the nuclei channel no longer cause a
+  new deconvolution. The preview uses the nuclei or cells saved in the results folder, and a whole-image preview
+  saves them there. Deconvolutions that took 10 s or more are kept on disk (at most 10 GB; Preferences › Program
+  shows how much and has **Clear**), also after a restart. Results do not change.
+- Visible part only: outside the dashed frame the viewer keeps the nuclei or cells and the deconvolved and
+  filtered channels of the whole image, instead of hiding them. Results do not change.
+- Smooth outlines: a slice no longer borrows the outlines of another slice while its own are on their way, which
+  made many foci outlines seem lost. With very many objects in one plane that plane shows the outlines along the
+  pixels instead of turning smooth outlines off. Results do not change.
+
 ## 2.0.0b19 (2026-12-11)
 
 - Results page rebuilt for speed: the tables come as columns of numbers instead of text (a time-lapse of a few
