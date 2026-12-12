@@ -1,5 +1,6 @@
 """Sharing the networks of another environment (envs.py), and dropped files found on the disk (finder.py)."""
 
+import os
 import sys
 from pathlib import Path
 
@@ -95,3 +96,30 @@ def test_pasted_paths(tmp_path):
     (tmp_path / "x.tif").write_bytes(b"")
     r = finder.existing([f'"{tmp_path / "x.tif"}"', str(tmp_path / "nope.tif"), ""])
     assert r == {"found": [str(tmp_path / "x.tif")], "missing": [str(tmp_path / "nope.tif")]}
+
+
+def test_dropped_files_found_in_the_open_file_windows(tmp_path, monkeypatch):
+    """What is selected in an Explorer / Finder window, or in the folder it shows, wins: also far from the
+    experiment, and also when a file of the same name is near it."""
+    monkeypatch.setattr(Path, "home", lambda: tmp_path / "nobody")
+    share = tmp_path / "share" / "lab" / "2026"
+    (share / "plate1").mkdir(parents=True)
+    (share / "plate1" / "a.czi").write_bytes(b"a" * 4)
+    (share / "b.czi").write_bytes(b"b" * 6)
+    near = tmp_path / "near"
+    near.mkdir()
+    (near / "b.czi").write_bytes(b"b" * 6)  # the same name and size near the experiment
+    files = [{"name": "a.czi", "size": 4}, {"name": "b.czi", "size": 6}, {"name": "plate1", "dir": True}]
+    before = finder.find(files, [str(near / "x.tif")], tmp_path / "home")  # without the windows
+    assert "a.czi" in before["missing"] and set(before["ambiguous"]) == {"b.czi"}
+    shown = {"folders": [str(share)], "selected": [str(share / "plate1" / "a.czi"), str(share / "plate1") + os.sep]}
+    r = finder.find(files, [str(near / "x.tif")], tmp_path / "home", shown)
+    assert sorted(r["found"]) == sorted([str(share / "plate1" / "a.czi"), str(share / "b.czi"), str(share / "plate1")])
+    assert r["missing"] == [] and r["ambiguous"] == {}
+
+
+def test_file_windows_never_fail(monkeypatch):
+    def broken(*a, **k):
+        raise OSError("no shell")
+    monkeypatch.setattr(finder.subprocess, "run", broken)
+    assert finder.file_windows() == {"folders": [], "selected": []}

@@ -2765,7 +2765,8 @@ def make_handler(app: App):
                 "/api/program/search": lambda: app.search_envs(body),
                 "/api/program/clear-kept": lambda: {"freed": keep.clear()},
                 "/api/experiment/find": lambda: finder.existing(body.get("paths") or []) if body.get("paths")
-                else finder.find(body.get("files") or [], body.get("hints") or [], home()),
+                else finder.find(body.get("files") or [], body.get("hints") or [], home(), finder.windows_now()),
+                "/api/experiment/drag": lambda: finder.prefetch() or {},
                 "/api/update/check": lambda: app.check_updates(),
                 "/api/update/choice": lambda: app.update_choice(body),
                 "/api/update/start": lambda: app.start_update(),

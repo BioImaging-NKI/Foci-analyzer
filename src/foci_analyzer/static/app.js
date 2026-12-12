@@ -62,13 +62,20 @@ function pathsIn(text) {
     .filter((s) => /^([A-Za-z]:[\\/]|\\\\|\/)/.test(s));
 }
 // A drop: the browser gives the names and sizes of the files, not where they are; they are looked up by name
-// and size near the experiment's folders and in the folders chosen recently (finder.py on the server)
+// and size: first in what is selected or shown in the open Explorer / Finder windows, then near the
+// experiment's folders and in the folders chosen recently (finder.py on the server)
+let dragAsked = 0;
+document.addEventListener("dragenter", (e) => {  // ask the file windows now, so they are known at the drop
+  if (!(e.dataTransfer?.types || []).includes("Files") || Date.now() - dragAsked < 5000) return;
+  dragAsked = Date.now();
+  api("/api/experiment/drag", {}).catch(() => {});
+});
 async function resolveDrop(dt, hints) {
-  const typed = pathsIn(dt.getData("text/uri-list") || dt.getData("text/plain"));
+  const typed = pathsIn(dt.getData("text/uri-list") || dt.getData("text/plain"));  // some file managers give paths
   const items = [...(dt.items || [])].map((it) => it.webkitGetAsEntry && it.webkitGetAsEntry()).filter(Boolean);
   const files = items.length ? items.map((en) => ({ name: en.name, dir: en.isDirectory, size: en.isFile ? ([...dt.files].find((f) => f.name === en.name)?.size || 0) : 0 }))
     : [...dt.files].map((f) => ({ name: f.name, size: f.size, dir: false }));
-  if (typed.length && !files.length) return { r: await (await api("/api/experiment/find", { paths: typed })).json(), files };
+  if (typed.length) return { r: await (await api("/api/experiment/find", { paths: typed })).json(), files };
   if (!files.length) return null;
   status(`Looking for ${files.length === 1 ? files[0].name : `${files.length} files`} on the disk…`, false, -1);
   return { r: await (await api("/api/experiment/find", { files, hints })).json(), files };
@@ -84,8 +91,8 @@ async function dropOn(c, dt) {
     if (!amb.length && !miss.length) { status(`${n} added to ${c.name}`); return; }
     const names = [...amb, ...miss];
     status(`${n ? `${n} added to ${c.name}; ` : ""}${names.slice(0, 3).join(", ")}${names.length > 3 ? ` and ${names.length - 3} more` : ""}: `
-      + (amb.length && !miss.length ? "found in more than one folder" : "not found near the experiment's folders")
-      + " (a browser does not tell where dropped files are): choose them in the dialog", true);
+      + (amb.length && !miss.length ? "in more than one folder" : "not found")
+      + "; choose them in the dialog (a browser does not tell where dropped files are)");
     const dirs = files.filter((f) => f.dir && names.includes(f.name)).length;
     setTimeout(() => addPaths(c, dirs && dirs === names.length ? "folder" : "files"), 600);
   } catch (e) { status(e.message, true); }
@@ -545,7 +552,7 @@ async function dropNew(dt) {
     const got = await resolveDrop(dt, []);
     if (!got) return;
     const { r, files } = got;
-    if (!r.found.length) { status("The dropped files were not found on the disk (a browser does not tell where they are): start a New experiment and choose them in the dialog", true); return; }
+    if (!r.found.length) { status("The dropped files were not found (a browser does not tell where they are): New experiment, then Add folder chooses them in the dialog"); return; }
     const dirs = new Set(files.filter((f) => f.dir).map((f) => f.name));
     const base = (p) => p.replace(/[\\/]+$/, "").split(/[\\/]/).pop();
     const parent = (p) => p.replace(/[\\/][^\\/]*$/, "");
