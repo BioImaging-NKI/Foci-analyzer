@@ -68,11 +68,6 @@ done.
   [issue](https://github.com/BioImaging-NKI/Foci-analyzer/issues). *Problem report* on the Preferences page
   makes one file with what we need to find the cause.
 
-## Who makes it
-
-Foci Analyzer is written and maintained by the BioImaging Facility of the
-[Netherlands Cancer Institute](https://www.nki.nl/) (NKI) in Amsterdam.
-
 ## For developers
 
 ```
@@ -90,6 +85,11 @@ InstanSeg, Spotiflow, Trackastra) and `stardist-env` (TensorFlow 2.15: StarDist)
 on the Preferences page, or with `FOCI_ANALYZER_MODELS_PYTHON`. To check an installation:
 `<install folder>/.venv/Scripts/python.exe installer/check.py` (on macOS and Linux `.venv/bin/python`) runs
 every installed network on a made-up image.
+
+## About Foci Analyzer
+
+Foci Analyzer is written and maintained by the BioImaging Facility of the
+[Netherlands Cancer Institute](https://www.nki.nl/) (NKI) in Amsterdam.
 
 ## License
 
