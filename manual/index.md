@@ -100,5 +100,5 @@ conditions.</p>
     not reproduce the Fiji results exactly. Questions and problems:
     [Issues on GitHub](https://github.com/BioImaging-NKI/Foci-analyzer/issues).
 
-<p class="fa-lead">Foci Analyzer is written and maintained by the BioImaging Facility of the
+<p class="fa-lead">Foci Analyzer is written and maintained by the <a href="https://www.nki.nl/research/facilities-platforms/bioimaging">BioImaging Facility</a> of the
 <a href="https://www.nki.nl/">Netherlands Cancer Institute</a> (NKI) in Amsterdam.</p>

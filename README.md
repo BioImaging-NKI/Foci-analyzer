@@ -88,7 +88,7 @@ every installed network on a made-up image.
 
 ## About Foci Analyzer
 
-Foci Analyzer is written and maintained by the BioImaging Facility of the
+Foci Analyzer is written and maintained by the [BioImaging Facility](https://www.nki.nl/research/facilities-platforms/bioimaging) of the
 [Netherlands Cancer Institute](https://www.nki.nl/) (NKI) in Amsterdam.
 
 ## License
