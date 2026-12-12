@@ -23,7 +23,9 @@ slice; ++p++ shows the maximum projection). Nothing is analyzed yet: first check
 
 ## 3. Check the settings
 
-The settings that matter most are visible; the others are under **Advanced**. For the example:
+The settings that matter most are visible; the others are under **Advanced**. The **?** next to a setting or
+part of the window explains it: click it (Esc closes it). Pointing at a button says in a few words what it does.
+For the example:
 
 - **Image**: *Nuclei channel* 1, *Cell channel* 0 (no cytoplasm stain: foci are counted per nucleus).
 - **Nuclei / cells**: *Method* `stardist`, *Segment in* `2D` (the nuclei are found in the maximum

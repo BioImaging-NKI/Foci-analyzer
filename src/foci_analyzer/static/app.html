@@ -53,12 +53,12 @@
     </div>
   </section>
   <section class="card">
-    <h2>Conditions <span class="help" data-help="A condition is a group of images that belong together (for example 'control' and 'irradiated'). A condition can have several folders: each folder counts as one replicate (an independent experiment) in the statistics, so put the images of each replicate in a folder of their own. 'Files named' filters on the file name; * stands for anything."></span></h2>
+    <h2>Conditions <span class="help" data-help="A condition is a group of images that belong together (for example 'control' and 'irradiated'). A condition can have several folders: each folder counts as one replicate (an independent experiment) in the statistics, so put the images of each replicate in a folder of their own. 'Files named' filters on the file name; * stands for anything. Folders added with the buttons are read at once; after typing a folder or adding files to a folder, Update the image list looks in the folders again."></span></h2>
     <div id="conditions"></div>
     <div class="row">
       <button id="add-condition">Add condition</button>
-      <button id="scan" title="Look again in the folders of all conditions for images whose name matches 'Files named', for example after typing a folder or after adding files to a folder. The list is updated by itself when folders are added with the buttons.">Update the image list</button>
-      <button id="clear-all" title="Empty the experiment: remove all conditions and their folders and images from the list (nothing is deleted from the disk; the results folder stays)">Clear all</button>
+      <button id="scan" title="Look in the folders of all conditions again for images whose name matches 'Files named'">Update the image list</button>
+      <button id="clear-all" title="Remove all conditions from the experiment; nothing is deleted from the disk">Clear all</button>
     </div>
     <div class="row" style="margin-top:10px">
       <label for="output">Results folder</label>
@@ -69,18 +69,18 @@
     <ul id="remarks"></ul>
   </section>
   <section class="card" id="exp-images">
-    <h2>Images <span id="image-count" class="muted"></span> <span class="help" data-help="Every image of the experiment, per condition, with its state in the analysis shown on the Results page (normally the latest one): ● analyzed with the current settings, ● (gray) analyzed with other settings, ◐ out of date (the file changed, or cells were removed by hand since), ✕ failed, ○ not analyzed yet, ◇ analyzed in the viewer only (Analysis preview), ⊘ left out. Click a picture to open the image on the Analyze page; the box in its corner selects it (Shift+click: a range), to analyze only those or to leave them out. A time-lapse shows ▶: move the mouse over it to go through its frames. 'part' means the picture shows only the part of a large image with the most cells, so the cells can still be seen."></span>
+    <h2>Images <span id="image-count" class="muted"></span> <span class="help" data-help="Every image of the experiment, per condition, with its state in the analysis shown on the Results page (normally the latest one): ● analyzed with the current settings, ● (gray) analyzed with other settings, ◐ out of date (the file changed, or cells were removed by hand since), ✕ failed, ○ not analyzed yet, ◇ analyzed in the viewer only (Analysis preview), ⊘ left out. Click a picture to open the image on the Analyze page; the box in its corner selects it (Shift+click: a range), to analyze only those or to leave them out. Images left out are not analyzed and not used on the Results page; their results stay in the results folder, and Take in again undoes it. A time-lapse shows ▶: move the mouse over it to go through its frames. 'part' means the picture shows only the part of a large image with the most cells, so the cells can still be seen."></span>
       <span class="seg view" id="image-view"><button data-v="pictures" class="on">Pictures</button><button data-v="list">List</button></span></h2>
     <div class="row" id="analysis-bar" hidden>
       <span id="analysis-sum"></span>
-      <button id="analyze-needed" class="primary" title="Analyze the images that are not analyzed with the current settings yet (not yet, out of date, failed, or analyzed with other settings) and add them to the analysis"></button>
+      <button id="analyze-needed" class="primary" title="Analyze the images that are not up to date with the current settings and add them to the analysis"></button>
     </div>
     <div class="row" id="image-filter"></div>
     <div class="row" id="chosen-bar" hidden>
       <span id="chosen-count"></span>
-      <button id="analyze-chosen" class="primary" title="Analyze only the selected images with the current settings, add them to the analysis in the results folder and open the Results page">Analyze the selected images</button>
-      <button id="leave-out" title="Leave the selected images out: they are not analyzed, and the Results page does not use them (their results stay in the results folder; Take in again undoes it)">Leave out</button>
-      <button id="take-in" title="Take the selected images in again: they are analyzed and used on the Results page again">Take in again</button>
+      <button id="analyze-chosen" class="primary" title="Analyze only the selected images and add them to the analysis">Analyze the selected images</button>
+      <button id="leave-out" title="Leave the selected images out of the analysis and the Results page">Leave out</button>
+      <button id="take-in" title="Take the selected images into the analysis again">Take in again</button>
       <button id="unchoose" title="Unselect all images">Clear selection</button>
     </div>
     <div id="thumbs"></div>
@@ -92,7 +92,7 @@
 <main id="page-analyze" class="page" hidden>
   <aside id="side">
     <div class="row" id="settings-files">
-      <button id="load-settings" title="Load analysis settings from a file: one saved with Save settings, or the settings.toml in a results folder">Load settings…</button>
+      <button id="load-settings" title="Load the analysis settings from a file, or from the settings.toml of a results folder">Load settings…</button>
       <button id="save-settings" title="Save the analysis settings to a file, to use them again later or on another computer">Save settings…</button>
     </div>
     <div id="mark-legend" hidden></div>
@@ -101,11 +101,11 @@
     <div class="section" id="run-box">
       <div class="run-title">Analyze and save results <span class="muted">· tables in the results folder, then the Results page</span></div>
       <button id="run" class="primary">Analyze all images</button>
-      <button id="run-one" title="Analyze only the image shown in the viewer, write its tables to the results folder and open the Results page">This image only</button>
-      <button id="run-chosen" hidden title="Analyze only the images ticked on the Experiment page, write their tables to the results folder and open the Results page"></button>
+      <button id="run-one" title="Analyze only the image in the viewer and add it to the analysis">This image only</button>
+      <button id="run-chosen" hidden title="Analyze only the images selected on the Experiment page and add them to the analysis"></button>
       <span class="help" data-help="Runs the analysis with the current settings and writes the tables to the results folder, then opens the Results page: for all images of the experiment, only for the image in the viewer, or only for the images ticked on the Experiment page. Images are analyzed side by side when no neural network is used. A time-lapse is analyzed frame by frame (the progress says which frame), then its cells are tracked when Track cells is on. 'Analysis preview (A)' above the viewer is different: it only shows the result in the viewer and writes nothing."></span>
-      <label style="flex-basis:100%" title="Also write the outlines as label images (TIFF) to the folder 'labels' in the results folder: one file for the cells and one per foci channel, to look at in Fiji or napari. In a tracked time-lapse a cell keeps its number (its track) over time."><input type="checkbox" id="save-labels"> Also save label images</label>
-      <label style="flex-basis:100%" title="Also write every image as an ImageJ / Fiji TIFF to the folder 'images' in the results folder, with the outlines of the cells and foci as overlay (white cells, foci in the color of their channel). Each is saved as a .zip with the TIFF inside, which Fiji opens directly."><input type="checkbox" id="save-images"> Also save images with overlays (Fiji)</label>
+      <span class="row" style="flex-basis:100%"><label><input type="checkbox" id="save-labels"> Also save label images</label><span class="help" data-help="Also write the outlines as label images (TIFF) to the folder 'labels' in the results folder: one file for the cells and one per foci channel, to look at in Fiji or napari. In a tracked time-lapse a cell keeps its number (its track) over time."></span></span>
+      <span class="row" style="flex-basis:100%"><label><input type="checkbox" id="save-images"> Also save images with overlays (Fiji)</label><span class="help" data-help="Also write every image as an ImageJ / Fiji TIFF to the folder 'images' in the results folder, with the outlines of the cells and foci as overlay (white cells, foci in the color of their channel). Each is saved as a .zip with the TIFF inside, which Fiji opens directly."></span></span>
       <div id="progress" hidden><div id="progress-bar"></div></div>
       <div id="progress-text" class="muted"></div>
     </div>
@@ -114,24 +114,24 @@
     <div id="viewer-bar">
       <div class="bar-row" id="bar-act">
       <span id="image-nav"><button id="image-prev" class="icon-btn" title="Previous image (Page Up)" aria-label="Previous image">&#x2039;</button><select id="image-select" title="Image"></select><button id="image-next" class="icon-btn" title="Next image (Page Down)" aria-label="Next image">&#x203A;</button></span>
-      <button id="segment-now" title="Find only the nuclei or cells of the shown image, without the foci, to try the segmentation settings quickly (key S). Estimate works on them too. Nothing is written to the results folder."><span id="segment-label">Segment nuclei</span> <kbd>S</kbd></button>
-      <button id="analyze-now" class="primary" title="Preview: analyze the shown image (of a time-lapse: the shown frame) with the current settings and show the result in the viewer (key A). Nothing is written to the results folder: Analyze and save results (bottom left) does that."><span id="analyze-label">Analysis preview</span> <kbd>A</kbd></button>
-      <label id="part-wrap" hidden title="For images wider or higher than 1024 pixels: segment or analyze (and deconvolve) only the part that is visible in the viewer when the button is pressed, at least 512 × 512 pixels, which is much faster. On when a large image or stack opens. The numbers can differ a little from those of the whole image, because the noise is then estimated in that part only. Cells found before with the same settings are kept: a part inside a part segmented before is not segmented again. Analyze all images always uses whole images."><input type="checkbox" id="part"> Visible part only</label>
+      <button id="segment-now" title="Find only the nuclei or cells of the shown image, to try the segmentation settings (key S)"><span id="segment-label">Segment nuclei</span> <kbd>S</kbd></button>
+      <button id="analyze-now" class="primary" title="Analyze the shown image (or frame) and show the result in the viewer; nothing is saved (key A)"><span id="analyze-label">Analysis preview</span> <kbd>A</kbd></button>
+      <span id="part-wrap" hidden><label title="Segment or analyze only the part visible in the viewer: much faster for a large image"><input type="checkbox" id="part"> Visible part only</label> <span class="help" data-help="For images wider or higher than 1024 pixels: segment or analyze (and deconvolve) only the part that is visible in the viewer when the button is pressed, at least 512 × 512 pixels, which is much faster. On when a large image or stack opens. The numbers can differ a little from those of the whole image, because the noise is then estimated in that part only. Cells found before with the same settings are kept: a part inside a part segmented before is not segmented again. Analyze all images always uses whole images."></span></span>
       <label title="After the first analysis of an image: repeat it after every change of a setting (key L)"><input type="checkbox" id="live" checked> Live <kbd>L</kbd></label>
       </div>
       <!-- what the viewer shows: changes nothing in the analysis -->
       <div class="bar-row" id="bar-view">
       <span class="view-label" title="Only what the viewer shows changes, not the analysis">View</span>
-      <span id="mode-wrap" hidden title="Only what the viewer shows changes, not the analysis. Slice: one Z slice. Max projection: the brightest value over Z. A third choice appears when the foci are detected on another projection (key P)">
+      <span id="mode-wrap" hidden title="One Z slice or the max projection; only the display changes (key P)">
         <span class="seg view" id="mode"><button data-mode="slice">Slice</button><button data-mode="mip" class="on">Max projection</button><button data-mode="det" hidden></button></span> <kbd>P</kbd>
       </span>
-      <span id="filter-wrap" title="Only what the viewer shows changes, not the analysis. Raw: the image as recorded. Deconvolved: the deconvolved foci channels. Filtered: the foci channels after the filter, the image the foci are found in, as a percentage of the threshold (100 = exactly at the threshold), with a contrast of their own; with deconvolution (Detect foci on image: deconvolved) it is the deconvolved image that is filtered. Gray in italics: not there yet, a click computes it (key R)">
+      <span id="filter-wrap" title="The raw, deconvolved or filtered image; only the display changes (key R)">
         <span class="seg view" id="filter-mode"><button data-f="raw" class="on">Raw</button><button data-f="deconvolved" hidden>Deconvolved</button><button data-f="filtered">Filtered</button></span> <kbd>R</kbd>
       </span>
       <span id="zoom-wrap" class="muted" hidden title="Zoom: 100% shows one image pixel on one screen pixel">Zoom <span id="zoom"></span></span>
       <button id="fit" title="Show the whole image (key 0)">Fit <kbd>0</kbd></button>
       <button id="zoom100" title="One image pixel on one screen pixel, around the middle of the view">100%</button>
-      <span class="help" data-help="Wheel: zoom. Ctrl + wheel: Z slice. Alt + wheel: time frame. Drag: move. Click a cell: its numbers on the right. All keys: Keys at the top. The viewer loads large images in tiles at the resolution that is needed."></span>
+      <span class="help" data-help="Wheel: zoom. Ctrl + wheel: Z slice. Alt + wheel: time frame. Drag: move. Click a cell: its numbers on the right. All keys: Keys at the top. The viewer loads large images in tiles at the resolution that is needed. View changes only what the viewer shows, never the analysis. Slice: one Z slice. Max projection: the brightest value over Z; a third choice appears when the foci are detected on another projection. Raw: the image as recorded. Deconvolved: the deconvolved foci channels. Filtered: the foci channels after the filter, the image the foci are found in, as a percentage of the threshold (100 = exactly at the threshold), with a contrast of their own; with deconvolution (Detect foci on image: deconvolved) it is the deconvolved image that is filtered. Gray in italics: not there yet, a click computes it."></span>
       </div>
     </div>
     <div id="canvas-wrap">
@@ -161,22 +161,22 @@
         <label><input type="checkbox" id="show-foci" checked> Foci outlines <kbd>F</kbd></label>
         <div id="foci-toggles"></div>
         <label><input type="checkbox" id="show-markers" checked> Foci markers <kbd>M</kbd></label>
-        <label title="The number of every cell in the image, when it is large enough on the screen; the same number as in the tables (key N)"><input type="checkbox" id="show-numbers"> Numbers <kbd>N</kbd></label>
-        <div id="tracks-wrap" hidden title="The tracks of the cells over time, from the analysis in the results folder (Track cells on): a line from the center of a cell to its center in the next frame, in the color of the track; a dot where the cell is now; a dashed line from a cell to its daughter where it divides. The numbers of the cells are their tracks, the same in every frame (key T)">
+        <label title="The cell numbers of the tables, when the cells are large enough on the screen (key N)"><input type="checkbox" id="show-numbers"> Numbers <kbd>N</kbd></label>
+        <div id="tracks-wrap" hidden title="The tracks of the cells over time, from the analysis in the results folder (key T)">
           <label><input type="checkbox" id="show-tracks"> Tracks <kbd>T</kbd></label>
-          <div class="alpha-row" title="How many frames before the frame shown the tracks go back; all the way to the right: from the start of the track">
+          <div class="alpha-row" title="How many frames back the tracks go; all the way to the right: from the start">
             <span class="tail-name">Trailing tail</span><input type="range" id="tail-back" min="0" max="1" step="1" value="0" aria-label="Trailing tail in frames"><span id="tail-back-val" class="tail-val"></span>
           </div>
-          <div class="alpha-row" title="How many frames after the frame shown the tracks go ahead, drawn fainter; all the way to the right: to the end of the track">
+          <div class="alpha-row" title="How many frames ahead the tracks go, fainter; all the way to the right: to the end">
             <span class="tail-name">Leading tail</span><input type="range" id="tail-ahead" min="0" max="1" step="1" value="0" aria-label="Leading tail in frames"><span id="tail-ahead-val" class="tail-val"></span>
           </div>
         </div>
         <label title="Draw the outlines as smooth lines instead of along the pixel edges (key E)"><input type="checkbox" id="smooth"> Smooth outlines <kbd>E</kbd></label>
-        <label id="coloc-wrap" hidden title="The colocalization map: foci that colocalize with a focus of another channel get a white outline with a black edge, and, when zoomed in, the places where foci of two channels lie on top of each other are filled in the mix of their colors (key O)"><input type="checkbox" id="show-coloc" checked> Colocalization <kbd>O</kbd></label>
+        <label id="coloc-wrap" hidden title="Show which foci colocalize with a focus of another channel (key O)"><input type="checkbox" id="show-coloc" checked> Colocalization <kbd>O</kbd></label>
         <div id="cell-color-wrap" hidden>
-          <label for="cell-color" title="Fill every cell with a color for one of its numbers, for example the number of foci or the share of colocalizing foci">Color cells by</label>
+          <label for="cell-color" title="Fill every cell with a color for one of its numbers">Color cells by</label>
           <select id="cell-color"></select>
-          <div id="cell-alpha-row" class="alpha-row" hidden title="How strongly the cells are filled with the colors: 0 % shows only the image, 100 % only the colors">
+          <div id="cell-alpha-row" class="alpha-row" hidden title="0 %: only the image, 100 %: only the colors">
             <span>Opacity</span><input type="range" id="cell-alpha" min="0" max="100" step="5" value="60" aria-label="Opacity of the cell colors"><span id="cell-alpha-val"></span>
           </div>
           <div id="cell-legend" hidden>
@@ -234,7 +234,7 @@
 
 <main id="page-settings" class="page" hidden>
   <section class="card">
-    <h2>Neural networks <span class="help" data-help="Which networks Foci Analyzer can use on this computer, from which Python environment, and whether they run on the graphics card. Leave the boxes empty to use the environment that was installed with Foci Analyzer. To use another environment (of another Foci Analyzer, for example one installed once for everybody on a server, or an existing Cellpose installation), give its folder, for all networks or for one of them; Browse chooses it, and Find environments looks for them on this computer. A venv and a conda environment both work."></span></h2>
+    <h2>Neural networks <span class="help" data-help="Which networks Foci Analyzer can use on this computer, from which Python environment, and whether they run on the graphics card. Leave the boxes empty to use the environment that was installed with Foci Analyzer. To use another environment (of another Foci Analyzer, for example one installed once for everybody on a server, or an existing Cellpose installation), give its folder, for all networks or for one of them; Browse chooses it, and Find environments looks for them on this computer. A venv and a conda environment both work. The version and graphics card of each network are remembered, also after a restart, and asked again when something is installed in its environment; Ask the networks again asks them now."></span></h2>
     <div id="program" class="muted">Open this page to ask the networks.</div>
   </section>
   <section class="card" id="bioformats-card">

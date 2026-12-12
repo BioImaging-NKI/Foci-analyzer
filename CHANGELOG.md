@@ -2,6 +2,15 @@
 
 Every entry says whether results change.
 
+## Unreleased
+
+- **One way of explaining.** Explanations are behind a **?** (click it), also for *Visible part only*, the
+  two *Also save* boxes, the replicates of a condition, *Estimate* of the deconvolution iterations and the
+  deconvolved values above 65535; they were long texts that appeared when pointing at them. Pointing at a button
+  now says in a few words what it does. Results do not change.
+- **The experiment open before 2.0.0b20 is in the list of experiments** at the next start, without changing
+  anything in it first. Results do not change.
+
 ## 2.0.0b20 (2026-12-12)
 
 - **Analyses grow and have names.** Analyzing some images with the settings of the latest analysis adds them to

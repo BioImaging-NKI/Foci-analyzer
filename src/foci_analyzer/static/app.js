@@ -198,8 +198,8 @@ function renderImages() {
     box.append(el("div", { class: "thumb-group", style: `--g: ${condColor(ci)}` },
       el("div", { class: "thumb-head" }, condDot(ci), el("b", { textContent: c.name }),
         el("span", { class: "muted", textContent: `${imgs(mine.length)} · ` }),
-        el("span", { class: "muted reps", textContent: `${folders} ${folders === 1 ? "folder" : "folders"} = ${folders} ${folders === 1 ? "replicate" : "replicates"}`,
-          title: "Each folder of a condition counts as one replicate (an independent experiment). On the Results page, Test per: folders compares the conditions with one value per folder (the mean of its cells), the way experiments are compared in a paper. So keep the images of each replicate in a folder of their own, and add the folders to the condition." }),
+        el("span", { class: "muted", textContent: `${folders} ${folders === 1 ? "folder" : "folders"} = ${folders} ${folders === 1 ? "replicate" : "replicates"} ` }),
+        helpIcon("Each folder of a condition counts as one replicate (an independent experiment). On the Results page, Test per: folders compares the conditions with one value per folder (the mean of its cells), the way experiments are compared in a paper. So keep the images of each replicate in a folder of their own, and add the folders to the condition."),
         ...parts.map(([n, k, t]) => el("span", { class: `st st-${k}`, textContent: ` · ${STATE[k].mark} ${n} ${t}` }))),
       shown.length ? el("div", { class: "thumb-grid" }, shown.map(([im, i]) => thumbCard(im, i, states[i])))
         : el("div", { class: "muted", textContent: "None of its images are shown (see Show above)." })));
@@ -665,7 +665,7 @@ function markLegend() {
   }
   legend.hidden = !n && !differs;
   if (legend.hidden) return;
-  const back = el("button", { class: "small-btn", textContent: "Set all back", title: `Use the settings of the analysis${of} on the Results page again: the viewer then shows what it found (outlines, foci) for the images it analyzed, without analyzing again. Undo brings your changes back.`, onclick: setAllBack });
+  const back = el("button", { class: "small-btn", textContent: "Set all back", title: `Use the settings of the analysis${of} again: the viewer shows its outlines and foci at once`, onclick: setAllBack });
   legend.replaceChildren(el("span", { class: "mark run static" }),
     n ? ` ${n === 1 ? "A setting differs" : `${n} settings differ`} from the analysis${of} (Results page); click a dot to set it back, or `
       : ` The settings differ from the analysis${of} (Results page): `, back,
@@ -784,7 +784,7 @@ function control(f, group, sectionKey, index) {
   return el("div", { class: `field${f.type === "bool" ? " check" : ""}${range ? " slider" : ""}${off ? " off" : ""}` },
     el("label", { htmlFor: id }, marks, f.label, marks.reset), helpIcon(f.help, f.link, f.link && f.link.includes("cellpose") ? "The Cellpose settings ↗" : "More ↗"),
     el("div", { class: "control" }, input, f.unit ? el("span", { class: "unit", textContent: f.unit }) : null,
-      iters ? el("button", { class: "small-btn", textContent: "Estimate", title: ITER_HELP, onclick: estimateIterations }) : null), range,
+      iters ? el("span", { class: "estimate" }, el("button", { class: "small-btn", textContent: "Estimate", onclick: estimateIterations }), helpIcon(ITER_HELP)) : null), range,
     lock3d ? el("div", { class: "sub", textContent: "The cells are segmented in 3D, so the foci are detected in 3D too. Set 'Segment in' to 2D to use a projection." }) : null,
     iters && iterEstimate && iterEstimate.value === v ? el("div", { class: "sub", textContent: iterEstimate.text }) : null);
 }
@@ -1276,7 +1276,7 @@ function previewInfo() {
     const other = V.id && V.other;
     box.replaceChildren(...[facts, !V.id ? null : other
       ? el("div", { title: other.length ? `Changed since that analysis: ${other.join("; ")}` : "" }, "The analysis on the Results page has this image, with other settings than now (the orange dots on the left). ",
-        el("button", { class: "small-btn", textContent: "Set all back", title: "Use the settings of that analysis again: the viewer shows its outlines and foci. Undo (above the settings) brings your changes back.", onclick: setAllBack }),
+        el("button", { class: "small-btn", textContent: "Set all back", title: "Use the settings of that analysis again; Undo above the settings brings yours back", onclick: setAllBack }),
         " shows it; or press Analysis preview (A) to analyze it with the current settings.")
       : el("div", { textContent: "Not analyzed yet. Check the settings, then press Analysis preview (A)." })].filter(Boolean));
     return;
@@ -1611,7 +1611,7 @@ function syncMode() {
 // Filtered and Deconvolved stay in their place, muted while that image is not there yet: a click computes it
 const VIEW_TIPS = {
   filtered: ["The foci channels after the filter, as a percentage of the threshold (100 = at the threshold)",
-    "Not there yet: a click analyzes the shown image (the scale of the filtered image comes from the noise in the nuclei)"],
+    "Not there yet: a click analyzes the shown image"],
   deconvolved: ["The deconvolved foci channels (Deconvolve under Foci, Advanced)",
     "Not there yet: a click deconvolves the shown image, without finding cells or foci"],
 };
@@ -1822,13 +1822,14 @@ function decClip() { return store("fa.decClip") === true; }
 function decAbove16() { return V.filtered === "deconvolved" && (V.preview?.channels || []).some((x) => x.deconvolved && x.deconvolved[2] > 65535); }
 function decSwitch() {
   const set = (clip) => { store("fa.decClip", clip); renderChannels(); syncLayers(); };
-  return el("div", { class: "row dec-fit", title: "The deconvolved image has values above 65535, more than the viewer shows (16 bits). "
-      + "Scale: the whole image is scaled down so the brightest pixel is 65535. Clip: the values are shown as they are, everything above "
-      + "65535 as 65535. Only for viewing: the foci are measured in the raw image." },
+  return el("div", { class: "row dec-fit" },
     el("span", { class: "muted", textContent: "Above 65535" }),
     el("span", { class: "seg" },
       el("button", { textContent: "Scale", class: decClip() ? "" : "on", onclick: () => set(false) }),
-      el("button", { textContent: "Clip", class: decClip() ? "on" : "", onclick: () => set(true) })));
+      el("button", { textContent: "Clip", class: decClip() ? "on" : "", onclick: () => set(true) })),
+    helpIcon("The deconvolved image has values above 65535, more than the viewer shows (16 bits). "
+      + "Scale: the whole image is scaled down so the brightest pixel is 65535. Clip: the values are shown as they are, everything above "
+      + "65535 as 65535. Only for viewing: the foci are measured in the raw image."));
 }
 // The view follows the image the foci are detected in: Deconvolved when they are found in the deconvolved image,
 // back to Raw when no longer. Only when that changes, so a view the user chose afterwards stays.
@@ -2324,7 +2325,7 @@ function envFinder(p, inputs, apply) {
     el("div", { class: "row" },
       el("button", { textContent: "Find environments", title: "Look for environments with networks on this computer: other Foci Analyzer installations and conda environments", onclick: () => searchEnvs({}) }),
       el("button", { textContent: "Look in a folder…", title: "Choose a folder: an environment, or a folder that holds environments", onclick: () => searchEnvs({ browse: true }) }),
-      el("button", { textContent: "Ask the networks again", title: "The versions and the graphics card of every network are remembered, also after a restart, and asked again by themselves when something is installed in their environment. This asks them now.", onclick: () => loadProgram({ ask_again: true }) }),
+      el("button", { textContent: "Ask the networks again", title: "Ask every network again for its version and graphics card", onclick: () => loadProgram({ ask_again: true }) }),
       helpIcon("Instead of installing the networks for every user, use them from another environment: for example a Foci Analyzer installed once with its networks in a shared folder (D:/FociAnalyzer) on a server, or a conda environment with Cellpose. Use takes all networks of that environment; a network button takes only that one. When a network is found in several environments, choose the one you want.")),
     rows.length ? el("table", { class: "env-table" }, el("thead", {}, el("tr", {}, ["Environment", "Found in", "Networks (click one to use only that)", ""].map((h) => el("th", { textContent: h })))),
       el("tbody", {}, ...rows)) : envFound ? el("div", { class: "muted", textContent: `No environments with networks found${envFound.folder ? ` in ${envFound.folder}` : " on this computer"}.` }) : "");
@@ -2361,7 +2362,7 @@ function upgradesBox(p) {
     el("td", { textContent: e.label }),
     el("td", { textContent: Object.keys(e.upgrade).length ? `${pkgList(e.upgrade)} (now ${pkgList(Object.fromEntries(Object.keys(e.upgrade).map((k) => [k, e.now[k]])))})` : "up to date" }),
     el("td", {}, Object.keys(e.upgrade).length ? el("button", { textContent: "Upgrade", disabled: busy,
-      title: "Download and install the newer versions (a few GB for PyTorch). They are checked on this computer; when the networks do not work with them, the versions from before come back.",
+      title: "Download and install the newer versions (a few GB); the versions from before come back if the networks fail",
       onclick: async () => {
         const shared = e.env === "models-env" ? "\n\nCellpose 3, InstanSeg, Spotiflow and Trackastra share this environment: all of them get the newer PyTorch." : "";
         if (await ask(`Upgrade ${e.label} to ${pkgList(e.upgrade)}?${shared}\n\nResults can differ slightly with other versions.`, { ok: "Upgrade" }))

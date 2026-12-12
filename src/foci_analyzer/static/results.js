@@ -246,8 +246,8 @@ function analysisCard(r) {
       r.shown ? "" : el("button", { textContent: "Show", title: "Show this analysis on this page and in the viewer", onclick: () => openRun({ path: r.path }) }),
       r.shown ? "" : r.compared ? el("button", { textContent: "Stop comparing", onclick: () => compareWith({ clear: true }) })
         : el("button", { textContent: "Compare", title: "Show this analysis next to the one shown: its conditions get its name and a paler color", onclick: () => compareWith({ path: r.path }) }),
-      r.current ? "" : el("button", { textContent: "Use its settings", title: "Make the settings of this analysis the current settings (save yours first with Save settings… if you want to keep them)", onclick: () => useRunSettings(r) }),
-      n ? el("button", { class: "primary", textContent: `Analyze the other ${n}`, title: `Analyze the ${imgsText(n)} of the experiment that are not in this analysis yet, with its settings, and add them to it${r.last ? "" : " (it becomes the latest analysis again)"}`,
+      r.current ? "" : el("button", { textContent: "Use its settings", title: "Make the settings of this analysis the current settings (save yours first if you want to keep them)", onclick: () => useRunSettings(r) }),
+      n ? el("button", { class: "primary", textContent: `Analyze the other ${n}`, title: `Analyze the ${imgsText(n)} that are not in this analysis yet, with its settings${r.last ? "" : "; it becomes the latest analysis"}`,
         onclick: () => hooks.analyzeInto && hooks.analyzeInto(r) }) : ""));
 }
 function drawAnalyses() {
@@ -436,8 +436,8 @@ function render() {
     ? el("div", { class: "row", style: "margin-top:6px" },
       unused.length ? el("button", { textContent: "Use them too", title: "Use all images of the analysis on this page, also those left out or no longer in the experiment", onclick: () => useAll(true) }) : "",
       R.meta.use_all && R.meta.could_leave ? el("button", { textContent: "Leave them out again", onclick: () => useAll(false) }) : "",
-      outside ? el("button", { textContent: "Open the images of this analysis", title: "Its images become the experiment (per condition), its folder the results folder and its settings the current settings (save yours first with Save settings… if you want to keep them): the viewer shows its outlines and foci for every image, without analyzing again", onclick: useRunImages }) : "",
-      !R.meta.current && R.meta.settings ? el("button", { textContent: "Use the settings of this analysis", title: "Make the settings of this analysis the current settings (save yours first with Save settings… if you want to keep them): the viewer then shows its outlines and foci for the images it analyzed", onclick: () => useRunSettings() }) : "") : "");
+      outside ? el("button", { textContent: "Open the images of this analysis", title: "Make its images the experiment and its settings the current settings", onclick: useRunImages }) : "",
+      !R.meta.current && R.meta.settings ? el("button", { textContent: "Use the settings of this analysis", title: "Make the settings of this analysis the current settings (save yours first if you want to keep them)", onclick: () => useRunSettings() }) : "") : "");
 
   const field = (lbl, input, help) => el("div", { class: "field" }, el("label", { textContent: lbl }), helpIcon(help), el("div", { class: "control" }, input));
   const unit = el("select", { "aria-label": "Test per", onchange: (e) => { C.unit = e.target.value; changed(); } },
@@ -1388,7 +1388,7 @@ function drawTracking() {
       el("tbody", {}, rows.map((r) => el("tr", {}, el("td", {}, dotOf(r.condition), r.condition),
         [r.images, r.tracks, `${r.whole} (${pct(r.whole_share)})`, r.median_frames, r.divisions, r.appear, r.disappear].map((v) => el("td", { class: "num", textContent: fmt(v) })))))),
     el("div", { class: "row", style: "margin-top:10px" },
-      el("button", { textContent: "Save track table", title: "One row per track (start, end, divisions, foci counts at the start and end, peak, time to peak and to half the peak) as tracks.tsv in the results folder of this analysis", onclick: saveTracks }),
+      el("button", { textContent: "Save track table", title: "One row per track, as tracks.tsv in the results folder of this analysis", onclick: saveTracks }),
       el("span", { class: "hint small", style: "margin:0", textContent: R.minutes ? "Times in minutes from the time between frames in the images." : "The images do not say the time between frames: times are in frames." })));
 }
 async function saveTracks() {

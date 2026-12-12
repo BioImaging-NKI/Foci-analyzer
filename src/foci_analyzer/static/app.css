@@ -186,6 +186,7 @@ details.advanced > summary { cursor: pointer; color: var(--muted); font-size: 12
 .dim input[type=range]::-moz-range-thumb { width: calc(var(--thumb, 14px) - 4px); height: 12px; border-radius: 4px;
   border: 2px solid var(--panel); background: var(--accent); cursor: ew-resize; }
 .group-head .estimate { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; margin-right: 6px; }
+.control .estimate { display: inline-flex; align-items: center; gap: 6px; }
 button.small-btn { white-space: nowrap; padding: 2px 10px; font-size: 12px; border-color: var(--accent); color: var(--accent); }
 button.small-btn:hover { background: var(--accent); color: #fff; }
 #z-wrap.off, .field.off { opacity: .45; }
@@ -414,7 +415,6 @@ button.chip.on { background: color-mix(in srgb, var(--accent) 22%, var(--panel))
 .thumb-group { border-left: 4px solid var(--g); padding: 4px 0 10px 12px; margin-bottom: 12px; }
 .thumb-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; font-size: 13px; }
 .thumb-head b { font-size: 15px; margin-right: 4px; }
-.thumb-head .reps { text-decoration: underline dotted; cursor: help; }
 .thumb-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
 .thumb { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .thumb .pic { position: relative; aspect-ratio: 1; border-radius: 8px; overflow: hidden; background: var(--canvas); cursor: pointer;
