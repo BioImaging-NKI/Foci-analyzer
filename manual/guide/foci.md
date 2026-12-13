@@ -282,6 +282,34 @@ Check the foci counts with and without it
 on a few images: in a projection it often finds more faint foci, and whether those are real depends on
 the sample.
 
+## Conditions with a different background
+
+Sometimes the conditions differ in more than their foci. In live cells, or without pre-extraction, a protein that
+is recruited to DNA damage leaves the rest of the nucleus: without damage the nucleus is evenly and brightly
+stained, with damage it is dimmer between bright foci. The filter takes the even background away, but not its
+noise: photon noise grows with the brightness, and the camera adds its own. It is tempting to change the
+threshold per condition until each looks right, but then the expected difference is built into the result.
+Keep the same settings for all conditions, and choose what "the same" means for your question:
+
+- **The same chance of a false focus**: *Noise from* `per image` or `per cell` (the default). The threshold is
+  then higher, in gray values, in the noisier condition, so a faint focus is found less easily there; it really
+  cannot be told from the noise there.
+- **The same sensitivity in gray values**: *Noise from* `fixed value`, with one *Fixed threshold* for all
+  conditions. A count then means "foci brighter than this", and false foci are more likely in the noisier
+  condition: check that condition in the viewer.
+
+Two things make the conclusion firm:
+
+- **Intensity fraction in foci** (under **Foci**, **Advanced**, *Advanced analysis*): adds a column per foci
+  channel with the fraction of the cell's intensity that is in its foci. The foci intensity (above their
+  surroundings) is divided by the intensity of the cell (above the background outside the cells), in the image
+  the foci are found in. It depends much less on the threshold than the number of foci, it is 0 in a cell
+  without foci, and it measures recruitment directly. It appears on the Results page as *intensity fraction in
+  foci*. Switching it on only adds the column: the foci stay the same.
+- **Analyze at a few thresholds**, for example 6, 8 and 12, each time with the same threshold for all
+  conditions (a new analysis each time; **Compare** on the Results page shows two side by side). A difference
+  between the conditions that holds at every threshold does not depend on the choice.
+
 ## Tuning the detection
 
 1. Open a typical image and press **Analysis preview** (++a++). Turn on **Foci markers** (++m++) and zoom
@@ -315,6 +343,6 @@ Some signs and what to do:
 | Foci counted in nucleoli or debris | a lower *Largest focus*, or a higher *Threshold* |
 | Markers in a row along the edge of the nucleus, or beside large foci | *Round foci only* |
 | Very different foci counts in cells that look alike, while the background differs | *Noise from* `per cell` |
-| One condition has far more foci and the threshold seems to shift with it | *Noise from* `fixed value` |
+| One condition has far more foci and the threshold seems to shift with it | *Noise from* `fixed value`; see [Conditions with a different background](#conditions-with-a-different-background) |
 | Foci at the edge of the nucleus missing | *Cell border shift* of 0.5 to 1 µm |
 | Many cells in *Cells to check* with many foci | check those cells in the viewer: often debris or a dividing cell |

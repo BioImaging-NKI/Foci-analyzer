@@ -662,6 +662,15 @@ def measure_foci(labels: np.ndarray, raw: np.ndarray, bg: np.ndarray, cal: Calib
             "integrated": np.bincount(li, weights=above, minlength=n + 1)[1:]}
 
 
+def cell_signal(raw: np.ndarray, cellmap: np.ndarray) -> np.ndarray:
+    """Per cell 0..n the intensity of `raw` inside it above the background outside the cells (the median there; the
+    1st percentile of the image when the cells fill it): the whole of the cell's signal, for the fraction in foci."""
+    n = int(cellmap.max())
+    outside = raw[cellmap == 0]
+    b0 = float(np.median(outside)) if outside.size >= 100 else float(np.percentile(raw, 1))
+    return per_label(cellmap, raw.astype(np.float64, copy=False), n) - b0 * per_label(cellmap, None, n)
+
+
 def per_label(labels: np.ndarray, values: np.ndarray | None, n: int) -> np.ndarray:
     """Sum of `values` (or the voxel count) per label 0..n."""
     if values is None:

@@ -171,6 +171,14 @@ class FociGeneralSettings:
                          "file': as the file says, or estimated from the numerical aperture.", advanced=True,
                          choices=["from file", "oil", "silicone", "glycerol", "water", "air"],
                          when={"deconvolve": [True]}, group="Deconvolution")
+    intensity_fraction: bool = opt(False, "Intensity fraction in foci", "Adds per cell and foci channel the "
+                                   "fraction of the cell's intensity that is in its foci: the intensity of the foci "
+                                   "(above their surroundings) divided by the intensity of the cell (above the "
+                                   "background outside the cells), in the image the foci are found in. It depends "
+                                   "much less on the threshold than the number of foci, and is the measure of "
+                                   "recruitment when the protein is also spread through the nucleus (live cells, "
+                                   "no pre-extraction); without foci it is 0. Only adds a column: the foci stay "
+                                   "the same.", advanced=True, group="Advanced analysis")
 
 
 @dataclass

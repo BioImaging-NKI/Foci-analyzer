@@ -13,7 +13,7 @@ const SKIP = new Set(["cell", "frame", "focus", "channel", "x", "y", "z", "track
 const HELP = {
   run: "The analyses of the results folder, one card each; the one shown on this page and in the viewer has a yellow border. An analysis has a name (✎ renames it) and grows: analyzing more images with its settings adds them to it, and its tables always hold all its images. Per condition a card shows how many of its images (without those left out on the Experiment page) the analysis holds. Each card says how its settings differ from those of the analysis shown. Show: show that analysis here and in the viewer. Compare: show it next to the one shown: its conditions get its name (Control · Analysis 2) and a paler color, in the graphs and the tests; the p-value between a condition and the same condition of the other analysis treats them as independent, while they are the same images analyzed twice. Use its settings: its settings become the current ones, so the viewer shows its outlines and foci again. Analyze the other n: analyze the images of the experiment that it does not hold yet, with its settings, and add them to it. When the settings differ from those of the latest analysis, Analyze asks whether to update it or to start a new one; the one that is not the latest any more goes to the folder 'previous analyses' in the results folder. Show… and Compare with…: an analysis in another results folder. Images left out on the Experiment page, or no longer in the experiment, are not used on this page (the banner names them; Use them too uses them anyway).",
   graphs: "The overview shows small graphs of the main measures. Click a graph to enlarge it: then you can change what it shows, its axis and its layers, and save it or its data. In an enlarged graph, point at a track or a point to see what it is, and click it to select that cell: the Cell card shows it, and the other graphs mark it. + Add graph adds a graph of your own. The page remembers the graphs, also for the next analysis. Reset graphs brings back the overview.",
-  measure: "Per cell: one value per nucleus or cell. Number of foci = how many foci of that channel the cell has. Total and mean foci intensity = the summed and mean intensity of its foci, above the local background. Total and mean foci size = the summed and mean size of its foci. Mean intensity of the cell = the mean gray value of that channel in the whole cell. Share of ch A foci on a ch B focus = the fraction of the A foci that colocalize with a B focus; by chance = the same with the B foci at random places. Pearson and Manders = colocalization from the intensities inside the cell.\n\nPer focus: one value per focus of the chosen channel: its size, its mean and peak intensity, the integrated focus intensity (its summed intensity above the local background), and its height (the peak in the filtered image, in units of the threshold).\n\nPer track (time-lapse with tracking): one value per tracked cell, see the help at Tracking.\n\nPer image: cells per image (in a time-lapse: per frame).",
+  measure: "Per cell: one value per nucleus or cell. Number of foci = how many foci of that channel the cell has. Total and mean foci intensity = the summed and mean intensity of its foci, above the local background. Total and mean foci size = the summed and mean size of its foci. Mean intensity of the cell = the mean gray value of that channel in the whole cell. Intensity fraction in foci (with Intensity fraction in foci on, under Foci, Advanced analysis) = the intensity of its foci divided by the intensity of the whole cell above the background: how much of the protein is in foci. Share of ch A foci on a ch B focus = the fraction of the A foci that colocalize with a B focus; by chance = the same with the B foci at random places. Pearson and Manders = colocalization from the intensities inside the cell.\n\nPer focus: one value per focus of the chosen channel: its size, its mean and peak intensity, the integrated focus intensity (its summed intensity above the local background), and its height (the peak in the filtered image, in units of the threshold).\n\nPer track (time-lapse with tracking): one value per tracked cell, see the help at Tracking.\n\nPer image: cells per image (in a time-lapse: per frame).",
   plot: "Points and box: every cell is a point, the box shows median and quartiles, the large dots are the means per image. Violin and Histogram: the distribution per condition. Scatter: two measures against each other. Over time: a time-lapse frame by frame, shown as the mean with its SEM, as every track (in the color of its track, as in the viewer; with more conditions in the color of the condition) with the mean as a thick line, or as bands: the median with the middle 50 % and 80 % of the cells. Around division: the value of the mother cell before and of the daughters after each division, with time 0 at the frame where the daughters appear. Colocalization: per pair of foci channels, the share of the foci that lie on a focus of the other channel.",
   axis: "log: a logarithmic axis, for values that span orders of magnitude (zeros cannot be shown on it). Min and max: set the axis by hand; empty = automatic, Auto empties both. Same range: graphs of the same measure (in any channel) and of the same kind get one range, so they compare at a glance; every graph with this box on takes part.",
   layers: "What the graph shows. Points: one per cell (or focus, track, image). Box: median and quartiles. Image means: the mean per image (large dots). Mean ± SEM: the mean per condition with its standard error, over the unit chosen at Test per (cells, images or folders). Over time: the SEM band is over the cells of each frame; relative to the first frame divides by the mean of the first frame of the condition, which shows repair kinetics. Around division: after the division the line is the mean of the daughters, or both daughters together (their sum, to compare with the mother); the mean ± SEM is drawn where at least 3 divisions take part.",
@@ -113,6 +113,7 @@ function label(table, col, ch) {
   if ((m = /^mean_ch(\d+)$/.exec(col))) return `mean intensity of the cell (ch ${m[1]})`;
   if ((m = /^foci_ch(\d+)$/.exec(col))) return `number of foci (ch ${m[1]})`;
   if ((m = /^foci_ch(\d+)_(total|mean)_intensity$/.exec(col))) return `${m[2]} foci intensity (ch ${m[1]})`;
+  if ((m = /^foci_ch(\d+)_intensity_fraction$/.exec(col))) return `intensity fraction in foci (ch ${m[1]})`;
   if ((m = /^foci_ch(\d+)_(total|mean)_size$/.exec(col))) return `${m[2]} foci size (ch ${m[1]}, ${su})`;
   if ((m = /^pearson_ch(\d+)_ch(\d+)$/.exec(col))) return `Pearson correlation of ch ${m[1]} and ch ${m[2]}`;
   if ((m = /^coloc_ch(\d+)_ch(\d+)$/.exec(col))) return `number of ch ${m[1]} foci on a ch ${m[2]} focus`;
@@ -805,6 +806,12 @@ function applyRanges(list) {
 // drawn again only when that or its axis changed (CARDS): a click on a condition or Enlarge redraws one or two.
 const FIGS = new Map(), CARDS = new Map(), LIVE = new Map();
 function figKey(p) { return JSON.stringify([R.version, p.m, p.plot, p.show, p.x, p.layers, C.off, C.unit, isDark(), conditions().length, p.plot === "points" && p.id === C.big]); }
+// A Plotly graph that is replaced gives its WebGL contexts back at once: a browser allows a page only about 16, and
+// takes the oldest away when there are more (that was the viewer's: it went blank)
+function purgeCard(card) {
+  const gd = card && card.querySelector(".gp-plot");
+  if (gd && gd._fullLayout && window.Plotly) { try { window.Plotly.purge(gd); } catch { /* gone already */ } }
+}
 function drawGraphs() {
   const box = $("graphs"), used = new Set();
   const made = (p) => {
@@ -816,6 +823,7 @@ function drawGraphs() {
   for (const k of [...FIGS.keys()]) if (!used.has(k)) FIGS.delete(k);
   applyRanges(list.filter(({ f }) => !f.error));
   if (!list.length) {
+    for (const e of CARDS.values()) purgeCard(e.card);
     box.replaceChildren(el("div", { class: "card hint" }, "No graphs. Choose + Add graph or Reset graphs."));
     LIVE.clear(); CARDS.clear();
     return;
@@ -828,11 +836,14 @@ function drawGraphs() {
     const isBig = p.id === big, ax = f.layout ? f.layout[f.axis === "x" ? "xaxis" : "yaxis"] : null;
     const key = JSON.stringify([figKey(p), isBig, p.log, p.min, p.max, p.same, ax && ax.range, ax && ax.type]);
     let entry = CARDS.get(p.id);
-    if (!entry || entry.key !== key) { entry = { key, card: panelCard(p, f, isBig) }; CARDS.set(p.id, entry); fresh.push({ p, f, isBig, card: entry.card }); }
+    if (!entry || entry.key !== key) {
+      if (entry) purgeCard(entry.card);
+      entry = { key, card: panelCard(p, f, isBig) }; CARDS.set(p.id, entry); fresh.push({ p, f, isBig, card: entry.card });
+    }
     cards.push(entry.card);
     LIVE.set(p.id, { p, f, big: isBig, card: entry.card, ...(entry.canvas ? { canvas: entry.canvas } : {}) });
   }
-  for (const id of [...CARDS.keys()]) if (!list.some(({ p }) => p.id === id)) CARDS.delete(id);
+  for (const id of [...CARDS.keys()]) if (!list.some(({ p }) => p.id === id)) { purgeCard(CARDS.get(id).card); CARDS.delete(id); }
   // only move what moved: replacing all children would make every Plotly graph lay itself out again
   cards.forEach((c, k) => { if (box.children[k] !== c) box.insertBefore(c, box.children[k] || null); });
   while (box.children.length > cards.length) box.lastChild.remove();

@@ -495,6 +495,7 @@ def analyze_frame(cache: StageCache, image_key: str, data: np.ndarray, info: Ima
                                         fc.max_size)
             table = an.measure_foci(lab, raw, bg, cal)
             table["cell"], table["height"] = cell[kept], height[kept]
+            table["cell_signal"] = an.cell_signal(raw, cellmap)  # per cell 0..n: for the intensity fraction in foci
             if multi_data is not None:  # the size at which each focus stood out most
                 sizes, scale = multi_data[0], multi_data[1]
                 p = pos[kept]
@@ -527,8 +528,8 @@ def analyze_frame(cache: StageCache, image_key: str, data: np.ndarray, info: Ima
     def tables():
         return _tables(data, base, labels, n_cells, cal, channels, s)
 
-    key, (cells, foci) = cache.run("tables", asdict(s.colocalization), tuple(keys), tables,
-                                  "Making the tables", (steps, steps))
+    key, (cells, foci) = cache.run("tables", asdict(s.colocalization) | {"fraction": s.foci_general.intensity_fraction},
+                                   tuple(keys), tables, "Making the tables", (steps, steps))
     remarks = remarks + saturation_notes(foci, data.dtype)
     return FrameResult(key, cal, s.image.xy_binning, border, labels, channels, cells, foci, remarks,
                        grown=grown, grown_by=out, decon=found, seg_key=k_seg)
@@ -601,6 +602,12 @@ def _tables(data, base, labels, n, cal, channels: list[ChannelResult], s: Settin
             cells[f"foci_ch{c}_total_{name}"] = np.bincount(t["cell"], weights=t[col], minlength=n + 1)[1:n + 1]
         cells[f"foci_ch{c}_mean_size"] = np.where(cnt > 0, cells[f"foci_ch{c}_total_size"] / np.maximum(cnt, 1), np.nan)
         cells[f"foci_ch{c}_mean_intensity"] = np.where(cnt > 0, cells[f"foci_ch{c}_total_intensity"] / np.maximum(cnt, 1), np.nan)
+        if s.foci_general.intensity_fraction and "cell_signal" in t:
+            sig = np.zeros(n + 1)
+            got = np.asarray(t["cell_signal"], float)[:n + 1]
+            sig[:len(got)] = got
+            whole = sig[1:n + 1]
+            cells[f"foci_ch{c}_intensity_fraction"] = np.where(whole > 0, cells[f"foci_ch{c}_total_intensity"] / np.maximum(whole, 1e-12), np.nan)
         if n >= 5:  # far more foci than the typical cell: robustly above the rest, and at least twice the median
             med = np.median(cnt)
             mad = 1.4826 * np.median(np.abs(cnt - med))

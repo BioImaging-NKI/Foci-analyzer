@@ -4,6 +4,14 @@ Every entry says whether results change.
 
 ## Unreleased
 
+- **Intensity fraction in foci** (Foci, Advanced, *Advanced analysis*; off by default): a column per foci
+  channel with the fraction of the cell's intensity that is in its foci, also on the Results page. It depends much
+  less on the threshold than the number of foci, and measures recruitment when the protein is also spread through
+  the nucleus. The manual has a new section on conditions with a different background. Results do not change
+  unless it is switched on (then one column more).
+- **The viewer no longer turns white** after clicking around on the Results page. A browser allows a page about
+  16 WebGL drawing surfaces and took the viewer's away when the graphs used more; the viewer now gets it back,
+  and graphs that are replaced give theirs back at once. Results do not change.
 - **Iterations per foci channel.** The best number of deconvolution iterations can differ per channel, with its
   wavelength and brightness. A foci channel now has an *Iterations* of its own (Advanced, under *Deconvolution*);
   empty, it uses the general *Iterations*. **Estimate** fills these in when the channels need clearly different

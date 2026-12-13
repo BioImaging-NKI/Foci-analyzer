@@ -103,15 +103,41 @@ export class Viewer {
     this.onclick = null; this.onview = null;
     this.tiles = new Map(); this.queue = []; this.busy = 0; this.wanted = new Set(); this.frame = 0; this.dirty = false;
     this.prefetch = null; this.range = null; this.unfetchable = new Set();  // see _ahead
-    const gl = this.gl = canvas.getContext("webgl2", { alpha: false, antialias: false });
-    if (!gl) throw new Error("this browser has no WebGL2");
+    this.gl = canvas.getContext("webgl2", { alpha: false, antialias: false });
+    if (!this.gl) throw new Error("this browser has no WebGL2");
+    this._setupGL(); this._watchGL(canvas);
+    this._events();
+    new ResizeObserver(() => this.draw()).observe(canvas.parentElement);
+  }
+
+  // ---- the WebGL context. A browser allows a page about 16 of them and takes the oldest away when there are more
+  // (the graphs of the Results page use them too): the viewer then went blank. A lost context is restored (or, when
+  // the browser does not restore it, replaced by a new canvas), and the tiles are loaded again.
+  _setupGL() {
+    const gl = this.gl;
     this.pImage = program(gl, FS_IMAGE); this.pLabels = program(gl, FS_LABELS); this.pValue = program(gl, FS_VALUE);
     const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
     gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.enable(gl.BLEND);
-    this._events();
-    new ResizeObserver(() => this.draw()).observe(canvas.parentElement);
+  }
+  _watchGL(canvas) {
+    canvas.addEventListener("webglcontextlost", (e) => {
+      e.preventDefault();  // asks the browser to restore it
+      this.lostAt = performance.now(); this.tiles.clear(); this.queue = [];
+    });
+    canvas.addEventListener("webglcontextrestored", () => {
+      if (canvas !== this.canvas) return;
+      this._setupGL(); this.lostAt = 0; this.tiles.clear(); this.requestDraw();
+    });
+  }
+  _newCanvas() {
+    const c = this.canvas.cloneNode(false);
+    this.canvas.replaceWith(c); this.canvas = c;
+    this.gl = c.getContext("webgl2", { alpha: false, antialias: false });
+    if (!this.gl) return false;
+    this._setupGL(); this._watchGL(c); this.lostAt = 0; this.tiles.clear(); this.queue = [];
+    return true;
   }
 
   setImage(width, height) { this.W = width; this.H = height; this.maxLevel = Math.min(8, Math.max(0, Math.ceil(Math.log2(Math.max(width, height) / TILE)))); }
@@ -217,8 +243,9 @@ export class Viewer {
       this.busy++;
       this.fetchTile(job.layer.url(job.L, job.tx * TILE, job.ty * TILE, TILE, TILE)).then(async (r) => {
         const w = +r.headers.get("X-Width"), h = +r.headers.get("X-Height"), data = new Uint16Array(await r.arrayBuffer());
-        const gl = this.gl, tex = gl.createTexture(), t = this.tiles.get(job.id);
-        if (!t) return;
+        const gl = this.gl, t = this.tiles.get(job.id);
+        if (!t || gl.isContextLost()) return;
+        const tex = gl.createTexture();
         gl.bindTexture(gl.TEXTURE_2D, tex);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.R16UI, w, h, 0, gl.RED_INTEGER, gl.UNSIGNED_SHORT, data);
         for (const p of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, p, gl.NEAREST);
@@ -265,6 +292,10 @@ export class Viewer {
 
   // ---- drawing
   draw() {
+    if (this.gl.isContextLost()) {  // wait a moment for the browser to restore it, else start over on a new canvas
+      if (!this.lostAt) this.lostAt = performance.now();
+      if (performance.now() - this.lostAt < 1000 || !this._newCanvas()) { setTimeout(() => this.requestDraw(), 250); return; }
+    }
     const gl = this.gl, dpr = window.devicePixelRatio || 1, [cw, ch] = this.size();
     // an image opened while the viewer was hidden (zero size) got zoom 0: fit it once it can be seen
     if (this.W && cw > 0 && ch > 0 && !(this.view.s > 0)) { this.fit(); return; }
