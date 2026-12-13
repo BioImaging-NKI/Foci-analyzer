@@ -101,4 +101,6 @@ conditions.</p>
     [Issues on GitHub](https://github.com/BioImaging-NKI/Foci-analyzer/issues).
 
 <p class="fa-lead">Foci Analyzer is written and maintained by the <a href="https://www.nki.nl/research/facilities-platforms/bioimaging">BioImaging Facility</a> of the
-<a href="https://www.nki.nl/">Netherlands Cancer Institute</a> (NKI) in Amsterdam.</p>
+<a href="https://www.nki.nl/">Netherlands Cancer Institute</a> (NKI) in Amsterdam.
+If you use it in your research, please cite it: van den Broek, B. <em>Foci Analyzer</em> (version 2). Zenodo.
+<a href="https://doi.org/10.5281/zenodo.25140061">https://doi.org/10.5281/zenodo.25140061</a>, with the version you used.</p>

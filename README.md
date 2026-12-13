@@ -7,6 +7,7 @@
 [![latest release](https://img.shields.io/github/v/release/BioImaging-NKI/Foci-analyzer?include_prereleases&label=latest%20release)](https://github.com/BioImaging-NKI/Foci-analyzer/releases/latest)
 [![runs on: Windows, macOS, Linux](https://img.shields.io/badge/runs%20on-Windows%20%7C%20macOS%20%7C%20Linux-555)](#get-started)
 [![license: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-2a8a5a)](LICENSE)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25140061.svg)](https://doi.org/10.5281/zenodo.25140061)
 
 **Count and measure foci in nuclei and cells: in 2D, in 3D and over time.**
 
@@ -85,6 +86,16 @@ InstanSeg, Spotiflow, Trackastra) and `stardist-env` (TensorFlow 2.15: StarDist)
 on the Preferences page, or with `FOCI_ANALYZER_MODELS_PYTHON`. To check an installation:
 `<install folder>/.venv/Scripts/python.exe installer/check.py` (on macOS and Linux `.venv/bin/python`) runs
 every installed network on a made-up image.
+
+## How to cite
+
+If you use Foci Analyzer in your research, please cite it with its DOI:
+
+> van den Broek, B. *Foci Analyzer* (version 2). Zenodo. https://doi.org/10.5281/zenodo.25140061
+
+This DOI always leads to the latest version; each version also has a DOI of its own, listed on
+[Zenodo](https://doi.org/10.5281/zenodo.25140061). Please mention the version you used (shown in the window under
+Preferences). **Cite this repository** at the top right of this page gives the reference in other formats.
 
 ## About Foci Analyzer
 

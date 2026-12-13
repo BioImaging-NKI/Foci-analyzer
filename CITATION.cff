@@ -9,11 +9,11 @@ abstract: >-
   window of its own, and needs no programming.
 authors:
   - given-names: Bram
-    name-particle: van den
-    family-names: Broek
+    family-names: van den Broek
     orcid: "https://orcid.org/0000-0003-1037-907X"
     affiliation: "BioImaging Facility, Netherlands Cancer Institute, Amsterdam, the Netherlands"
 version: 2.0.0b23
+doi: 10.5281/zenodo.25140061
 date-released: 2026-12-13
 license: GPL-3.0-or-later
 repository-code: "https://github.com/BioImaging-NKI/Foci-analyzer"
