@@ -178,7 +178,7 @@ class FociGeneralSettings:
                                    "much less on the threshold than the number of foci, and is the measure of "
                                    "recruitment when the protein is also spread through the nucleus (live cells, "
                                    "no pre-extraction); without foci it is 0. Only adds a column: the foci stay "
-                                   "the same.", advanced=True, group="Advanced analysis")
+                                   "the same.")
 
 
 @dataclass

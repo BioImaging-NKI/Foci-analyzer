@@ -213,7 +213,7 @@ function renderImages() {
         : el("div", { class: "muted", textContent: "None of its images are shown (see Show above)." })));
   });
   if (!listView && !S.images.length) box.append(el("div", { class: "muted", textContent: "No images yet: open images or a folder above, or add folders to a condition." }));
-  $("image-count").textContent = S.images.length ? `(${S.images.length})` : "";
+  $("image-count").textContent = S.images.length ? `· ${S.images.length} in total` : "";
   renderAnalysisBar(states);
   renderChosen();
   watchThumbs();

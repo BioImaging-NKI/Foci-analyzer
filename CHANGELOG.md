@@ -2,6 +2,14 @@
 
 Every entry says whether results change.
 
+## 2.0.0b23 (2026-12-13)
+
+- **Experiment page**: the card with **Open images…** and **Open a folder…** is called **Input data**, so it is
+  no longer mistaken for the card **Images** below it, which now says "· 12 in total" instead of "(12)". Results
+  do not change.
+- **Intensity fraction in foci** is now a normal switch under **Foci**, no longer under Advanced. It stays off by
+  default. Results do not change.
+
 ## 2.0.0b22 (2026-12-13)
 
 - **Intensity fraction in foci** (Foci, Advanced, *Advanced analysis*; off by default): a column per foci

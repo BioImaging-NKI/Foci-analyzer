@@ -17,7 +17,7 @@ Intensities are in the gray values of the image. *N*, *A* and *B* stand for chan
 | `foci_chN` | the number of foci of channel N |
 | `foci_chN_total_intensity`, `foci_chN_mean_intensity` | the summed and mean integrated intensity of those foci, above the local background |
 | `foci_chN_total_size`, `foci_chN_mean_size` | the summed and mean size of those foci (µm³ in 3D, µm² in 2D) |
-| `foci_chN_intensity_fraction` | only with *Intensity fraction in foci* on (Foci, Advanced analysis): `foci_chN_total_intensity` divided by the intensity of the cell above the background outside the cells, in the image the foci are found in; 0 without foci ([why](../guide/foci.md#conditions-with-a-different-background)) |
+| `foci_chN_intensity_fraction` | only with *Intensity fraction in foci* on (Foci): `foci_chN_total_intensity` divided by the intensity of the cell above the background outside the cells, in the image the foci are found in; 0 without foci ([why](../guide/foci.md#conditions-with-a-different-background)) |
 | `pearson_chA_chB` | Pearson correlation of the two foci channels inside the cell (on the image the foci were detected in) |
 | `coloc_chA_chB` | the number of A foci that colocalize with a B focus |
 | `fraction_chA_with_chB` | the share of the A foci that colocalize with a B focus (empty when the cell has no A foci) |

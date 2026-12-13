@@ -300,7 +300,7 @@ Keep the same settings for all conditions, and choose what "the same" means for 
 
 Two things make the conclusion firm:
 
-- **Intensity fraction in foci** (under **Foci**, **Advanced**, *Advanced analysis*): adds a column per foci
+- **Intensity fraction in foci** (a switch under **Foci**, off by default): adds a column per foci
   channel with the fraction of the cell's intensity that is in its foci. The foci intensity (above their
   surroundings) is divided by the intensity of the cell (above the background outside the cells), in the image
   the foci are found in. It depends much less on the threshold than the number of foci, it is 0 in a cell

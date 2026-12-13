@@ -28,9 +28,9 @@ was open keeps its own. **×** on a card takes it off the list; nothing is delet
 
 When Foci Analyzer starts, it opens the experiment of last time.
 
-## Images: the quick way
+## Input data: the quick way
 
-**Open images…** and **Open a folder…** add images to one condition called *Images*. They appear in the
+**Open images…** and **Open a folder…** (card **Input data**) add images to one condition called *Images*. They appear in the
 pictures at the bottom; click one to open it on the Analyze page. Opening more images later adds them to the
 same condition.
 

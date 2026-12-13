@@ -1,4 +1,4 @@
-"""The intensity fraction in foci (Advanced analysis): a column per foci channel, only when asked for, and without
+"""The intensity fraction in foci: a column per foci channel, only when asked for, and without
 analyzing the foci again."""
 import numpy as np
 
