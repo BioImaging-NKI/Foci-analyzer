@@ -2,7 +2,7 @@
 
 Every entry says whether results change.
 
-## Unreleased
+## 2.0.0b22 (2026-12-13)
 
 - **Intensity fraction in foci** (Foci, Advanced, *Advanced analysis*; off by default): a column per foci
   channel with the fraction of the cell's intensity that is in its foci, also on the Results page. It depends much
