@@ -145,7 +145,7 @@ Click a picture to open the image on the Analyze page. The image list above the 
 
 The box in the corner of a picture (it appears when you point at the picture) selects the image; Shift+click
 selects all images between the one selected last and this one. In the list, the box at the top of the column
-selects all or none. **Analyze the selected images** (above the pictures, or **Selected only** at the bottom left
+selects all or none. **Analyze the selected images** (above the pictures, or **Selected images only** at the bottom left
 of the Analyze page) then analyzes only these, with the current settings, and opens the Results page. The
 selection is kept until you change it, also after closing Foci Analyzer.
 

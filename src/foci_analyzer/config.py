@@ -159,7 +159,9 @@ class FociGeneralSettings:
                           "the rest of a small part of the image (about 384 × 384 pixels, with the most signal) "
                           "and stops where the result predicts the set-aside photons best. That takes a few "
                           "seconds on the graphics card and does not deconvolve the image itself. Use the same "
-                          "number for all images of an experiment.", advanced=True, min=0, max=200, when={"deconvolve": [True]},
+                          "number for all images of an experiment. A foci channel can have a number of its own "
+                          "(its Iterations, under Advanced); Estimate fills those in when the channels need "
+                          "clearly different numbers.", advanced=True, min=0, max=200, when={"deconvolve": [True]},
                           zero="auto", group="Deconvolution")
     numerical_aperture: float = opt(0.0, "Numerical aperture", "Of the objective, for the PSF. Empty (auto): from the file, "
                                     "or 1.40 (an oil objective) when the file does not say.", advanced=True,
@@ -231,6 +233,12 @@ class FociChannelSettings:
     emission: float = opt(0.0, "Emission wavelength", "Only used for deconvolution: the emission wavelength of "
                           "this channel, for the PSF. Empty (auto): from the file, or estimated from the channel color.",
                           advanced=True, min=0, max=1000, step=1, unit="nm", zero="auto",
+                          group="Deconvolution")
+    iterations: int = opt(0, "Iterations", "Only used for deconvolution: the number of iterations for this "
+                          "channel. Empty: the Iterations of the deconvolution settings (for all channels). The "
+                          "best number can differ per channel, with its wavelength and brightness; Estimate fills "
+                          "this in when the channels need clearly different numbers. A change deconvolves only "
+                          "this channel again.", advanced=True, min=0, max=200, zero="as all",
                           group="Deconvolution")
     spotiflow_model: str = opt("general", "Spotiflow model", "The pretrained Spotiflow model, or a model of your "
                                "own (the last choice: its folder). 3D models need a stack and 'Detect foci in' 3D.",

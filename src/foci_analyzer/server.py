@@ -1309,8 +1309,8 @@ class App:
 
     def estimate_iterations(self, body: dict) -> dict:
         """The number of deconvolution iterations for the shown frame: per foci channel on its brightest part
-        (deconvolution.estimate_iterations), and one number for all (the mean, in steps of 5). The image itself is
-        not deconvolved."""
+        (deconvolution.estimate_iterations), and one number for all (the mean, in steps of 5); per_channel: the
+        channels need clearly different numbers (each its own then). The image itself is not deconvolved."""
         image_id, t = body.get("path", ""), int(body.get("t", 0))
         if not image_id:
             raise ApiError("open an image first")
@@ -1340,9 +1340,16 @@ class App:
             channels.append({"channel": fc.channel, **r})
         if not channels:
             raise ApiError("no estimate: " + "; ".join(notes))
+        def step5(x: float) -> int:
+            return max(5, min(200, int(5 * round(x / 5))))
+        for c in channels:
+            c["iterations"] = step5(c["best"])
         mean = sum(c["best"] for c in channels) / len(channels)
-        return {"iterations": max(5, min(200, int(5 * round(mean / 5)))), "channels": channels, "notes": notes,
-                "coarse": coarse}
+        nums = [c["iterations"] for c in channels]
+        # clearly different (by more than a quarter, and 10 or more): a number per channel, else one for all
+        per_channel = len(nums) > 1 and max(nums) - min(nums) >= 10 and max(nums) > 1.25 * min(nums)
+        return {"iterations": step5(mean), "channels": channels, "notes": notes, "coarse": coarse,
+                "per_channel": per_channel}
 
     def unused_for(self) -> float:
         """Seconds since the last request of a window: 0 while there has never been one (started without a window,

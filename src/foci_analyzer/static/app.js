@@ -141,7 +141,8 @@ function renderChosen() {
   store("fa.chosen", [...chosen]);
   const n = chosen.size, words = `${n} ${n === 1 ? "image" : "images"}`;
   $("chosen-bar").hidden = !n; $("chosen-count").textContent = `${words} selected`;
-  $("run-chosen").hidden = !n; $("run-chosen").textContent = `Selected only (${n})`;
+  $("run-chosen").hidden = !n; $("run-chosen").textContent = `Selected images only (${n})`;
+  syncRunCond();
   const out = new Set(S.left_out || []), some = [...chosen];
   $("leave-out").hidden = !some.some((id) => !out.has(id)); $("take-in").hidden = !some.some((id) => out.has(id));
   const all = $("choose-all"); all.checked = n > 0 && n === S.images.length; all.indeterminate = n > 0 && n < S.images.length;
@@ -858,11 +859,20 @@ async function estimateIterations() {
     const notes = r.notes.length ? ` ${r.notes.join("; ")}.` : "";
     // best after 1 or 2 iterations in every channel: deconvolution hardly changes the image; say why, if we can
     const hardly = r.channels.every((c) => c.best <= 2);
-    iterEstimate = { value: r.iterations, text: hardly
+    // channels that need clearly different numbers get their own (Iterations of the foci channel); else one for all
+    const own = r.per_channel && !hardly;
+    const text = hardly
       ? `Deconvolution hardly helps this image: best after ${Math.max(...r.channels.map((c) => c.best))} iteration${r.channels.some((c) => c.best > 1) ? "s" : ""} (${r.iterations}, the lowest, is set).${notes} `
         + (r.coarse ? `The ${r.coarse}: check the pixel size, or switch deconvolution off.` : "Switch it off, or check the microscope settings.")
-      : `Estimated: ${r.iterations} iterations (${per}).${notes}${r.coarse ? ` The ${r.coarse}: check the pixel size.` : ""} Use the same number for all images of an experiment.` };
-    S.settings.foci_general.iterations = r.iterations;
+      : own
+        ? `Estimated: the channels need different numbers (${per}): ${r.channels.map((c) => `${c.iterations} for channel ${c.channel}`).join(", ")}, filled in per foci channel (Advanced).${notes}${r.coarse ? ` The ${r.coarse}: check the pixel size.` : ""} Use the same numbers for all images of an experiment.`
+        : `Estimated: ${r.iterations} iterations (${per}).${notes}${r.coarse ? ` The ${r.coarse}: check the pixel size.` : ""} Use the same number for all images of an experiment.`;
+    iterEstimate = { value: r.iterations, text };
+    S.settings.foci_general.iterations = r.iterations;  // also for a channel without an estimate of its own
+    for (const fc of S.settings.foci) {
+      const c = r.channels.find((x) => x.channel === fc.channel);
+      fc.iterations = own && c ? c.iterations : 0;
+    }
     renderSettings(); settingsChanged(0, true);
     status(iterEstimate.text);
   } catch (e) { status(e.message, true); }
@@ -1006,6 +1016,7 @@ async function openImage(id, analyze = false) {
     $("part-wrap").hidden = !offered;
     $("analyze-label").textContent = info.frames > 1 ? "Analysis preview" : "Analysis preview";
     $("run-one").textContent = info.frames > 1 ? "This time-lapse only" : "This image only";
+    syncRunCond();
     $("part").checked = offered && info.width * info.height * info.slices >= LARGE;
     viewer.setImage(info.width, info.height); viewer.pixelSize = info.pixel_size; viewer.unit = info.unit;
     renderCellColor(); renderColorMode(); renderChannels(); syncMode(); syncLayers(); viewer.fit(); status("");
@@ -2217,6 +2228,20 @@ $("save-imagej").onclick = () => {
 };
 $("run").onclick = () => run(null);
 $("run-one").onclick = () => { if (V.id) run([V.id]); else status("Choose an image first", true); };
+// This condition only: the images of the condition of the image in the viewer (offered with two conditions or more)
+function condImages() {
+  const im = S.images.find((x) => x.id === V.id), out = new Set(S.left_out || []);
+  return im ? { name: im.condition, ids: S.images.filter((x) => x.condition === im.condition && !out.has(x.id)).map((x) => x.id) } : null;
+}
+function syncRunCond() {
+  const c = condImages(), b = $("run-cond");
+  b.hidden = !c || !c.ids.length || new Set(S.images.map((x) => x.condition)).size < 2;
+  if (b.hidden) return;
+  b.textContent = "This condition only";
+  b.title = c.ids.length === 1 ? `Analyze the one image of “${c.name}” and add it to the analysis`
+    : `Analyze the ${c.ids.length} images of “${c.name}” and add them to the analysis`;
+}
+$("run-cond").onclick = () => { const c = condImages(); if (c && c.ids.length) run(c.ids); };
 const runChosen = () => { if (chosen.size) run(S.images.filter((im) => chosen.has(im.id)).map((im) => im.id)); };
 $("run-chosen").onclick = runChosen;
 $("analyze-chosen").onclick = runChosen;

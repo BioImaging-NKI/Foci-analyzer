@@ -397,3 +397,67 @@ def test_coarse_sampling():
     assert "ideally about 0.09 and 0.28 µm at NA 1.40, assumed" in words
     assert dv.coarse_sampling(oil, 0.1, 0.8).startswith("slices 0.80 µm apart are")
     assert dv.coarse_sampling(dv.Optics("widefield", 0.8, 1.0, 0.52), 0.24, 0.76) is None  # a dry 0.8 needs less
+
+
+def test_iterations_per_channel():
+    """A foci channel's own Iterations overrules the general one, and a change of it deconvolves only that channel."""
+    from foci_analyzer import pipeline
+    from foci_analyzer.stages import StageCache
+    from test_analysis import settings
+    data, info, _ = _synthetic()
+    s = settings()
+    s.foci_general.dimension = "max projection"
+    s.foci_general.deconvolve, s.foci_general.microscope, s.foci_general.iterations = True, "widefield", 6
+    cache = StageCache()
+    r = pipeline.analyze_frame(cache, "k", data, info, s, deconvolve_only=True)
+    assert "6 iterations" in " ".join(r.remarks)
+    n = cache.computed.count("deconvolve")
+    s.foci[0].iterations = 4
+    r = pipeline.analyze_frame(cache, "k", data, info, s, deconvolve_only=True)
+    assert "4 iterations" in " ".join(r.remarks) and cache.computed.count("deconvolve") == n + 1
+    s.foci_general.iterations = 9  # only the channels without a number of their own are deconvolved again
+    pipeline.analyze_frame(cache, "k", data, info, s, deconvolve_only=True)
+    assert cache.computed.count("deconvolve") == n + 1 + (len(s.foci) - 1)
+    sig = pipeline.view_signatures(s)["deconvolved"][s.foci[0].channel]
+    s.foci[0].iterations = 5
+    assert pipeline.view_signatures(s)["deconvolved"][s.foci[0].channel] != sig
+
+
+def test_estimate_per_channel_when_the_channels_differ(tmp_path, monkeypatch):
+    monkeypatch.setenv("FOCI_ANALYZER_HOME", str(tmp_path / "home"))
+    import tifffile
+
+    from foci_analyzer import config
+    from foci_analyzer.server import App
+    img, _ = _camera_stack(photons_peak=400.0)
+    path = tmp_path / "stack.tif"
+    tifffile.imwrite(path, np.stack([img, img, img]).transpose(1, 0, 2, 3).astype(np.uint16), imagej=True,
+                     metadata={"axes": "ZCYX", "spacing": 0.3, "unit": "micron"}, resolution=(10, 10))
+    app = App()
+    app.set_conditions([{"name": "c", "folders": [str(path)], "pattern": "*", "recursive": False}])
+    s = config.to_dict(app.settings)
+    s["image"]["nuclei_channel"] = 1
+    s["foci"] = [dict(s["foci"][0], channel=2), dict(s["foci"][0], channel=3)]
+    s["foci_general"].update(deconvolve=True, microscope="widefield")
+    app.settings = config.from_dict(s)
+    calls = iter([42, 14, 42, 38])
+    monkeypatch.setattr(dv, "estimate_iterations", lambda stack, k: {"best": next(calls), "stopped_at": 200, "where": "processor"})
+    r = app.estimate_iterations({"path": app.images[0].id, "t": 0})
+    assert r["per_channel"] and [c["iterations"] for c in r["channels"]] == [40, 15] and r["iterations"] == 30
+    # close together: one number for all
+    r = app.estimate_iterations({"path": app.images[0].id, "t": 0})
+    assert not r["per_channel"] and r["iterations"] == 40
+
+
+def test_analyses_from_before_a_new_setting_keep_their_settings(tmp_path):
+    """A setting added in a later version (with its default) does not make an analysis look as if it had other
+    settings."""
+    import json
+
+    from foci_analyzer import batch, config
+    s = config.to_dict(config.Settings())
+    old = json.loads(json.dumps(s))
+    for fc in old["foci"]:
+        fc.pop("iterations")  # as written by 2.0.0b21
+    (tmp_path / "run.json").write_text(json.dumps({"settings": old}), encoding="utf-8")
+    assert batch.read_meta(tmp_path)["settings"] == s

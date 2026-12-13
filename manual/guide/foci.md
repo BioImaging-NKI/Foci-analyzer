@@ -250,8 +250,11 @@ Foci Analyzer chooses everything else:
   to *Iterations*, finds the number for the image in the viewer and fills it in, with a note per foci channel.
   It works on a small, bright part of the image only (a few seconds on the graphics card, about a minute on
   the processor) and does not deconvolve the image itself; press **Analysis preview** to see the result.
-  Estimate on a few typical images and use one number for the whole experiment, so all conditions are
-  deconvolved alike. When the best number is 1 or 2, deconvolution hardly helps the image; the note then says so,
+  The best number can differ per channel, with its wavelength and brightness: when the channels need clearly
+  different numbers (by more than a quarter), Estimate fills in the *Iterations* of each foci channel instead
+  (Advanced of that channel, under *Deconvolution*; empty means the general number). A change there deconvolves
+  only that channel again. Estimate on a few typical images and use the same numbers for the whole experiment,
+  so all conditions are deconvolved alike. When the best number is 1 or 2, deconvolution hardly helps the image; the note then says so,
   and whether the pixels or slices are too large for it (more than twice the ideal size at the NA of the
   objective; this is also said with a higher number), as when the pixel size in the file is wrong. How it works: [How the analysis works](../reference/analysis.md#the-number-of-iterations).
 - **Detect foci on image** says which image the foci are found in:

@@ -68,11 +68,16 @@ The format is described at the top of [All settings](../reference/settings.md).
 There are two ways to analyze, and they do different things. (In a time-lapse the buttons say **Preview this
 frame** and **This time-lapse only**.)
 
-| | **Analysis preview** (above the viewer) | **Analyze all images** / **This image only** / **Selected only** (bottom left) |
+| | **Analysis preview** (above the viewer) | **Analyze all images** / **This image only** / **This condition only** / **Selected images only** (bottom left) |
 |---|---|---|
-| What | the image in the viewer | all images of the experiment / only the image in the viewer / only the images ticked on the Experiment page ([Analyzing some of the images](experiment.md#analyzing-some-of-the-images)) |
+| What | the image in the viewer | all images of the experiment, in all conditions / only the image in the viewer / only the images of the condition of the image in the viewer / only the images selected on the Experiment page ([Analyzing some of the images](experiment.md#analyzing-some-of-the-images)) |
 | Result | shown in the viewer | tables in the results folder, then the Results page |
 | Writes files | no | yes |
+
+Only the buttons at the bottom left make results: nothing is saved until you press one of them. **This
+condition only** appears when the experiment has two conditions or more. Images left out are never analyzed.
+Analyzing one condition at a time is fine, but compare conditions on the Results page only when they were
+analyzed with the same settings: with other settings, Foci Analyzer asks whether to start a new analysis.
 
 **Segment nuclei** (**Segment cells** with a cell channel; ++s++), left of **Analysis preview**, finds only
 the nuclei or cells, without the foci. Use it to try the segmentation settings quickly. **Estimate** in a

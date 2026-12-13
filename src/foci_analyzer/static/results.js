@@ -1248,8 +1248,21 @@ function drawCell() {
     if (stepZ(e.deltaY > 0 ? 1 : -1)) e.preventDefault();
   }, { passive: false });
   const zNum = typeof CZ.z === "number" ? CZ.z : 0, zLabel = el("span", { class: "muted small cc-zl" });
-  const zRange = el("input", { type: "range", min: 0, max: slices - 1, value: zNum, disabled: CZ.mode !== "slice", "aria-label": "Slice",
-    oninput: (e) => setCardZ(+e.target.value) });
+  // while a slider is dragged only the picture follows: a redraw of the card would replace the slider under the
+  // mouse and end the drag; the card is drawn again when the slider is let go
+  const show = (u) => picture(u).then((p) => { if (R.sel === s) { img.src = p.u; img.style.opacity = ""; } }).catch(() => {});
+  const dragged = (input, light, full) => {
+    input.addEventListener("pointerdown", () => { input.dataset.drag = "1"; });
+    input.addEventListener("pointerup", () => setTimeout(() => delete input.dataset.drag, 0));  // after its change
+    input.addEventListener("input", () => {
+      if (input.dataset.drag) { input.dataset.light = "1"; light(+input.value); } else full(+input.value);
+    });
+    input.addEventListener("change", () => { if (input.dataset.light) { delete input.dataset.light; full(+input.value); } });
+    return input;
+  };
+  const zRange = dragged(el("input", { type: "range", min: 0, max: slices - 1, value: zNum, disabled: CZ.mode !== "slice", "aria-label": "Slice" }),
+    (z) => { CZ.z = z; zLabel.textContent = `z ${z + 1}/${slices}`; show(pictureUrl(s.path, s.frame, s.cell, z)); },
+    (z) => setCardZ(z));
   const syncZ = () => {
     zRange.value = typeof CZ.z === "number" ? CZ.z : 0;
     zLabel.textContent = CZ.mode === "slice" ? (typeof CZ.z === "number" ? `z ${CZ.z + 1}/${slices}` : `z …/${slices}`) : "";
@@ -1264,7 +1277,9 @@ function drawCell() {
     el("button", { class: "gp-btn", textContent: "◀", title: "The frame before (←)", disabled: k <= 0, onclick: () => stepFrame(-1) }),
     el("button", { class: "gp-btn", textContent: play ? "❚❚" : "▶", title: play ? "Stop" : "Play the frames of the track", onclick: togglePlay }),
     el("button", { class: "gp-btn", textContent: "▶", title: "The next frame (→)", disabled: k >= rows.length - 1, onclick: () => stepFrame(1) }),
-    el("input", { type: "range", min: 0, max: rows.length - 1, value: k, "aria-label": "Frame of the track", oninput: (e) => selectCellRow(rows[+e.target.value]) }),
+    dragged(el("input", { type: "range", min: 0, max: rows.length - 1, value: k, "aria-label": "Frame of the track" }),
+      (j) => show(pictureUrl(c.path[rows[j]], c.frame[rows[j]], c.cell[rows[j]])),
+      (j) => selectCellRow(rows[j])),
   ) : null;
   // its values
   const vals = [["Image", c.image[i]], ["Condition", el("span", {}, dotOf(s.cond), s.cond)]];

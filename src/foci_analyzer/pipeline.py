@@ -156,7 +156,8 @@ def view_signatures(s: Settings) -> dict:
     cells = sig(used(s.segmentation), asdict(s.image))
     dec, filt = {}, {}
     for fc in s.foci:
-        dec[fc.channel] = sig(prepare_key(s.image), {k: g[k] for k in DECON_GENERAL}, fc.channel, fc.emission)
+        dec[fc.channel] = sig(prepare_key(s.image), {k: g[k] for k in DECON_GENERAL}, fc.channel, fc.emission,
+                               fc.iterations)
         filt[fc.channel] = sig(dec[fc.channel], cells, g["z_elongation"], g["detect_on"],
                                {k: getattr(fc, k) for k in ("method", "size", "size_max", "filter", "threshold_scope")})
     return {"cells": cells, "deconvolved": dec, "filtered": filt}
@@ -271,7 +272,8 @@ def _deconvolved(cache: StageCache, k_prep: str, data: np.ndarray, info: ImageIn
     if optics is None:
         remarks.append(f"channel {fc.channel}: " + "; ".join(notes))
         return None, None, on
-    its = deconvolution.iterations_for(optics.modality, general.dimension, general.iterations, cal.pixel_size)
+    its = deconvolution.iterations_for(optics.modality, general.dimension, fc.iterations or general.iterations,
+                                       cal.pixel_size)
 
     did = decon_id(fc.channel, optics, its)
 

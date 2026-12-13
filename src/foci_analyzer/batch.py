@@ -314,10 +314,21 @@ RUN_FILES = ("cells.tsv", "foci.tsv", "cells.csv", "foci.csv", "tracks.tsv", "tr
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
 
+def normal_settings(meta: dict) -> dict:
+    """meta with its settings as the settings of this version: a setting added since (with its default) does not
+    make an analysis made before look as if it had other settings."""
+    if isinstance(meta.get("settings"), dict):
+        try:
+            meta["settings"] = config.to_dict(config.from_dict(meta["settings"]))
+        except (ValueError, TypeError, KeyError):
+            pass
+    return meta
+
+
 def read_meta(folder: str | Path) -> dict:
     try:
         meta = json.loads((Path(folder) / "run.json").read_text(encoding="utf-8"))
-        return meta if isinstance(meta, dict) else {}
+        return normal_settings(meta) if isinstance(meta, dict) else {}
     except (OSError, ValueError):
         return {}
 
@@ -448,7 +459,7 @@ class Results:
     def load(self, folder: str | Path) -> bool:
         folder = Path(folder)
         try:
-            self.meta = json.loads((folder / "run.json").read_text(encoding="utf-8"))
+            self.meta = normal_settings(json.loads((folder / "run.json").read_text(encoding="utf-8")))
             ext, sep = (".tsv", "\t") if (folder / "cells.tsv").is_file() else (".csv", ",")
             self.cells = pd.read_csv(folder / f"cells{ext}", sep=sep, keep_default_na=True)
             self.cells["check"] = self.cells["check"].astype(object).fillna("") if "check" in self.cells else ""

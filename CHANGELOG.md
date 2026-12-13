@@ -2,6 +2,22 @@
 
 Every entry says whether results change.
 
+## Unreleased
+
+- **Iterations per foci channel.** The best number of deconvolution iterations can differ per channel, with its
+  wavelength and brightness. A foci channel now has an *Iterations* of its own (Advanced, under *Deconvolution*);
+  empty, it uses the general *Iterations*. **Estimate** fills these in when the channels need clearly different
+  numbers (by more than a quarter), and otherwise one number for all, as before. A change deconvolves only that
+  channel again. Results change only when a channel gets a number of its own.
+- **This condition only**, next to **This image only** (with two conditions or more): analyzes the images of the
+  condition of the image in the viewer. **Selected only** is now called **Selected images only**. The **?** there
+  says that only these buttons make results. Results do not change.
+- **The sliders of the Cell card** (slice, frame of the track) on the Results page can be dragged again; the
+  picture follows while dragging. Before, only a click on the bar moved them. Results do not change.
+- **Analyses keep their settings after an update.** A setting added in a new version no longer makes an analysis
+  made before look as if it had other settings (orange dots, the question which analysis to use). Results do not
+  change.
+
 ## 2.0.0b21 (2026-12-13)
 
 - **Deconvolve image**, next to the *Deconvolution* heading of the advanced foci settings: deconvolves the image
