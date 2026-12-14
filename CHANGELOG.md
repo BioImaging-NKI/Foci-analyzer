@@ -2,6 +2,15 @@
 
 Every entry says whether results change.
 
+## Unreleased
+
+- **The progress says what an image is doing**, also for a single image: reading, finding the nuclei,
+  deconvolving (with a percentage), finding the foci. Before, only a time-lapse said which frame it was at, so a
+  long step looked as if nothing happened. When **Analysis preview** is still busy, the analysis says it waits for
+  it. Results do not change.
+- **This condition only** is grayed out while an analysis runs, like the other buttons, and shows its number of
+  images: "This condition only (4)". Results do not change.
+
 ## 2.0.0b23 (2026-12-13)
 
 - **Experiment page**: the card with **Open images…** and **Open a folder…** is called **Input data**, so it is

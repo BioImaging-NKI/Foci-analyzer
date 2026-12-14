@@ -119,7 +119,9 @@ images with the same problem together, one problem per line.
 
 **Analyze all images** analyzes several images side by side (fewer when a neural network is used; see
 [The Preferences page](settings-page.md)). A progress bar shows how far it is and about how long it will still take
-(from the images done so far); **Cancel** in the status bar stops it. When it is done while the window is not in
+(from the images done so far), and what each image is doing now (reading, finding the nuclei, deconvolving, finding
+the foci). When **Analysis preview** is still busy in the viewer, the analysis waits for it and says so. **Cancel**
+in the status bar stops it. When it is done while the window is not in
 front, a short sound and a notice of the system say so (the browser asks once whether Foci Analyzer may show
 notices); the same after installing or upgrading a network.
 

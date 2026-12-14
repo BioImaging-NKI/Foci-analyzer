@@ -57,13 +57,26 @@ class Progress:
     # of the images being analyzed: what they are doing ("frame 3 of 20", "tracking…") and how far they are (0–1)
     steps: dict = field(default_factory=dict)
 
-    def step(self, image: str, text: str, part: float) -> None:
-        self.steps[image] = (text, max(0.0, min(1.0, part)))
+    def step(self, image: str, text: str, part: float, cache=None) -> None:
+        """`cache`: the stage cache of that image, whose stage being computed is shown after the text."""
+        old = self.steps.get(image)
+        self.steps[image] = (text, max(0.0, min(1.0, part)), cache or (old[2] if old else None))
+
+    @staticmethod
+    def _live(text: str, cache) -> str:
+        """The text of an image with what it computes now (from its stage cache): "frame 2 of 9 · Deconvolving…"."""
+        now = cache.now if cache is not None else None
+        if not now:
+            return text
+        note = now[1]
+        if cache.part is not None:
+            note += f" {round(100 * cache.part[0])}%"
+        return f"{text} · {note}" if text else note
 
     def left(self) -> float | None:
         """Seconds until the run is done, from the time the analyzed images took so far (None before the first
         image, or the first part of a time-lapse, is done)."""
-        new = self.done - self.reused + sum(p for _, p in list(self.steps.values()))
+        new = self.done - self.reused + sum(p for _, p, _ in list(self.steps.values()))
         if not self.running or new < 0.05 or not self.started:
             return None
         return max(0.0, (time.time() - self.started) / new * (self.total - self.reused) - (time.time() - self.started))
@@ -72,8 +85,9 @@ class Progress:
         steps = list(self.steps.items())
         return {"running": self.running, "done": self.done, "total": self.total, "current": self.current,
                 "errors": self.errors, "failed": self.failed, "finished": self.finished, "reused": self.reused, "left": self.left(),
-                "part": sum(p for _, (_, p) in steps),
-                "steps": [f"{name}: {text}" if len(steps) > 1 else text for name, (text, _) in steps]}
+                "part": sum(p for _, (_, p, _) in steps),
+                "steps": [f"{name}: {live}" if len(steps) > 1 else live
+                          for name, live in ((n, self._live(t, c)) for n, (t, _, c) in steps) if live]}
 
 
 def _replace(path: Path, write) -> None:
@@ -227,13 +241,15 @@ def analyze_image(entry: ImageEntry, s: config.Settings, compute_lock: threading
 
     With a results `folder`: the label images and candidates go to its store (`.viewer`), so the viewer can show
     the result later without analyzing again; `labels` also writes label TIFFs, `images` the image as an ImageJ
-    TIFF with the outlines as overlay. `step(text, part)`: how far it is, for the progress (a time-lapse takes long).
+    TIFF with the outlines as overlay. `step(text, part, cache)`: how far it is, for the progress (a time-lapse takes long).
     """
-    step = step or (lambda text, part: None)
+    step = step or (lambda text, part, cache=None: None)
+    cache = StageCache(keep=24)
+    step("reading the image", 0.0, cache)  # then the stage being computed is shown (cache.now)
     data, info = read_image(entry.path, entry.series)
+    step("", 0.0)
     tracked = info.frames > 1 and s.timelapse.tracking != "off"
     share = 0.85 if tracked else 1.0  # of the time: the frames; the rest: tracking
-    cache = StageCache(keep=24)
     cells, foci, cell_labels, frames, results = [], [], [], [], []
     ch = s.image.cell_channel or s.image.nuclei_channel
     remark = ""
@@ -248,7 +264,11 @@ def analyze_image(entry: ImageEntry, s: config.Settings, compute_lock: threading
             step(f"frame {t + 1} of {info.frames}", share * t / info.frames)
         lab = known[0][t] if known else None
         if compute_lock:
+            if compute_lock.locked():  # the viewer is analyzing (Analysis preview): this one waits for it
+                step(f"{f'frame {t + 1} of {info.frames} · ' if info.frames > 1 else ''}waiting until the "
+                     "viewer is done", share * t / info.frames)
             with compute_lock:
+                step(f"frame {t + 1} of {info.frames}" if info.frames > 1 else "", share * t / info.frames)
                 r = pipeline.analyze_frame(cache, f"{entry.path}|{t}", data[t], info, s, labels=lab)
         else:
             r = pipeline.analyze_frame(cache, f"{entry.path}|{t}", data[t], info, s, labels=lab)
@@ -584,7 +604,7 @@ def run(images: list[ImageEntry], s: config.Settings, folder: str, results: Resu
                     break
                 progress.current = entry.name
                 finished(i, entry, lambda entry=entry: analyze_image(entry, s, compute_lock, folder, labels, save_images,
-                                                                    lambda text, part, n=entry.name: progress.step(n, text, part)))
+                                                                    lambda text, part, cache=None, n=entry.name: progress.step(n, text, part, cache)))
         else:
             progress.current = f"{workers} images at a time"
             # new processes are started fresh ("spawn", as on Windows and macOS): on Linux the default "fork"
@@ -594,7 +614,7 @@ def run(images: list[ImageEntry], s: config.Settings, folder: str, results: Resu
             with pool:
                 # threads can say how far they are; processes cannot (a function does not go to another process)
                 futures = {pool.submit(analyze_image, entry, s, None, folder, labels, save_images,
-                                       (lambda text, part, n=entry.name: progress.step(n, text, part)) if networks else None): (i, entry)
+                                       (lambda text, part, cache=None, n=entry.name: progress.step(n, text, part, cache)) if networks else None): (i, entry)
                            for i, entry in todo}
                 for fut in as_completed(futures):
                     finished(*futures[fut], fut.result)

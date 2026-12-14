@@ -2041,7 +2041,7 @@ function checkSettings() {
     b.title = problems.length ? `Not possible with these settings: ${problems.join("; ")}` : b.dataset.tip;
   };
   set("segment-now", cellsOnly, false); set("analyze-now", shown, false); set("run-one", shown);
-  set("run", all); set("run-chosen", all); set("analyze-chosen", all);
+  set("run", all); set("run-cond", all); set("run-chosen", all); set("analyze-chosen", all);
   const box = $("settings-problems");
   box.hidden = !shown.length;
   box.replaceChildren(...shown.map((t) => el("div", { textContent: t })));
@@ -2237,9 +2237,10 @@ function syncRunCond() {
   const c = condImages(), b = $("run-cond");
   b.hidden = !c || !c.ids.length || new Set(S.images.map((x) => x.condition)).size < 2;
   if (b.hidden) return;
-  b.textContent = "This condition only";
-  b.title = c.ids.length === 1 ? `Analyze the one image of “${c.name}” and add it to the analysis`
+  b.textContent = `This condition only (${c.ids.length})`;
+  b.dataset.tip = c.ids.length === 1 ? `Analyze the one image of “${c.name}” and add it to the analysis`
     : `Analyze the ${c.ids.length} images of “${c.name}” and add them to the analysis`;
+  if (!b.title.startsWith("Not possible")) b.title = b.dataset.tip;  // checkSettings: the problems, else this
 }
 $("run-cond").onclick = () => { const c = condImages(); if (c && c.ids.length) run(c.ids); };
 const runChosen = () => { if (chosen.size) run(S.images.filter((im) => chosen.has(im.id)).map((im) => im.id)); };
