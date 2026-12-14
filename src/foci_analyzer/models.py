@@ -13,10 +13,12 @@ import json
 import math
 import os
 import platform
+import shutil
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 from pathlib import Path
 
 import numpy as np
@@ -207,14 +209,19 @@ class Worker:
         self.lock = threading.Lock()
         self.proc: subprocess.Popen | None = None
         self.done: set[str] = set()  # operations that ran in this process: their network is in memory
-        self.dir = tempfile.mkdtemp(prefix="foci_models_")
+        clean_old()
+        self.dir = tempfile.mkdtemp(prefix=PREFIX)
         self.log = Path(self.dir) / "worker.log"
+        self._log_file = None
 
     def _start(self) -> None:
         script = Path(__file__).with_name(self.script)
+        Path(self.dir).mkdir(parents=True, exist_ok=True)  # removed by stop()
+        if self._log_file is None or self._log_file.closed:
+            self._log_file = self.log.open("ab")
         self.proc = subprocess.Popen(
             [self.python, "-u", str(script)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-            stderr=self.log.open("ab"), text=True, encoding="utf-8",
+            stderr=self._log_file, text=True, encoding="utf-8",
             env={**env_for(self.python), **({} if USE_GPU else {"CUDA_VISIBLE_DEVICES": "-1", "PYTORCH_ENABLE_MPS_FALLBACK": "1"})},
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
@@ -243,6 +250,9 @@ class Worker:
                     line = self.proc.stdout.readline()
             except OSError:
                 line = ""
+            finally:
+                if arrays:  # the image sent: not kept (an image of a few GB each time, in the temporary folder)
+                    Path(req["in"]).unlink(missing_ok=True)
             if not line:
                 tail = self.log.read_text(encoding="utf-8", errors="replace")[-600:] if self.log.is_file() else ""
                 self.proc = None
@@ -259,8 +269,41 @@ class Worker:
             return out, answer.get("info", {})
 
     def stop(self) -> None:
+        """End the process and remove its folder (the next call starts a new process)."""
         if self.proc and self.proc.poll() is None:
             self.proc.kill()
+            try:
+                self.proc.wait(5)
+            except subprocess.TimeoutExpired:
+                pass
+        self.proc = None
+        if self._log_file is not None:
+            self._log_file.close()
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+
+PREFIX = "foci_models_"
+_cleaned = False
+
+
+def clean_old(days: float = 1.0) -> None:
+    """Remove the folders of model processes of earlier sessions (versions up to 2.0.0b23 left them all behind, each
+    with the last image it got; a crash or a computer that is switched off still can). At every start, once; a
+    folder of a running process is kept (its log is open, and it changes with every image)."""
+    global _cleaned
+    if _cleaned:
+        return
+    _cleaned = True
+    cutoff = time.time() - days * 86400
+    try:
+        for d in Path(tempfile.gettempdir()).glob(PREFIX + "*"):
+            try:
+                if d.is_dir() and d.stat().st_mtime < cutoff:
+                    shutil.rmtree(d, ignore_errors=True)
+            except OSError:
+                pass
+    except OSError:
+        pass
 
 
 def _friendly(error: str, op: str) -> str:

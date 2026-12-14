@@ -2320,7 +2320,9 @@ async function loadProgram(change) {
     const gb = (b) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.round(b / 1e6)} MB`);
     const mv = p.kept.moving || {};
     $("kept-info").textContent = `Kept deconvolutions: ${gb(p.kept.bytes)} of at most ${gb(p.kept.limit)}`
-      + (mv.running ? ` · moving to the new folder: ${gb(mv.done)} of ${gb(mv.total)}…` : "");
+      + (mv.running ? ` · moving to the new folder: ${gb(mv.done)} of ${gb(mv.total)}…` : "")
+      + (p.kept.free != null && p.kept.free < p.kept.reserve ? ` · the disk has only ${gb(p.kept.free)} free: nothing new is kept (at least ${gb(p.kept.reserve)} is left free)` : "");
+  $("kept-info").classList.toggle("warn", p.kept.free != null && p.kept.free < p.kept.reserve);
     $("kept-info").title = p.kept.folder;
     $("kept-clear").disabled = !p.kept.bytes || mv.running;
     keptState = p.kept;

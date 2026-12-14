@@ -37,6 +37,7 @@ def test_used_settings():
 
 def test_deconvolution_kept_on_disk(tmp_path, monkeypatch):
     monkeypatch.setenv("FOCI_ANALYZER_HOME", str(tmp_path))
+    monkeypatch.setattr(keep.shutil, "disk_usage", lambda d: type("U", (), {"free": 10**12})())  # also on a full disk
     rng = np.random.default_rng(1)
     stack = rng.integers(0, 1000, (4, 40, 50)).astype(np.uint16)
     name = keep.key(stack, "optics")

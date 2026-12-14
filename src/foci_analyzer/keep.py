@@ -4,7 +4,7 @@ threshold, the foci size) does not deconvolve again, also after a restart and fo
 A deconvolution of a large stack takes minutes; its result (about 0.6 GB for 34 × 2048 × 2048) is kept in
 `<home>/cache/deconvolved` (or the folder `FOCI_ANALYZER_CACHE_DIR`, chosen on the Preferences page) under what it
 depends on: the pixels of the channel (a sample of them, with the size of the stack), the optics and the number of
-iterations. Only deconvolutions that took 10 seconds or more are kept. At most `FOCI_ANALYZER_CACHE_GB` (default
+iterations. Only deconvolutions that took 3 seconds or more are kept. At most `FOCI_ANALYZER_CACHE_GB` (default
 10, also on the Preferences page) GB is kept; the ones used longest ago go first. 0 keeps nothing.
 """
 
@@ -19,7 +19,8 @@ from pathlib import Path
 
 import numpy as np
 
-MIN_SECONDS = 10.0
+MIN_SECONDS = 3.0
+RESERVE = 5e9  # bytes always left free on the disk: with less, nothing new is kept
 _lock = threading.Lock()
 
 
@@ -75,7 +76,7 @@ def put(name: str, arr: np.ndarray, where: str) -> None:
     d = folder()
     try:
         d.mkdir(parents=True, exist_ok=True)
-        if shutil.disk_usage(d).free < size + 5e9:  # never fill the disk
+        if shutil.disk_usage(d).free < size + RESERVE:  # never fill the disk
             return
         with _lock:
             files = sorted(d.glob("*.npy"), key=lambda q: q.stat().st_mtime)
@@ -120,7 +121,7 @@ def move(src: Path, dest: Path, done=None) -> int:
     for npy in files:
         try:
             size = npy.stat().st_size
-            if shutil.disk_usage(dest).free < size + 5e9:
+            if shutil.disk_usage(dest).free < size + RESERVE:
                 break
             for p in (npy.with_suffix(".json"), npy):  # the head first: the stack makes it complete
                 if p.exists():
@@ -131,6 +132,17 @@ def move(src: Path, dest: Path, done=None) -> int:
         except OSError:
             continue
     return moved
+
+
+def free_bytes() -> float | None:
+    """Free space on the disk of the folder (None when it cannot be told)."""
+    d = folder()
+    while not d.exists() and d.parent != d:
+        d = d.parent
+    try:
+        return float(shutil.disk_usage(d).free)
+    except OSError:
+        return None
 
 
 def used_bytes() -> int:

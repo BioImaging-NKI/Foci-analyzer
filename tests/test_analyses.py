@@ -173,6 +173,7 @@ def test_kept_deconvolutions_folder_and_size(tmp_path, monkeypatch):
     monkeypatch.setenv("FOCI_ANALYZER_HOME", str(tmp_path / "home"))
     monkeypatch.delenv("FOCI_ANALYZER_CACHE_DIR", raising=False)
     monkeypatch.delenv("FOCI_ANALYZER_CACHE_GB", raising=False)
+    monkeypatch.setattr(keep.shutil, "disk_usage", lambda d: type("U", (), {"free": 10**12})())  # also on a full disk
     from foci_analyzer.server import App
     app = App()
     keep.put("abc", np.ones((2, 8, 8), np.float32), "here")

@@ -500,3 +500,4 @@ dialog.ask > input[type=text] { margin-bottom: 4px; }
 .an-card .row { margin-top: auto; gap: 6px; flex-wrap: wrap; }
 .an-card .row button { padding: 3px 9px; font-size: 12px; }
 .an-card.other-folder { justify-content: center; align-items: flex-start; border-style: dashed; background: none; }
+#kept-info.warn { color: var(--danger); }

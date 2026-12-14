@@ -254,6 +254,31 @@ def decon_id(channel: int, optics, its: int) -> str:
     return json.dumps({"ch": channel, "optics": asdict(optics), "it": its}, sort_keys=True, default=str)
 
 
+def kept_deconvolutions(data: np.ndarray, info: ImageInfo, s: Settings) -> tuple[dict, int] | None:
+    """The deconvolved foci channels of a whole frame as kept on disk (by an analysis, or a preview of the whole
+    image), by decon_id, with the border removed by the preparation; None when one of them is not kept. A part
+    in the viewer is then cut from them instead of being deconvolved again."""
+    general = s.foci_general
+    if not general.deconvolve:
+        return None
+    prep, cal, border = _prepare(data, info, s)
+    found = {}
+    for fc in s.foci:
+        if fc.channel > prep.shape[0]:
+            return None
+        optics, _ = deconvolution.resolve(info, cal, general, fc)
+        if optics is None:
+            continue
+        its = deconvolution.iterations_for(optics.modality, general.dimension, fc.iterations or general.iterations,
+                                           cal.pixel_size)
+        did = decon_id(fc.channel, optics, its)
+        kept = keep.get(keep.key(prep[fc.channel - 1], did))
+        if kept is None:
+            return None
+        found[did] = kept
+    return (found, border) if found else None
+
+
 def _deconvolved(cache: StageCache, k_prep: str, data: np.ndarray, info: ImageInfo, cal: an.Calibration, general,
                  fc, remarks: list[str], step: tuple[int, int], known: dict | None = None,
                  found: dict | None = None) -> tuple[str | None, np.ndarray | None, str]:
@@ -281,6 +306,8 @@ def _deconvolved(cache: StageCache, k_prep: str, data: np.ndarray, info: ImageIn
         if known and did in known:
             return known[did]
         name = keep.key(data[ch - 1], did)  # kept on disk from before (a restart, another setting, the batch)
+        if cache.now and (keep.folder() / f"{name}.npy").exists():  # the status bar: read, not deconvolved
+            cache.now = (cache.now[0], f"Reading the deconvolution of channel {ch} kept from before", *cache.now[2:])
         kept = keep.get(name)
         if kept is not None:
             return kept
@@ -355,7 +382,8 @@ def analyze_frame(cache: StageCache, image_key: str, data: np.ndarray, info: Ima
         lambda: _segment(data, cal, s, info.name, lambda: cache.canceled, cache.report) if known is None or not (s.image.cell_channel or s.image.nuclei_channel)
         else (an.filter_labels(known, cal, s.segmentation.min_diameter, s.segmentation.max_diameter,
                                s.segmentation.exclude_on_edges), []),
-        f"Finding the {what} ({s.segmentation.method})", (2, steps))
+        f"Finding the {what} ({s.segmentation.method})" if known is None else f"Taking the {what} found before",
+        (2, steps))
     remarks += seg_notes
     n_cells = int(labels.max())
     general = s.foci_general

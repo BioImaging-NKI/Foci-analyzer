@@ -144,6 +144,8 @@ class App:
 
     def __init__(self):
         self.token = secrets.token_urlsafe(16)
+        # folders of network processes left in the temporary folder (by versions up to 2.0.0b23, or after a crash)
+        threading.Thread(target=models.clean_old, daemon=True).start()
         self.lock = threading.Lock()
         self.compute_lock = threading.Lock()  # one analysis at a time
         self.store = ImageStore()
@@ -296,7 +298,8 @@ class App:
                                "version": None if busy else bioformats.version()},
                 "kept": {"bytes": keep.used_bytes(), "limit": keep.limit(), "folder": str(keep.folder()),
                          "default_folder": str(keep.default_folder()), "own_folder": bool(self.program.get("cache_dir")),
-                         "gb": self.program.get("cache_gb"), "moving": self.moving}}
+                         "gb": self.program.get("cache_gb"), "moving": self.moving,
+                         "free": keep.free_bytes(), "reserve": keep.RESERVE}}
 
     # ---- installing a network from the Preferences page (installer/install.py --networks-only)
     @staticmethod
@@ -961,6 +964,13 @@ class App:
             known, (x0, y0) = self._known_cells(seg_key, x0, y0, x1, y1, im.info, settings)
         dec_key = (image_id, t, json.dumps(config.prepare_key(settings.image), sort_keys=True, default=str))
         decons, (x0, y0) = self._known_decon(dec_key, x0, y0, x1, y1, settings, moveable=known is None)
+        if decons is None and (x0, y0, x1, y1) != (0, 0, im.info.width, im.info.height):
+            # a part: cut from the whole frame as an analysis deconvolved it (kept on disk), not deconvolved again
+            kept = pipeline.kept_deconvolutions(data, im.info, settings)
+            if kept:
+                with self.lock:
+                    self._decs[dec_key + (0, 0)] = kept
+                decons, (x0, y0) = self._known_decon(dec_key, x0, y0, x1, y1, settings, moveable=known is None)
         whole = (x0, y0, x1, y1) == (0, 0, im.info.width, im.info.height)
         if not whole:
             data, key, offset = data[:, :, y0:y1, x0:x1], f"{key}|{x0},{y0},{x1},{y1}", (x0, y0)

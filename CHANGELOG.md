@@ -2,8 +2,18 @@
 
 Every entry says whether results change.
 
-## Unreleased
+## 2.0.0b24 (2026-12-14)
 
+- **No more images left behind in the temporary folder.** Each start of a neural network or of the deconvolution
+  left a folder in the temporary folder of Windows with the last image it got (on one computer 441 folders,
+  26 GB, until the disk was full). They are now removed when the network stops, and at every start Foci
+  Analyzer removes those older than a day (left by earlier versions, or after a crash). Results do not change.
+- **Filtered and Deconvolved after Analyze all images** no longer deconvolve again: the deconvolution is kept
+  from 3 s on (was 10 s), and a visible part is cut from the deconvolution of the whole image. The status bar says
+  "Reading the deconvolution … kept from before" and "Taking the cells found before" instead of "Deconvolving" and
+  "Finding the cells" when that is what happens. Results do not change.
+- **Preferences** says in red when the disk is too full (less than 5 GB free) to keep deconvolutions. Results do
+  not change.
 - **The progress says what an image is doing**, also for a single image: reading, finding the nuclei,
   deconvolving (with a percentage), finding the foci. Before, only a time-lapse said which frame it was at, so a
   long step looked as if nothing happened. When **Analysis preview** is still busy, the analysis says it waits for

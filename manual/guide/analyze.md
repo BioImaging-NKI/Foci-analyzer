@@ -104,9 +104,11 @@ inside the frame. Clicking a cell outside the frame says so: preview the whole i
 Changing a setting analyzes only what depends on it. *Cell border shift*, for example, does not segment the
 nuclei again, and does not deconvolve or filter again; settings of a method that is not chosen change nothing.
 The nuclei or cells of a whole-image preview are saved in the results folder (`.segmentation`), so they are
-also used after a restart and by **Analyze all images**. A deconvolution that took 10 s or more is kept on disk
+also used after a restart and by **Analyze all images**. A deconvolution that took 3 s or more is kept on disk
 (see [Kept deconvolutions](settings-page.md#program)), so the same image is not deconvolved again with the same
-settings.
+settings. An image analyzed by **Analyze all images** shows its cells and foci at once; **Filtered** and
+**Deconvolved** (in italics until then) are made when clicked: the cells and the deconvolution come from what was
+kept, also for a visible part, and only the filter is computed again.
 
 Before it starts, **Analyze all images** checks for what would make the analysis useless, and asks whether to go on
 when it finds something: a network that is not installed, a labels folder that is not set, a results folder that

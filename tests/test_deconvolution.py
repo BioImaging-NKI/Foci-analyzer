@@ -461,3 +461,38 @@ def test_analyses_from_before_a_new_setting_keep_their_settings(tmp_path):
         fc.pop("iterations")  # as written by 2.0.0b21
     (tmp_path / "run.json").write_text(json.dumps({"settings": old}), encoding="utf-8")
     assert batch.read_meta(tmp_path)["settings"] == s
+
+
+def test_part_after_an_analysis_is_cut_from_the_kept_deconvolution(tmp_path, monkeypatch):
+    """After Analyze all images (the whole frame deconvolved and kept on disk), a visible part in the viewer is cut
+    from that deconvolution instead of being deconvolved again, also after a restart."""
+    import threading
+    from collections import OrderedDict
+
+    from foci_analyzer import keep, pipeline
+    from foci_analyzer.server import App
+    from foci_analyzer.stages import StageCache
+    from test_analysis import settings
+    monkeypatch.setenv("FOCI_ANALYZER_HOME", str(tmp_path))
+    monkeypatch.setattr(keep, "MIN_SECONDS", 0.0)
+    monkeypatch.setattr(keep.shutil, "disk_usage", lambda d: type("U", (), {"free": 10**12})())  # also on a full disk
+    data, info, _ = _synthetic()
+    s = settings()
+    s.foci_general.dimension = "max projection"
+    s.foci_general.deconvolve, s.foci_general.microscope = True, "widefield"
+    whole = pipeline.analyze_frame(StageCache(), "k", data, info, s, deconvolve_only=True)  # as the batch does
+    kept = pipeline.kept_deconvolutions(data, info, s)
+    assert kept is not None and kept[0].keys() == whole.decon.keys()
+    for d, (stack, _) in kept[0].items():
+        assert np.array_equal(stack, whole.decon[d][0])
+    monkeypatch.setattr(dv, "deconvolve", lambda *a, **k: pytest.fail("deconvolved again"))
+    app = object.__new__(App)
+    app.lock, app._decs = threading.Lock(), OrderedDict()
+    key = ("img", 0, "settings")
+    app._decs[key + (0, 0)] = kept
+    cut, corner = app._known_decon(key, 11, 21, 101, 91, s, moveable=True)
+    assert corner == (11, 21)
+    r = pipeline.analyze_frame(StageCache(), "k|part", data[:, :, 21:91, 11:101], info, s, deconvolved=cut)
+    assert r.decon.keys() == whole.decon.keys()
+    s.foci_general.iterations = 7  # other settings: not kept
+    assert pipeline.kept_deconvolutions(data, info, s) is None
