@@ -4,6 +4,8 @@ Every entry says whether results change.
 
 ## Unreleased
 
+- **Check versions** is the new name of the button *Ask the networks again* (Preferences, Neural networks).
+  Results do not change.
 - **Opening another image** grays out the image shown before, with *Reading the image…* in the middle, until
   the new image is there. Results do not change.
 - **Fixed: Deconvolve image with Smooth outlines on** gave the error "'NoneType' object has no attribute

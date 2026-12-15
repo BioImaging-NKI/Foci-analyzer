@@ -29,9 +29,9 @@ Opening the page asks the networks themselves, which takes a few seconds.
   Trackastra share one environment, so they move together. **Back to the setup's versions** undoes upgrades.
   TensorFlow (StarDist) stays at the setup's version: newer ones are much slower on Windows. Results can
   differ slightly with other versions of a network.
-- The versions and the graphics card of the networks are asked once and remembered, also after a restart;
-  they are asked again by themselves when something is installed in their environment, or with **Ask the
-  networks again**.
+- The versions and the graphics card of the networks are checked once and remembered, also after a restart;
+  they are checked again by themselves when something is installed in their environment, or with **Check
+  versions**.
 - **Find environments** looks on this computer for environments that have networks: those of other Foci
   Analyzer installations (of other users, in Program Files or ProgramData, or in a folder such as
   `D:\FociAnalyzer` on a disk) and conda environments. **Look in a folder…** looks in a folder you choose

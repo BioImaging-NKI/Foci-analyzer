@@ -2278,7 +2278,7 @@ function renderBioformats(p) {
 
 let programSeq = 0, envRedraw = null;
 async function loadProgram(change) {
-  status(change && change.ask_again ? "Asking the networks which versions they have…" : "Reading the networks…", false, -1);
+  status(change && change.ask_again ? "Checking the versions of the networks…" : "Reading the networks…", false, -1);
   const seq = ++programSeq;
   try {
     const p = await (await api("/api/program", change)).json();
@@ -2371,7 +2371,7 @@ function envFinder(p, inputs, apply) {
     el("div", { class: "row" },
       el("button", { textContent: "Find environments", title: "Look for environments with networks on this computer: other Foci Analyzer installations and conda environments", onclick: () => searchEnvs({}) }),
       el("button", { textContent: "Look in a folder…", title: "Choose a folder: an environment, or a folder that holds environments", onclick: () => searchEnvs({ browse: true }) }),
-      el("button", { textContent: "Ask the networks again", title: "Ask every network again for its version and graphics card", onclick: () => loadProgram({ ask_again: true }) }),
+      el("button", { textContent: "Check versions", title: "Check the version and graphics card of every network again", onclick: () => loadProgram({ ask_again: true }) }),
       helpIcon("Instead of installing the networks for every user, use them from another environment: for example a Foci Analyzer installed once with its networks in a shared folder (D:/FociAnalyzer) on a server, or a conda environment with Cellpose. Use takes all networks of that environment; a network button takes only that one. When a network is found in several environments, choose the one you want.")),
     rows.length ? el("table", { class: "env-table" }, el("thead", {}, el("tr", {}, ["Environment", "Found in", "Networks (click one to use only that)", ""].map((h) => el("th", { textContent: h })))),
       el("tbody", {}, ...rows)) : envFound ? el("div", { class: "muted", textContent: `No environments with networks found${envFound.folder ? ` in ${envFound.folder}` : " on this computer"}.` }) : "");
