@@ -2111,8 +2111,15 @@ async function poll() {
   } catch (e) { status(e.message, true); }
 }
 // a long task is done: a notice of the system and a short sound, when the window is not in front
-function askToTell() {
-  if ("Notification" in window && Notification.permission === "default") Notification.requestPermission().catch(() => {});
+// Asked once, in the window, before the browser's own small question (which says "http://127.0.0.1:8770 wants
+// to show notifications" in the corner): what it is for, and No is remembered, so the browser never asks.
+async function askToTell() {
+  if (!("Notification" in window) || Notification.permission !== "default" || store("fa.notify.asked")) return;
+  store("fa.notify.asked", true);
+  const yes = await ask("Foci Analyzer can show a notice in the corner of the screen when a long task (an analysis, "
+    + "an installation) is done, also when its window is behind other windows.\n\nIf you choose Yes, the browser asks "
+    + "once more: choose Allow there.", { title: "A notice when it is done?", ok: "Yes", cancel: "No" });
+  if (yes) Notification.requestPermission().catch(() => {});
 }
 function tellDone(title, body) {
   if (!document.hidden && document.hasFocus()) return;
@@ -2132,7 +2139,7 @@ function tellDone(title, body) {
   } catch { /* no sound */ }
 }
 async function run(images, how0 = null) {  // how0: which analysis, decided already (else asked when needed)
-  askToTell();
+  await askToTell();
   // first what would make the run useless: settings that cannot work, images that do not fit them
   let plan = null;
   try {
@@ -2440,7 +2447,7 @@ function watchUpgrades() {
 }
 
 async function installNetwork(name, label, body = { network: name }) {
-  askToTell();
+  await askToTell();
   try { await api("/api/program/install", body); } catch (e) { status(e.message, true); return; }
   const poll = async () => {
     try {

@@ -2,8 +2,16 @@
 
 Every entry says whether results change.
 
-## Unreleased
+## 2.0.0b25 (2026-12-15)
 
+- **Deconvolve first** (Nuclei / cells, Advanced): the nuclei or cell channel of a stack is deconvolved before
+  segmenting (10 iterations widefield, 3 confocal), which takes the haze around the nuclei of a widefield stack
+  away. Off by default; when switched on, the outlines change (they fit more tightly), the intensities do not.
+- **Extended depth of focus** no longer shows a bright halo with a dark ring around the nuclei: where there is no
+  detail, it takes the slice of the detail nearby. Results with *Detect foci in* `extended depth of focus` can
+  change slightly near the edges of the nuclei.
+- **A notice when it is done**: Foci Analyzer first asks in its own window whether you want a notice when an
+  analysis or installation is done, and only then lets the browser ask for permission. Results do not change.
 - **Intensity fraction in foci** is always in the cell table (`foci_chN_intensity_fraction`); the switch under
   Foci is gone. Results do not change: only the column is added to new analyses.
 - **Fixed: deconvolution on the processor** when the networks come from another environment (Preferences, Own

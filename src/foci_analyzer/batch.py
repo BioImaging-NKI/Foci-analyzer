@@ -132,7 +132,7 @@ def segmentation_fingerprint(entry: ImageEntry, s: config.Settings, before_b19: 
     Nuclei / cells (those of other methods too), so that segmentations kept then are still found."""
     if s.segmentation.method == "labels from file" or not (s.image.cell_channel or s.image.nuclei_channel):
         return None
-    seg = config.to_dict(s)["segmentation"] if before_b19 else config.used(s.segmentation)
+    seg = config.to_dict(s)["segmentation"] if before_b19 else pipeline.segmentation_key(s)
     return _fingerprint(config.to_dict(s)["image"], seg, _file(entry), _network(s))
 
 

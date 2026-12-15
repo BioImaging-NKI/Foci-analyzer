@@ -973,7 +973,7 @@ class App:
             x0, y0, x1, y1 = max(0, x0), max(0, y0), min(im.info.width, x1), min(im.info.height, y1)
             if x1 - x0 < 32 or y1 - y0 < 32:
                 raise ApiError("the visible part of the image is too small to analyze")
-        seg_key = (image_id, t, json.dumps(config.used(settings.segmentation) | asdict(settings.image), sort_keys=True,
+        seg_key = (image_id, t, json.dumps(pipeline.segmentation_key(settings) | asdict(settings.image), sort_keys=True,
                                            default=str))
         known, (x0, y0) = self._known_cells(seg_key, x0, y0, x1, y1, im.info, settings)
         if known is None and not deconvolve_only and self._kept_cells(image_id, t, seg_key, im.info, settings):

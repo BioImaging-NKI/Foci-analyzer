@@ -32,10 +32,26 @@ class Calibration:
 
 # ---------------------------------------------------------------- projections
 def edf(stack: np.ndarray) -> np.ndarray:
-    """Extended depth of focus: for every pixel the slice where the image is sharpest."""
+    """Extended depth of focus: for every pixel the slice where the image is sharpest.
+
+    Where the image has detail (nuclei, foci) that is the sharpest slice right there. Where it has none (the
+    background, and the haze of a widefield image around the nuclei) the sharpest slice is a matter of noise, and
+    a slice far out of focus there gave a bright halo around the nuclei with a dark ring at their edge. There the
+    slice follows the detail nearby instead: the slices are averaged, weighted by how much sharper the sharpest
+    slice is than the others, over a small area and over a large one (a fiftieth of the image), and the small one
+    counts where the detail is."""
     s = stack.astype(np.float32)
     sharp = np.stack([ndi.gaussian_filter(np.abs(ndi.laplace(ndi.gaussian_filter(p, 1.0))), 3.0) for p in s])
-    return np.take_along_axis(s, sharp.argmax(0)[None], 0)
+    best = sharp.argmax(0).astype(np.float32)
+    w = (sharp.max(0) - np.median(sharp, 0)) ** 2  # how clearly one slice is the sharpest
+    near = ndi.gaussian_filter(w, 2.0)
+    big = max(s.shape[1:]) / 50
+    local = ndi.gaussian_filter(w * best, 2.0) / np.maximum(near, 1e-30)
+    wide = ndi.gaussian_filter(w * best, big) / np.maximum(ndi.gaussian_filter(w, big), 1e-30)
+    k = max(float(np.percentile(near, 97)), 1e-30)
+    a = near / (near + k)  # the detail: the small area counts
+    z = np.clip(np.rint(a * local + (1 - a) * wide), 0, s.shape[0] - 1).astype(np.intp)
+    return np.take_along_axis(s, z[None], 0)
 
 
 def project(stack: np.ndarray, how: str) -> np.ndarray:

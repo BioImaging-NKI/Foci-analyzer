@@ -1,0 +1,88 @@
+"""Deconvolve first (Nuclei / cells): the nuclei channel deconvolved before segmenting, and the extended depth of
+focus without a halo or a dark ring around the nuclei."""
+import numpy as np
+from scipy import ndimage as ndi
+
+from foci_analyzer import analysis as an
+from foci_analyzer import batch, pipeline
+from foci_analyzer.stages import StageCache
+from test_analysis import settings, synthetic
+
+
+def _widefield():
+    s = settings()
+    s.foci_general.microscope = "widefield"  # a TIFF does not say which microscope
+    s.segmentation.deconvolve = True
+    return s
+
+
+def test_nuclei_deconvolved_before_segmenting(monkeypatch):
+    from foci_analyzer import deconvolution as dv
+    data, info, _ = synthetic()
+    s = _widefield()
+    seen = []
+    real = dv.deconvolve
+    monkeypatch.setattr(dv, "deconvolve", lambda img, k, its, **kw: (seen.append(its), real(img, k, its, engine="numpy"))[1])
+    cache = StageCache()
+    r = pipeline.analyze_frame(cache, "k", data, info, s, segment_only=True)
+    assert seen == [pipeline.CELL_ITERATIONS["widefield"]]
+    assert cache.computed.index("deconvolve") < cache.computed.index("segment")
+    assert len(r.cells) == 2
+    assert any("deconvolved first" in x for x in r.remarks)
+    # the foci settings do not segment again; the microscope (the optics of the deconvolution) does
+    n = len(cache.computed)
+    s.foci[0].size = 0.6
+    pipeline.analyze_frame(cache, "k", data, info, s, segment_only=True)
+    assert "segment" not in cache.computed[n:]
+    s.foci_general.microscope = "confocal"
+    pipeline.analyze_frame(cache, "k", data, info, s, segment_only=True)
+    assert cache.computed[n:].count("segment") == 1 and seen[-1] == pipeline.CELL_ITERATIONS["confocal"]
+
+
+def test_switch_and_optics_are_part_of_the_segmentation():
+    s = settings()
+    plain = pipeline.segmentation_key(s)
+    s.segmentation.deconvolve = True
+    on = pipeline.segmentation_key(s)
+    assert on != plain and "optics" in on
+    s.foci_general.numerical_aperture = 1.3
+    assert pipeline.segmentation_key(s) != on
+    s.segmentation.deconvolve = False
+    assert pipeline.segmentation_key(s) == plain  # the optics count only when the nuclei are deconvolved
+
+
+def test_without_optics_the_nuclei_stay_raw():
+    data, info, _ = synthetic()
+    s = settings()
+    s.segmentation.deconvolve = True  # no microscope in a TIFF: not deconvolved, and said why
+    r = pipeline.analyze_frame(StageCache(), "k", data, info, s, segment_only=True)
+    assert len(r.cells) == 2
+    assert any("not deconvolved first" in x for x in r.remarks)
+
+
+def test_segmentation_kept_per_switch(tmp_path):
+    from foci_analyzer.experiment import ImageEntry
+    s = settings()
+    entry = ImageEntry(str(tmp_path / "x.tif"), "x", "A", str(tmp_path))
+    (tmp_path / "x.tif").write_bytes(b"")
+    a = batch.segmentation_fingerprint(entry, s)
+    s.segmentation.deconvolve = True
+    assert batch.segmentation_fingerprint(entry, s) != a
+
+
+def test_edf_has_no_halo_and_no_dark_ring():
+    """A nucleus sharp in slice 4, blurred above and below (a widefield stack): around it the EDF shows the
+    background of the sharp slice, not the haze of a slice out of focus (a halo), and not darker at the edge."""
+    rng = np.random.default_rng(1)
+    y, x = np.mgrid[:200, :200]
+    disk = 1000.0 * (((y - 100) / 30) ** 2 + ((x - 100) / 30) ** 2 < 1)
+    disk += 200 * rng.random(disk.shape) * (disk > 0)  # texture inside the nucleus: something to be sharp
+    stack = np.stack([ndi.gaussian_filter(disk, 1 + 4 * abs(z - 4)) for z in range(9)]) + 100
+    stack = rng.poisson(stack).astype(np.float32)
+    e = an.edf(stack)[0]
+    d = np.hypot(y - 100, x - 100)
+    edge, halo, far = (d > 33) & (d < 38), (d > 40) & (d < 60), d > 90
+    inside = d < 25
+    assert abs(e[inside].mean() - stack[4][inside].mean()) < 0.05 * stack[4][inside].mean()  # the sharp slice
+    assert e[halo].mean() < e[far].mean() + 30  # no bright halo
+    assert e[edge].mean() > e[far].mean() - 30  # no dark ring

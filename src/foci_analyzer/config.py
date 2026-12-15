@@ -73,6 +73,12 @@ class SegmentationSettings:
                               "Empty (no limit, 0): no upper limit.", min=0, unit="µm", zero="no limit")
     exclude_on_edges: bool = opt(True, "Remove objects on the image edge", "A nucleus that is cut by the image "
                                  "edge has an incomplete foci count.", advanced=True)
+    deconvolve: bool = opt(False, "Deconvolve first", "The nuclei or cell channel is deconvolved before the nuclei "
+                           "or cells are found (Richardson-Lucy: 10 iterations for widefield, 3 for confocal; with "
+                           "the optics of the file, or as set under Foci, Advanced, Deconvolution). It takes away "
+                           "the haze around the nuclei of a widefield stack, so the outlines fit more tightly and "
+                           "nuclei close together are told apart better. Only for stacks; mainly for widefield. "
+                           "Only the outlines change: all intensities are measured in the raw image.", advanced=True)
     model: str = opt("", "Model", "The pretrained model of the network, or a model of your own (the last choice). "
                      "Cellpose 3 and Cellpose 4 models run in environments of their own; models of a network that is "
                      "not installed are grayed out (install it on the Preferences page).", catalog=True,

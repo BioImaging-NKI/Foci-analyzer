@@ -14,6 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field, replace
 from itertools import combinations
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
@@ -153,7 +154,7 @@ def view_signatures(s: Settings) -> dict:
     def sig(*parts):
         return json.dumps(parts, sort_keys=True, default=str)
     g = asdict(s.foci_general)
-    cells = sig(used(s.segmentation), asdict(s.image))
+    cells = sig(segmentation_key(s), asdict(s.image))
     dec, filt = {}, {}
     for fc in s.foci:
         dec[fc.channel] = sig(prepare_key(s.image), {k: g[k] for k in DECON_GENERAL}, fc.channel, fc.emission,
@@ -281,6 +282,78 @@ def kept_deconvolutions(data: np.ndarray, info: ImageInfo, s: Settings, look_onl
     return (True if look_only else (found, border)) if found else None
 
 
+def _decon_stage(cache: StageCache, k_prep: str, data: np.ndarray, cal: an.Calibration, ch: int, optics, its: int,
+                 step: tuple[int, int], known: dict | None = None) -> tuple[str, np.ndarray, str]:
+    """Channel `ch` deconvolved (a stage: the key, the stack, where it ran): from `known` (cut from a larger part),
+    kept on disk from before, or computed (and kept when that took a while). One stage for the same channel,
+    optics and iterations, whether it is for the foci or for the nuclei."""
+    did = decon_id(ch, optics, its)
+
+    def run_decon():
+        if known and did in known:
+            return known[did]
+        name = keep.key(data[ch - 1], did)  # kept on disk from before (a restart, another setting, the batch)
+        if cache.now and (keep.folder() / f"{name}.npy").exists():  # the status bar: read, not deconvolved
+            cache.now = (cache.now[0], f"Reading the deconvolution of channel {ch} kept from before", *cache.now[2:])
+        kept = keep.get(name)
+        if kept is not None:
+            return kept
+        start = time.perf_counter()
+        k = deconvolution.psf(optics, cal.pixel_size, cal.z_spacing, data.shape[1])
+        out = deconvolution.deconvolve(data[ch - 1], k, its, stop=lambda: cache.canceled, progress=cache.report)
+        if time.perf_counter() - start >= keep.MIN_SECONDS:
+            keep.put(name, *out)
+        return out
+
+    k_dec, (dstack, where) = cache.run("deconvolve", {"ch": ch, "optics": asdict(optics), "it": its}, (k_prep,),
+                                       run_decon, f"Deconvolving channel {ch}", step)
+    return k_dec, dstack, where
+
+
+CELL_ITERATIONS = {"widefield": 10, "confocal": 3}  # Deconvolve first (Nuclei / cells): enough to take the haze away
+
+
+def segmentation_key(s: Settings) -> dict:
+    """What the nuclei or cells depend on in Nuclei / cells (the settings the method uses), and with Deconvolve
+    first the optics of the deconvolution (Foci, Advanced, Deconvolution)."""
+    out = used(s.segmentation)
+    if s.segmentation.deconvolve:
+        g = s.foci_general
+        out["optics"] = [g.microscope, g.numerical_aperture, g.immersion]
+    return out
+
+
+class _WithChannels:
+    """The channels of an image with some of them replaced (the deconvolved nuclei or cell channel), without copying
+    the others: what _segment reads (shape, data[channel])."""
+
+    def __init__(self, data: np.ndarray, replaced: dict[int, np.ndarray]):
+        self.data, self.replaced, self.shape = data, replaced, data.shape
+
+    def __getitem__(self, i):
+        return self.replaced.get(i, self.data[i]) if isinstance(i, int) else self.data[i]
+
+
+def _deconvolved_for_cells(cache: StageCache, k_prep: str, data: np.ndarray, info: ImageInfo, cal: an.Calibration,
+                           s: Settings, remarks: list[str], step: tuple[int, int]):
+    """Deconvolve first (Nuclei / cells): the image to segment, with its nuclei and cell channels deconvolved, and
+    the keys of those stages. A channel that cannot be deconvolved stays as it is (why: in the remarks)."""
+    replaced, keys = {}, []
+    what = "cells" if s.image.cell_channel else "nuclei"
+    for ch in dict.fromkeys(c for c in (s.image.cell_channel, s.image.nuclei_channel) if c):
+        if ch > data.shape[0]:
+            continue
+        optics, notes = deconvolution.resolve(info, cal, s.foci_general, SimpleNamespace(channel=ch, emission=0.0))
+        if optics is None:
+            remarks.append(f"{what}: channel {ch} not deconvolved first: " + "; ".join(notes).replace("no deconvolution: ", ""))
+            continue
+        its = CELL_ITERATIONS[optics.modality]
+        k_dec, dstack, where = _decon_stage(cache, k_prep, data, cal, ch, optics, its, step)
+        replaced[ch - 1], keys = dstack, [*keys, k_dec]
+        remarks.append(f"{what}: channel {ch} deconvolved first ({optics.describe()}, {its} iterations, on the {where})")
+    return (_WithChannels(data, replaced) if replaced else data), keys
+
+
 def _deconvolved(cache: StageCache, k_prep: str, data: np.ndarray, info: ImageInfo, cal: an.Calibration, general,
                  fc, remarks: list[str], step: tuple[int, int], known: dict | None = None,
                  found: dict | None = None) -> tuple[str | None, np.ndarray | None, str]:
@@ -303,26 +376,7 @@ def _deconvolved(cache: StageCache, k_prep: str, data: np.ndarray, info: ImageIn
                                        cal.pixel_size)
 
     did = decon_id(fc.channel, optics, its)
-
-    def run_decon(ch=fc.channel):
-        if known and did in known:
-            return known[did]
-        name = keep.key(data[ch - 1], did)  # kept on disk from before (a restart, another setting, the batch)
-        if cache.now and (keep.folder() / f"{name}.npy").exists():  # the status bar: read, not deconvolved
-            cache.now = (cache.now[0], f"Reading the deconvolution of channel {ch} kept from before", *cache.now[2:])
-        kept = keep.get(name)
-        if kept is not None:
-            return kept
-        start = time.perf_counter()
-        k = deconvolution.psf(optics, cal.pixel_size, cal.z_spacing, data.shape[1])
-        out = deconvolution.deconvolve(data[ch - 1], k, its, stop=lambda: cache.canceled, progress=cache.report)
-        if time.perf_counter() - start >= keep.MIN_SECONDS:
-            keep.put(name, *out)
-        return out
-
-    k_dec, (dstack, where) = cache.run(
-        "deconvolve", {"ch": fc.channel, "optics": asdict(optics), "it": its}, (k_prep,), run_decon,
-        f"Deconvolving channel {fc.channel}", step)
+    k_dec, dstack, where = _decon_stage(cache, k_prep, data, cal, fc.channel, optics, its, step, known)
     if found is not None:
         found[did] = (dstack, where)
     remarks.append(f"channel {fc.channel} deconvolved: {optics.describe()}, {its} iterations, on the "
@@ -376,12 +430,16 @@ def analyze_frame(cache: StageCache, image_key: str, data: np.ndarray, info: Ima
         empty = pd.DataFrame()
         return FrameResult(f"{k_prep}|deconvolved", cal, s.image.xy_binning, border,
                            np.zeros((1, *data.shape[-2:]), np.int32), channels, empty, empty, remarks, decon=found)
-    seg_params = used(s.segmentation) | {"n": s.image.nuclei_channel, "c": s.image.cell_channel}
+    seg_params = segmentation_key(s) | {"n": s.image.nuclei_channel, "c": s.image.cell_channel}
     what = "cells" if s.image.cell_channel else "nuclei"
     known = labels
+    seg_data, seg_deps = data, (k_prep,)
+    if s.segmentation.deconvolve and known is None:  # Deconvolve first: the nuclei or cell channel, before segmenting
+        seg_data, k_decs = _deconvolved_for_cells(cache, k_prep, data, info, cal, s, remarks, (2, steps))
+        seg_deps = (k_prep, *k_decs)
     k_seg, (labels, seg_notes) = cache.run(
-        "segment", seg_params, (k_prep,),
-        lambda: _segment(data, cal, s, info.name, lambda: cache.canceled, cache.report) if known is None or not (s.image.cell_channel or s.image.nuclei_channel)
+        "segment", seg_params, seg_deps,
+        lambda: _segment(seg_data, cal, s, info.name, lambda: cache.canceled, cache.report) if known is None or not (s.image.cell_channel or s.image.nuclei_channel)
         else (an.filter_labels(known, cal, s.segmentation.min_diameter, s.segmentation.max_diameter,
                                s.segmentation.exclude_on_edges), []),
         f"Finding the {what} ({s.segmentation.method})" if known is None else f"Taking the {what} found before",

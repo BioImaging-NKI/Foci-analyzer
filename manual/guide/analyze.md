@@ -26,6 +26,15 @@ Some things to know:
   **Browse…**. The **?** links to the documentation of the models. See [Models](../reference/models.md).
 - **Segment in** `3D` with **Detect foci in** a projection does not fit together (a focus on a projection
   has no slice); with 3D cells, the projections are grayed out and foci are detected in 3D.
+- **Deconvolve first** (Nuclei / cells, Advanced; off by default): the nuclei or cell channel of a stack is
+  deconvolved before the nuclei or cells are found, with 10 iterations for widefield and 3 for confocal. In a
+  widefield stack the haze around the nuclei is then gone, so the outlines fit more tightly and nuclei close
+  together are told apart better. On a widefield test stack (63×/1.40, 29 slices) the outlines lay up to a few
+  pixels further in, and StarDist took in the whole of a nucleus it had partly missed. Check a few images
+  with and without it. The optics come from the file, or from *Microscope*, *Numerical aperture* and *Immersion* under
+  Foci, Advanced, Deconvolution (shown when *Deconvolve the foci channels* is on). Only the outlines change:
+  the intensities are measured in the raw image. The deconvolution is kept like that of the foci channels, so
+  it is not repeated.
 - **Foci channels** and the section **Foci**: how foci are found, what *Foci size*, *Threshold*, *Spotiflow
   probability*, **Estimate** and the advanced settings do, and how to tune them: [Foci detection](foci.md).
 - **Foci channels**: **Add** adds a foci channel, **Remove** takes one away. Each foci channel has its own
@@ -124,8 +133,9 @@ images with the same problem together, one problem per line.
 (from the images done so far), and what each image is doing now (reading, finding the nuclei, deconvolving, finding
 the foci). When **Analysis preview** is still busy in the viewer, the analysis waits for it and says so. **Cancel**
 in the status bar stops it. When it is done while the window is not in
-front, a short sound and a notice of the system say so (the browser asks once whether Foci Analyzer may show
-notices); the same after installing or upgrading a network.
+front, a short sound and a notice of the system say so; the same after installing or upgrading a network. The
+first time, Foci Analyzer asks whether you want those notices. With **Yes**, the browser asks once more in its
+own small box (choose **Allow**); with **No** neither asks again.
 
 An analysis that is stopped, or that ends because the computer or the program stopped, continues where it was:
 **Analyze all images** again with the same settings takes over the images that were done, and analyzes the
