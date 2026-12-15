@@ -297,7 +297,6 @@ def build(app, home: Path) -> str:
                 add(f"- {n['label']}: not available · {where}")
             if n.get("error"):
                 add(f"  ERROR: {n['error']}")
-        add(f"- Environment of the networks (Settings): {info.get('python') or 'the one installed with Foci Analyzer'}")
         if info.get("pythons"):
             add(f"- Own environments per network: {json.dumps({k: v for k, v in info['pythons'].items() if v})}")
         bf = info.get("bioformats") or {}

@@ -17,10 +17,10 @@ Opening the page asks the networks themselves, which takes a few seconds.
   the table while it runs (and stay there when it failed). Close other Foci Analyzer windows first: a network that is in use cannot be replaced.
 - **Own Python for this network**: use a network from another Python environment, for example an existing
   Cellpose installation or another Foci Analyzer: give the folder of the environment (**Browse…**, or type
-  or paste it), and press Enter or **Apply**. Foci Analyzer finds the Python in it (`python.exe` or
+  or paste it), and press Enter. Foci Analyzer finds the Python in it (`python.exe` or
   `Scripts\python.exe` on Windows, `bin/python` on macOS and Linux); giving the Python itself works too.
-- **Environment of the networks**: the same for all networks at once. Empty: the environments installed
-  with Foci Analyzer.
+  Empty: the environment installed with Foci Analyzer. To take several networks from one environment at
+  once, use **Find environments** or **Look in a folder…** (below) and press **Use**.
 - **Newer versions**: for the environments installed with Foci Analyzer, the page looks (once per start,
   or again with **Look again**) for newer versions: of the same Cellpose (3 stays 3, 4 stays 4), of
   InstanSeg, Spotiflow, Trackastra and StarDist, and the newest PyTorch that fits the graphics card.

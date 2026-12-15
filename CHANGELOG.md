@@ -4,6 +4,9 @@ Every entry says whether results change.
 
 ## Unreleased
 
+- **Environment of the networks** (Preferences) is gone: each network has its own box in the table, and **Use**
+  under Find environments fills in the boxes of all networks an environment holds. An environment set there
+  before becomes the own environment of each network it holds. Results do not change.
 - **Check versions** is the new name of the button *Ask the networks again* (Preferences, Neural networks).
   Results do not change.
 - **Opening another image** grays out the image shown before, with *Reading the image…* in the middle, until

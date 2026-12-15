@@ -2294,8 +2294,7 @@ async function loadProgram(change) {
     /* what the network runs with: PyTorch and the CUDA it was built for (StarDist: TensorFlow), and the Python */
     const framework = (n) => !n.version ? "–" : n.name === "stardist" ? (n.tensorflow ? `TensorFlow ${n.tensorflow}` : "TensorFlow")
       : !n.torch ? "–" : `PyTorch ${n.torch.split("+")[0]} · ${n.cuda ? `CUDA ${n.cuda}` : "processor only"}`;
-    const general = el("input", { type: "text", value: p.python, placeholder: p.default_python || "no networks installed", "aria-label": "Python of the networks" });
-    const apply = () => loadProgram({ python: general.value, pythons: Object.fromEntries(Object.entries(inputs).map(([k, i]) => [k, i.value])) });
+    const apply = () => loadProgram({ pythons: Object.fromEntries(Object.entries(inputs).map(([k, i]) => [k, i.value])) });
     // Browse: the folder of an environment (its python is found in it), then applied
     const browse = (input) => el("button", { class: "browse", textContent: "Browse…", title: "Choose the folder of the environment",
       onclick: async () => {
@@ -2310,15 +2309,12 @@ async function loadProgram(change) {
           el("td", { textContent: n.label || n.name }), el("td", {}, version(n)),
           el("td", { class: n.error ? "bad" : "", textContent: device(n) }), el("td", { textContent: framework(n) }),
           el("td", { class: "path", textContent: n.python, title: n.python + (n.python_version ? `\nPython ${n.python_version}` : "") }),
-          el("td", { class: "own" }, el("div", {}, inputs[n.name] = el("input", { type: "text", value: p.pythons[n.name] || "", placeholder: "the same as the others", "aria-label": `Environment for ${n.name}`,
+          el("td", { class: "own" }, el("div", {}, inputs[n.name] = el("input", { type: "text", value: p.pythons[n.name] || "", placeholder: "installed with Foci Analyzer", "aria-label": `Environment for ${n.name}`,
             onchange: apply }), browse(inputs[n.name]))))))),
       upgradesBox(p),
       el("pre", { id: "program-log", hidden: !(p.install.running || p.install.ok === false) || !p.install.lines.length, textContent: p.install.lines.join("\n") }),
-      el("div", { class: "row" }, el("label", { textContent: "Environment of the networks" }), helpIcon("The folder of the Python environment that holds the networks, for example C:/PythonProjects/Cellpose4/.venv or D:/FociAnalyzer/models-env (its python.exe is found in it; giving the python.exe works too). Empty = the environment installed with Foci Analyzer. A conda environment works too (…/envs/name). A network can have its own in the table above."),
-        el("div", { style: "flex:1" }, general), browse(general), el("button", { class: "primary", textContent: "Apply", onclick: apply })),
       envFinder(p, inputs, apply));
     envRedraw = () => $("env-finder")?.replaceWith(envFinder(p, inputs, apply));
-    general.style.width = "100%";
     renderBioformats(p);
     const gb = (b) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.round(b / 1e6)} MB`);
     const mv = p.kept.moving || {};

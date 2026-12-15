@@ -50,7 +50,7 @@ def test_settings_take_a_folder(tmp_path, monkeypatch):
     monkeypatch.setenv("FOCI_ANALYZER_HOME", str(tmp_path / "home"))
     py = _env(tmp_path / "cp", {"cellpose": "3.1.1"})
     app = server.App.__new__(server.App)
-    app.program = {"python": "", "pythons": {}, "gpu": True, "workers": 0, "window": True}
+    app.program = {"pythons": {}, "gpu": True, "workers": 0, "window": True}
     monkeypatch.setattr(server.App, "_apply_program", lambda self: None)
     monkeypatch.setattr(server.App, "program_info", lambda self: self.program)
     app._warming = set()
@@ -61,6 +61,18 @@ def test_settings_take_a_folder(tmp_path, monkeypatch):
         raise AssertionError("a folder without a Python")
     except server.ApiError as e:
         assert "no Python" in str(e)
+
+
+def test_one_environment_for_all_becomes_one_per_network(tmp_path, monkeypatch):
+    """Environment of the networks (earlier versions): each network it holds gets it as its own; StarDist keeps
+    its own installed environment, a network it does not hold the installed one."""
+    from foci_analyzer import models, server
+    py = str(_env(tmp_path / "mine", {"cellpose": "3.1.1", "stardist": "0.9.2", "spotiflow": "0.6.5"}))
+    monkeypatch.setattr(models, "default_python", lambda op="": f"C:/FA/{op}-env/python.exe" if op == "stardist" else "")
+    pythons = {"spotiflow": "C:/other/python.exe"}
+    assert server._general_to_own(py, pythons)
+    assert pythons == {"cellpose": py, "spotiflow": "C:/other/python.exe"}
+    assert not server._general_to_own("", pythons)
 
 
 def test_dropped_files_found_by_name_and_size(tmp_path, monkeypatch):

@@ -139,6 +139,21 @@ def _grown(r: pipeline.FrameResult, d: float) -> np.ndarray:
     return out
 
 
+
+def _general_to_own(python: str, pythons: dict) -> bool:
+    """The one environment for all networks of earlier versions (Preferences: Environment of the networks, now
+    gone) as the own environment of each network it holds that has none yet; StarDist and Cellpose 4 kept their
+    own installed environments before it, and still do. True when there was one."""
+    if not python:
+        return False
+    held = envs.networks_of(python) if Path(python).is_file() else {}
+    for op in models.NETWORKS:
+        if pythons.get(op) or (op in ("stardist", "cellpose4") and f"{op}-env" in models.default_python(op)):
+            continue
+        if op in held or (op == "cellpose" and "cellpose4" in held):
+            pythons[op] = python
+    return True
+
 class App:
     """What the window works on: the settings, the experiment, the opened images and the results."""
 
@@ -164,7 +179,7 @@ class App:
         self.progress = batch.Progress()
         self._planes: OrderedDict[tuple, np.ndarray] = OrderedDict()
         self.last: OrderedDict[tuple, pipeline.FrameResult] = OrderedDict()  # what the viewer shows, per image and frame
-        self.program = {"python": "", "pythons": {}, "gpu": True, "workers": 0,  # of this computer, not of an analysis
+        self.program = {"pythons": {}, "gpu": True, "workers": 0,  # of this computer, not of an analysis
                         "window": True,  # a browser window of its own (cli.open_window), else a tab
                         "cache_dir": "", "cache_gb": None}  # the kept deconvolutions: where, and at most how much
         self.moving = {"running": False, "done": 0, "total": 0}  # kept deconvolutions moving to another folder
@@ -205,10 +220,12 @@ class App:
     def _load(self) -> None:
         try:
             saved = json.loads((home() / "program.json").read_text(encoding="utf-8"))
-            self.program = {"python": str(saved.get("python", "")), "pythons": dict(saved.get("pythons", {})),
+            self.program = {"pythons": dict(saved.get("pythons", {})),
                             "gpu": bool(saved.get("gpu", True)), "workers": int(saved.get("workers", 0) or 0),
                             "window": bool(saved.get("window", True)), "cache_dir": str(saved.get("cache_dir") or ""),
                             "cache_gb": float(saved["cache_gb"]) if saved.get("cache_gb") is not None else None}
+            if _general_to_own(str(saved.get("python") or ""), self.program["pythons"]):
+                (home() / "program.json").write_text(json.dumps(self.program), encoding="utf-8")
         except (OSError, ValueError, AttributeError, TypeError):
             pass
         self._apply_program()
@@ -403,7 +420,7 @@ class App:
         return self.install
 
     def _apply_program(self) -> None:
-        models.set_pythons(self.program["python"], self.program["pythons"])
+        models.set_pythons("", self.program["pythons"])
         if models.USE_GPU != self.program.get("gpu", True):
             models.USE_GPU = self.program.get("gpu", True)
             models.stop_all()
@@ -465,8 +482,7 @@ class App:
                 return py
             return path
 
-        self.program = {"python": resolve(body.get("python", self.program["python"])),
-                        "pythons": {k: resolve(v) for k, v in pythons.items() if k in models.NETWORKS and str(v).strip()}
+        self.program = {"pythons": {k: resolve(v) for k, v in pythons.items() if k in models.NETWORKS and str(v).strip()}
                         if "pythons" in body else self.program["pythons"],
                         "gpu": bool(body.get("gpu", self.program.get("gpu", True))), "workers": workers,
                         "window": bool(body.get("window", self.program.get("window", True))),
@@ -481,7 +497,7 @@ class App:
             self.program["cache_gb"] = gb
         if "cache_dir" in body:
             self._move_kept(str(body["cache_dir"] or "").strip().strip('"'), bool(body.get("move", True)))
-        for path in [self.program["python"], *self.program["pythons"].values()]:
+        for path in self.program["pythons"].values():
             if path and not Path(path).is_file():
                 raise ApiError(f"there is no such file or folder: {path} (give the folder of the environment, or its python)")
         home().mkdir(parents=True, exist_ok=True)
