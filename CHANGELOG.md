@@ -2,6 +2,16 @@
 
 Every entry says whether results change.
 
+## Unreleased
+
+- **Opening another image** grays out the image shown before, with *Reading the image…* in the middle, until
+  the new image is there. Results do not change.
+- **Fixed: Deconvolve image with Smooth outlines on** gave the error "'NoneType' object has no attribute
+  'shape'" (the viewer asked for foci outlines before there were foci). Results do not change.
+- **Estimate without nuclei or cells** (after Deconvolve image, or when none were found) now says what to do:
+  press Segment nuclei (S) or Analysis preview (A) first, or check the settings under Nuclei / cells. Results
+  do not change.
+
 ## 2.0.0b24 (2026-12-14)
 
 - **No more images left behind in the temporary folder.** Each start of a neural network or of the deconvolution

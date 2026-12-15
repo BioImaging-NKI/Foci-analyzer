@@ -24,6 +24,24 @@ def test_segment_only_then_estimate():
     assert est["size"] > 0 and est["foci"] >= 6
 
 
+@pytest.mark.parametrize("how", ["deconvolved", "none found"])
+def test_estimate_without_cells_says_what_to_do(how):
+    """Estimate after Deconvolve image (no cells yet), or when the segmentation found nothing: what to press."""
+    from foci_analyzer.server import ApiError
+    data, info, _ = synthetic()
+    s = settings()
+    s.foci_general.deconvolve, s.foci_general.microscope = True, "widefield"
+    if how == "deconvolved":
+        r = pipeline.analyze_frame(StageCache(), "k", data, info, s, deconvolve_only=True)
+    else:
+        r = pipeline.analyze_frame(StageCache(), "k", data, info, s, segment_only=True)
+        r.labels = np.zeros_like(r.labels)
+    app = object.__new__(App)
+    app.lock, app.settings, app.shown = threading.Lock(), s, lambda image_id, t: r
+    with pytest.raises(ApiError, match="press Segment nuclei"):
+        app.estimate({"path": "x", "t": 0, "index": 0})
+
+
 def test_channels_the_image_does_not_have():
     data, info, _ = synthetic()  # 3 channels
     s = settings()

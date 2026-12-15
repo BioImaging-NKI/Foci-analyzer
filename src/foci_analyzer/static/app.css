@@ -250,6 +250,8 @@ button.small-btn:hover { background: var(--accent); color: #fff; }
 #markers.dragging { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M8 12V9.5a1.5 1.5 0 0 1 3 0V11V8.5a1.5 1.5 0 0 1 3 0V11V9a1.5 1.5 0 0 1 3 0v2.5V10.5a1.5 1.5 0 0 1 3 0V15c0 4-2.5 7-6.5 7h-1c-2.5 0-4-1-5.5-3L4.5 16a1.6 1.6 0 0 1 2-2.3L8 15z' fill='white' stroke='black' stroke-width='1.3' stroke-linejoin='round'/%3E%3C/svg%3E") 12 12, grabbing; }
 #markers.on-inset { cursor: pointer; }
 #viewer-empty { position: absolute; inset: 0; display: grid; place-items: center; color: #8a92a6; pointer-events: none; }
+#canvas-wrap.reading #canvas, #canvas-wrap.reading #markers { opacity: 0.3; filter: grayscale(1); transition: opacity 0.15s; }
+#canvas-wrap.reading::after { content: "Reading the image…"; position: absolute; inset: 0; display: grid; place-items: center; color: #c9cfdc; pointer-events: none; }
 #cell-info table { font-size: 12.5px; color: var(--text); }
 #cell-info table td { border: 0; padding: 1px 8px 1px 0; vertical-align: top; }
 #cell-info table td:first-child { white-space: nowrap; color: var(--muted); }

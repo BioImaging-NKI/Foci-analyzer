@@ -1296,6 +1296,13 @@ class App:
             raise ApiError("no such foci channel") from e
         if fc.method not in ("watershed", "multi-scale"):
             raise ApiError("the estimate is for the watershed and multi-scale methods only")
+        what = "cells" if s.image.cell_channel else "nuclei"
+        if r.key.endswith("|deconvolved"):  # Deconvolve image only: no cells yet
+            raise ApiError(f"no estimate: the estimate uses the {what} found, so press Segment {what} (S) or "
+                           "Analysis preview (A) first")
+        if not r.labels.any():
+            raise ApiError(f"no estimate: no {what} were found in this image. Check the settings under "
+                           f"Nuclei / cells, then press Segment {what} (S) again")
         im = self.image(image_id)
         problems = pipeline.channel_problems(im.info.channels, s, cells=False)
         mine = [p for p in problems if p.startswith(f"Foci channel {int(body['index']) + 1} ")]
@@ -1507,7 +1514,8 @@ class App:
             ch = next((c for c in r.channels if str(c.channel) == q.get("ch")), None)
             if ch is None:
                 raise ApiError("no such foci channel")
-            return ch.labels
+            # only deconvolved (Deconvolve image): no foci yet, so no outlines
+            return ch.labels if ch.labels is not None else np.zeros_like(r.labels)
         if kind == "filtered":  # the filtered image as a percentage of the threshold (100 = at the threshold)
             ch = next((c for c in r.channels if str(c.channel) == q.get("ch")), None)
             if ch is None or ch.filtered is None:

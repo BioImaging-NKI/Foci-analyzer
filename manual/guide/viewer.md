@@ -39,7 +39,8 @@ resolution that the zoom needs.
   folder with the current settings; blue, analyzed in the viewer with the current settings; gray, analyzed
   with other settings or out of date. ✕ marks an image that failed, ⊘ one left out (see
   [The Experiment page](experiment.md#the-images-and-their-state)).
-  The arrows ‹ › beside it (or ++page-up++ and ++page-down++) open the previous or the next image.
+  The arrows ‹ › beside it (or ++page-up++ and ++page-down++) open the previous or the next image. While
+  the next image is read, the image shown before is grayed out, with *Reading the image…* in the middle.
 
 All keys: [Keys](../reference/keys.md), and under **Keys** at the top of the Analyze page.
 

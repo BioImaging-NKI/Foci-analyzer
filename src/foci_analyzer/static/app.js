@@ -993,10 +993,13 @@ async function openImage(id, analyze = false) {
   const load = ++V.load;
   $("image-select").value = id; tintSelect();
   if (!id) { closeImage(); return; }
+  const wrap = $("canvas-wrap");
   try {
     status("Reading the image…", false, -1);
+    if (V.id && V.id !== id) wrap.classList.add("reading");  // the image shown before is grayed out until the new one is there
     const info = await (await api(`/api/image/info?path=${encodeURIComponent(id)}`)).json();
     if (load !== V.load) return;
+    wrap.classList.remove("reading");
     play(false); V.filtered = "";
     for (const b of $("filter-mode").children) b.classList.toggle("on", b.dataset.f === "raw");
     Object.assign(V, { id, info, z: Math.floor(info.slices / 2), t: 0, other: null, preview: null, cand: [], slots: {}, lastDim: "", lastOn: "", wantView: null, polys: {}, polysPrev: {}, sel: 0, selPt: null });
@@ -1023,10 +1026,10 @@ async function openImage(id, analyze = false) {
     previewInfo();
     if (analyze) runPreview();  // otherwise the user first checks the settings and presses Analysis preview,
     else await loadStored();  // unless the last batch run already analyzed it with these settings
-  } catch (e) { status(e.message, true); }
+  } catch (e) { if (load === V.load) wrap.classList.remove("reading"); status(e.message, true); }
 }
 function closeImage() {
-  V.load++; Object.assign(V, { id: "", info: null, preview: null, cand: [], ch: [], slots: {}, polys: {}, polysPrev: {}, sel: 0, selPt: null });
+  V.load++; $("canvas-wrap").classList.remove("reading"); Object.assign(V, { id: "", info: null, preview: null, cand: [], ch: [], slots: {}, polys: {}, polysPrev: {}, sel: 0, selPt: null });
   viewer.setImage(0, 0); $("viewer-empty").hidden = false; $("image-select").value = ""; tintSelect(); noTracks();
   renderCellColor(); renderColorMode(); renderChannels(); syncMode(); syncLayers(); previewInfo(); showCell(null);
 }
@@ -1105,7 +1108,7 @@ function layersFor(z, ahead) {
     key = `l|cells|${z}|${ks}`;
     layers.push({ type: "labels", key, prevKey: slot("cells", key), url: region("/api/overlay?kind=cells"),
       color: [1, 1, 1, 0.85], fill: 0, on: $("show-cells").checked && !(smooth && polysThere("cells", "&spline=1", z)) });
-    V.preview.channels.forEach((ch, i) => {
+    if (!V.preview.deconvolve_only) V.preview.channels.forEach((ch, i) => {  // only deconvolved: no foci yet
       const col = fociColor(ch.channel), shown = V.fociOn[ch.channel] !== false;
       const on = $("show-foci").checked && shown && !(smooth && polysThere("foci", `&ch=${ch.channel}`, z));
       key = `l|foci${ch.channel}|${z}|${k}`;
@@ -1177,7 +1180,7 @@ function syncShapes() {
   if (p.outside !== 0 && cellsOn) sh.push({ polys: polys("reach", extra, true), stroke: "rgba(215,215,215,.8)", width: 1, dash: [4, 3], on: true });
   if (smooth) {
     sh.push({ polys: polys("cells", extra), stroke: "rgba(255,255,255,.85)", width: 1.3, on: cellsOn });
-    p.channels.forEach((ch) => {
+    if (!p.deconvolve_only) p.channels.forEach((ch) => {  // only deconvolved: no foci yet
       const col = fociColor(ch.channel);
       sh.push({ polys: polys("foci", `&ch=${ch.channel}`), stroke: hex(col), width: 1.2, halo: 1.4, fill: rgba(col, 0.35),
         on: $("show-foci").checked && V.fociOn[ch.channel] !== false });

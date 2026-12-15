@@ -864,7 +864,7 @@ def estimate_foci(stack: np.ndarray, labels: np.ndarray, cal: Calibration, gener
     cellmap = match_z(expand(labels, cal, reach(general)), raw.shape[0])
     mask = cellmap.max(0) > 0
     if not mask.any():
-        raise ValueError("no cells to estimate in")
+        raise ValueError("no cells to estimate in: segment the nuclei or cells first")
     if fc.method == "multi-scale":
         return estimate_multiscale(raw, labels, cellmap, cal, general)
     return estimate_watershed(raw, cellmap, cal, general, fc)

@@ -205,6 +205,20 @@ def test_viewer_gets_the_deconvolved_image():
         server.App._overlay_labels(r0, "deconvolved", {"ch": "2"})
 
 
+def test_foci_outlines_of_a_deconvolution_only_are_empty():
+    """Deconvolve image (no foci yet) with Smooth outlines on: the foci outlines are empty, not an error."""
+    from foci_analyzer import pipeline, server
+    from foci_analyzer.stages import StageCache
+    from test_analysis import settings
+    data, info, _ = _synthetic()
+    s = settings()
+    s.foci_general.deconvolve, s.foci_general.microscope = True, "widefield"
+    r = pipeline.analyze_frame(StageCache(), "k", data, info, s, deconvolve_only=True)
+    assert r.channels[0].labels is None
+    small = server.App._small(r, "foci", {"ch": "2"}, 0)
+    assert small.shape == data.shape[-2:] and not small.any()
+
+
 def test_deconvolved_above_16_bit_is_scaled_for_display():
     from foci_analyzer import server
     from foci_analyzer.pipeline import ChannelResult
