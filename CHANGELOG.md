@@ -4,6 +4,14 @@ Every entry says whether results change.
 
 ## Unreleased
 
+- **Intensity fraction in foci** is always in the cell table (`foci_chN_intensity_fraction`); the switch under
+  Foci is gone. Results do not change: only the column is added to new analyses.
+- **Fixed: deconvolution on the processor** when the networks come from another environment (Preferences, Own
+  Python for a network, for example a shared installation) and Foci Analyzer has no models environment of its
+  own: it now runs in the PyTorch environment of those networks, on the graphics card. Results do not change
+  (beyond the last digits, as between graphics card and processor).
+- **Key R** switches only between the views that are there (Raw, Deconvolved, Filtered), and a deconvolution
+  kept on disk; it no longer starts a deconvolution or an analysis. The buttons still do. Results do not change.
 - **Environment of the networks** (Preferences) is gone: each network has its own box in the table, and **Use**
   under Find environments fills in the boxes of all networks an environment holds. An environment set there
   before becomes the own environment of each network it holds. Results do not change.

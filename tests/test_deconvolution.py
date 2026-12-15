@@ -494,7 +494,9 @@ def test_part_after_an_analysis_is_cut_from_the_kept_deconvolution(tmp_path, mon
     s = settings()
     s.foci_general.dimension = "max projection"
     s.foci_general.deconvolve, s.foci_general.microscope = True, "widefield"
+    assert pipeline.kept_deconvolutions(data, info, s, look_only=True) is None  # key R: not there yet
     whole = pipeline.analyze_frame(StageCache(), "k", data, info, s, deconvolve_only=True)  # as the batch does
+    assert pipeline.kept_deconvolutions(data, info, s, look_only=True) is True  # key R: there, on disk
     kept = pipeline.kept_deconvolutions(data, info, s)
     assert kept is not None and kept[0].keys() == whole.decon.keys()
     for d, (stack, _) in kept[0].items():

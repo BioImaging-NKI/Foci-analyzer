@@ -1899,8 +1899,20 @@ function setFiltered(mode) {
   renderChannels(); syncLayers();
 }
 $("filter-mode").addEventListener("click", (e) => { if (e.target.dataset.f) setFiltered(e.target.dataset.f === "raw" ? "" : e.target.dataset.f); });
-function nextFiltered() {  // key R: raw, deconvolved (when there is one), filtered, raw, ...
-  const modes = ["", ...(canShow("deconvolved") ? ["deconvolved"] : []), "filtered"];
+// Key R: raw, deconvolved, filtered, raw, ... but only the images that are there (or the deconvolution kept on
+// disk, which is read, not computed): R never starts a deconvolution or an analysis; the buttons do.
+async function nextFiltered() {
+  const id = V.id, t = V.t;
+  let kept = false;
+  if (id && S.settings.foci_general?.deconvolve && !canShow("deconvolved")) {
+    try { kept = (await (await api(`/api/kept?path=${encodeURIComponent(id)}&t=${t}`)).json()).deconvolved; } catch { kept = false; }
+    if (id !== V.id || t !== V.t) return;
+  }
+  const modes = ["", ...(canShow("deconvolved") || kept ? ["deconvolved"] : []), ...(canShow("filtered") ? ["filtered"] : [])];
+  if (modes.length === 1) {
+    status(V.id ? "Only the raw image is there: click Deconvolved or Filtered to compute it" : "Choose an image first", !V.id);
+    return;
+  }
   setFiltered(modes[(modes.indexOf(V.filtered || "") + 1) % modes.length]);
 }
 function renderChannels() {

@@ -300,12 +300,12 @@ Keep the same settings for all conditions, and choose what "the same" means for 
 
 Two things make the conclusion firm:
 
-- **Intensity fraction in foci** (a switch under **Foci**, off by default): adds a column per foci
-  channel with the fraction of the cell's intensity that is in its foci. The foci intensity (above their
+- **Intensity fraction in foci** (a column per foci channel in the cell table, always there): the
+  fraction of the cell's intensity that is in its foci. The foci intensity (above their
   surroundings) is divided by the intensity of the cell (above the background outside the cells), in the image
   the foci are found in. It depends much less on the threshold than the number of foci, it is 0 in a cell
   without foci, and it measures recruitment directly. It appears on the Results page as *intensity fraction in
-  foci*. Switching it on only adds the column: the foci stay the same.
+  foci*.
 - **Analyze at a few thresholds**, for example 6, 8 and 12, each time with the same threshold for all
   conditions (a new analysis each time; **Compare** on the Results page shows two side by side). A difference
   between the conditions that holds at every threshold does not depend on the choice.

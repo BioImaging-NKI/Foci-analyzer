@@ -16,7 +16,7 @@ all of them under **Keys** at the top of the Analyze page.
 | ++e++ | Smooth outlines |
 | ++o++ | Colocalization map |
 | ++p++ | Slice, Max projection (and the projection the foci are detected on) |
-| ++r++ | Raw or Filtered image of the foci channels |
+| ++r++ | Raw, Deconvolved or Filtered image of the foci channels: only those that are there (never computes one) |
 | ++arrow-down++ ++arrow-up++ | previous and next slice (not while a slider has the focus) |
 | ++comma++ ++period++ | previous and next slice |
 | ++arrow-left++ ++arrow-right++ | previous and next time frame (not while a slider has the focus) |

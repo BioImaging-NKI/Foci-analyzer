@@ -1174,6 +1174,20 @@ class App:
                 return lab[:, at[0], at[1]].copy(), at[2]
         return None, (x0, y0)
 
+    def kept_views(self, q: dict) -> dict:
+        """Whether the deconvolved foci channels of this frame are kept on disk (key R then includes Deconvolved:
+        it is read, not computed)."""
+        im = self.image(q.get("path", ""))
+        try:
+            t = int(q.get("t", 0))
+        except ValueError as e:
+            raise ApiError("t must be a number") from e
+        if not 0 <= t < im.info.frames:
+            raise ApiError("outside the image")
+        with self.lock:
+            s = self.settings
+        return {"deconvolved": bool(pipeline.kept_deconvolutions(im.data[t], im.info, s, look_only=True))}
+
     def _known_decon(self, dec_key: tuple, x0: int, y0: int, x1: int, y1: int, s, moveable: bool) -> tuple:
         """The deconvolved foci channels of the part (x0, y0, x1, y1) cut from a part deconvolved before (the
         whole image, or a larger part), and the corner of the part (moved only when `moveable`: the cells may
@@ -2751,6 +2765,7 @@ def make_handler(app: App):
                 "/api/overlay": lambda: self._binary(app.overlay(q)),
                 "/api/candidates": lambda: self._binary(app.candidates(q)),
                 "/api/contours": lambda: self._binary(app.contours(q)),
+                "/api/kept": lambda: self._json(app.kept_views(q)),
                 "/api/analyzed": lambda: self._json(app.analyzed()),
                 "/api/cells/removed": lambda: self._json(app.removed_counts(q.get("path", ""))),
                 "/api/tracks": lambda: self._json(app.tracks(q.get("path", ""))),

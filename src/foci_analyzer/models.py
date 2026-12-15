@@ -162,6 +162,17 @@ def python_for(op: str = "") -> str:
         py = python_for("cellpose")
         if py and _major(_versions_in(py).get("cellpose")) >= 4:
             return py
+    if op == "deconvolve" and not _pythons.get(op) and not _pythons.get("all"):
+        # PyTorch: the models environment installed with Foci Analyzer, else that of a PyTorch network set in
+        # Preferences (for example the shared one of a server), so it runs on the graphics card there too
+        py = default_python(op)
+        if py and _versions_in(py).get("torch"):
+            return py
+        for net in ("cellpose", "instanseg", "spotiflow", "trackastra", "cellpose4"):
+            own = _pythons.get(net)
+            if own and Path(own).is_file() and _versions_in(own).get("torch"):
+                return own
+        return py
     return _pythons.get(op) or _pythons.get("all") or default_python(op)
 _lock = threading.Lock()
 

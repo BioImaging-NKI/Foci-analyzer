@@ -254,10 +254,11 @@ def decon_id(channel: int, optics, its: int) -> str:
     return json.dumps({"ch": channel, "optics": asdict(optics), "it": its}, sort_keys=True, default=str)
 
 
-def kept_deconvolutions(data: np.ndarray, info: ImageInfo, s: Settings) -> tuple[dict, int] | None:
+def kept_deconvolutions(data: np.ndarray, info: ImageInfo, s: Settings, look_only: bool = False) -> tuple[dict, int] | None:
     """The deconvolved foci channels of a whole frame as kept on disk (by an analysis, or a preview of the whole
     image), by decon_id, with the border removed by the preparation; None when one of them is not kept. A part
-    in the viewer is then cut from them instead of being deconvolved again."""
+    in the viewer is then cut from them instead of being deconvolved again. look_only: only whether they are
+    all kept (True or None), without reading them."""
     general = s.foci_general
     if not general.deconvolve:
         return None
@@ -272,11 +273,12 @@ def kept_deconvolutions(data: np.ndarray, info: ImageInfo, s: Settings) -> tuple
         its = deconvolution.iterations_for(optics.modality, general.dimension, fc.iterations or general.iterations,
                                            cal.pixel_size)
         did = decon_id(fc.channel, optics, its)
-        kept = keep.get(keep.key(prep[fc.channel - 1], did))
-        if kept is None:
+        name = keep.key(prep[fc.channel - 1], did)
+        kept = (keep.limit() > 0 and (keep.folder() / f"{name}.npy").exists()) if look_only else keep.get(name)
+        if not kept:
             return None
         found[did] = kept
-    return (found, border) if found else None
+    return (True if look_only else (found, border)) if found else None
 
 
 def _deconvolved(cache: StageCache, k_prep: str, data: np.ndarray, info: ImageInfo, cal: an.Calibration, general,
@@ -556,7 +558,7 @@ def analyze_frame(cache: StageCache, image_key: str, data: np.ndarray, info: Ima
     def tables():
         return _tables(data, base, labels, n_cells, cal, channels, s)
 
-    key, (cells, foci) = cache.run("tables", asdict(s.colocalization) | {"fraction": s.foci_general.intensity_fraction},
+    key, (cells, foci) = cache.run("tables", asdict(s.colocalization),
                                    tuple(keys), tables, "Making the tables", (steps, steps))
     remarks = remarks + saturation_notes(foci, data.dtype)
     return FrameResult(key, cal, s.image.xy_binning, border, labels, channels, cells, foci, remarks,
@@ -630,7 +632,7 @@ def _tables(data, base, labels, n, cal, channels: list[ChannelResult], s: Settin
             cells[f"foci_ch{c}_total_{name}"] = np.bincount(t["cell"], weights=t[col], minlength=n + 1)[1:n + 1]
         cells[f"foci_ch{c}_mean_size"] = np.where(cnt > 0, cells[f"foci_ch{c}_total_size"] / np.maximum(cnt, 1), np.nan)
         cells[f"foci_ch{c}_mean_intensity"] = np.where(cnt > 0, cells[f"foci_ch{c}_total_intensity"] / np.maximum(cnt, 1), np.nan)
-        if s.foci_general.intensity_fraction and "cell_signal" in t:
+        if "cell_signal" in t:  # the intensity fraction in foci: always (costs nothing)
             sig = np.zeros(n + 1)
             got = np.asarray(t["cell_signal"], float)[:n + 1]
             sig[:len(got)] = got

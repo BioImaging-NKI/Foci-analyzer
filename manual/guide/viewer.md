@@ -28,7 +28,8 @@ resolution that the zoom needs.
   as the image has been previewed in the viewer, or press **Analysis preview** (++a++) for it.
 - **Raw**, **Deconvolved** and **Filtered** (++r++ switches), in the order the analysis makes them. A view that
   does not exist yet is gray, in italics; a click computes it: *Deconvolved* only deconvolves the shown image
-  (no cells, no foci), *Filtered* analyzes it. *Deconvolved* is there when *Deconvolve the foci channels* is on
+  (no cells, no foci), *Filtered* analyzes it. ++r++ switches only between the views that are there, and a
+  deconvolution kept on disk (read, not computed); it never starts a computation. *Deconvolved* is there when *Deconvolve the foci channels* is on
   (Foci, Advanced). *Filtered* shows the foci channels as the foci are found in them; with deconvolution that is
   the **deconvolved** image after the filter (with *Detect foci on image: deconvolved*; with *deconvolved, raw
   heights* or *raw* it is the raw image). Pointing at **Filtered** says which. It is in percent of the threshold (100 = exactly at the

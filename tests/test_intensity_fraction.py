@@ -1,5 +1,4 @@
-"""The intensity fraction in foci: a column per foci channel, only when asked for, and without
-analyzing the foci again."""
+"""The intensity fraction in foci: a column per foci channel, always."""
 import numpy as np
 
 from foci_analyzer import analysis as an
@@ -20,12 +19,6 @@ def test_intensity_fraction_column():
     data, info, _ = synthetic()
     s = settings()
     s.foci_general.dimension = "max projection"
-    cache = StageCache()
-    r = pipeline.analyze_frame(cache, "k", data, info, s)
-    assert not any(c.endswith("_intensity_fraction") for c in r.cells)  # off: not in the tables
-    before = list(cache.computed)
-    s.foci_general.intensity_fraction = True
-    r = pipeline.analyze_frame(cache, "k", data, info, s)
-    assert cache.computed[len(before):] == ["tables"]  # only the tables are made again
+    r = pipeline.analyze_frame(StageCache(), "k", data, info, s)
     f = r.cells["foci_ch2_intensity_fraction"]
     assert ((f > 0) & (f < 1)).all()  # every nucleus has foci, and also signal outside them
