@@ -58,6 +58,18 @@ Results page compares conditions.
 - **Remove** and **Remove condition** take a folder or a whole condition out of the experiment (nothing is
   deleted from the disk). **Clear all** (next to **Update the image list**) empties the whole experiment.
 
+### Conditions in the same folder
+
+The images of different conditions may sit in one folder. Add that folder to each condition, and give each
+condition a **Files named** filter that picks its own images, for example `*ctrl*` for *control* and `*IR*` for
+*irradiated*. New images in the folder then go to the right condition by themselves, after **Update the image
+list**. Without a word in the file names that tells the conditions apart, add the images one by one with
+**Add images** instead.
+
+Each image belongs to one condition only: an image that the filters of two conditions both take is kept in the
+first, and the page says so. In the results folder nothing gets mixed up: every row of the tables holds its
+condition, and the names of label images start with the condition.
+
 ### Replicates
 
 A condition can have several folders. **Each folder counts as one replicate** (an independent experiment): with
@@ -65,6 +77,11 @@ A condition can have several folders. **Each folder counts as one replicate** (a
 mean of its cells), the way experiments are compared in a paper. So keep the images of each replicate in a folder
 of their own, and add these folders to the condition. Above the pictures of a condition, *2 folders = 2
 replicates* says how many there are.
+
+That folder may hold all conditions of that replicate: with folders `rep1`, `rep2` and `rep3`, each with
+control and irradiated images, add all three folders to both conditions, each condition with its own **Files
+named** filter. Each condition then has 3 replicates. With all images of all replicates in one folder, each
+condition has only 1, and **Test per** *folder* cannot test; *image* and *cell* still can.
 
 The image list updates itself after every change. **Update the image list** looks again in all folders,
 for example after you typed a folder name or copied new images into a folder.
