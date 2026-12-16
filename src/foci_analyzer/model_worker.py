@@ -2,7 +2,8 @@
 
 This file runs with the Python of the models environment (`python -u model_worker.py`) and must not import
 foci_analyzer: that environment only has numpy and the networks. It reads one JSON request per line from
-stdin ({"op", "in", "out", "params"}; arrays travel as .npz files) and answers with one JSON line. Models stay
+stdin ({"op", "in", "out", "params"}; arrays travel as .npz files, or on Windows through shared memory: "shared")
+and answers with one JSON line. Models stay
 loaded between requests, which is what makes the preview usable.
 """
 
@@ -12,6 +13,7 @@ import json
 import sys
 
 import numpy as np
+import shared_arrays
 
 _reply = sys.stdout
 sys.stdout = sys.stderr  # the libraries print progress; keep the reply channel clean
@@ -93,7 +95,7 @@ def ping(arrays, p):
     try:
         out["device"] = _device()
         import torch
-        out["cuda"] = torch.version.cuda  # the CUDA PyTorch was built for; None: a build for the processor only
+        out["cuda"] = torch.version.cuda  # the CUDA PyTorch was built for; None: a build for the CPU processor only
         if out["device"] == "cuda":
             import torch
             out["gpu"] = torch.cuda.get_device_name(0)
@@ -332,7 +334,7 @@ def trackastra(arrays, p):
 
 
 # ---------------------------------------------------------------- deconvolution
-BYTES_PER_VOXEL = 56  # of the deconvolution domain: the estimates, the PSF transforms and the FFT buffers
+BYTES_PER_VOXEL = 46  # of the deconvolution domain: the estimates, the PSF transforms and the FFT buffers
 
 
 def deconvolve(arrays, p):
@@ -403,7 +405,7 @@ def best_iterations(arrays, p):
     except RuntimeError as e:
         if device != "mps":
             raise
-        print(f"on the processor: {e}", file=sys.stderr)  # an operation the Apple graphics chip does not have
+        print(f"on the CPU processor: {e}", file=sys.stderr)  # an operation the Apple graphics chip does not have
         device = "cpu"
         r = dc.best_iterations(arrays["img"], arrays["psf"], dc.TorchBackend(device), n, int(p.get("patience") or 30))
     if device == "cuda":
@@ -412,23 +414,67 @@ def best_iterations(arrays, p):
     return {"curve": curve}, {**r, "device": device}
 
 
+def filters(arrays, p):
+    """The filters and the extended depth of focus on the graphics card (filters_core.py, next to this file)."""
+    import filters_core as fc
+    import torch
+
+    device, kind = _device(), p["kind"]
+    if device == "cpu":
+        raise RuntimeError("no graphics card")
+    if sys.platform == "win32":
+        fc.new = shared_arrays.new  # the results straight into memory the program reads
+    try:
+        with torch.inference_mode():
+            if kind == "edf":
+                best, w = fc.edf_choice(arrays["img"], device, _progress)
+                return {"best": best, "w": w}, {"device": device}
+            if kind == "spot":
+                return {"img": fc.spot_filter(arrays["img"], p["sigma"], p["method"], device)}, {"device": device}
+            if kind == "background":
+                return {"img": fc.background(arrays["img"], p["sigma"], p["window"], p["bin"], device)}, {"device": device}
+            if kind == "multiscale":
+                return fc.multiscale_filter(arrays["img"], p["sigmas"], p["bins"], arrays.get("cells"), p["cells"], p["step"],
+                                            device, _progress), {"device": device}
+    finally:
+        if device == "cuda":
+            torch.cuda.empty_cache()  # the memory is for the networks and the deconvolution as well
+    raise ValueError(f"unknown filter '{kind}'")
+
+
 OPS = {"ping": ping, "warm": warm, "cellpose": cellpose, "stardist": stardist, "instanseg": instanseg, "spotiflow": spotiflow,
        "trackastra": trackastra, "deconvolve": deconvolve,
-       "best_iterations": best_iterations}
+       "best_iterations": best_iterations, "filters": filters}
+IN_PLACE = {"deconvolve", "filters"}  # these only read the arrays and do not keep them: no copy needed
 
 
 def main():
+    held = None  # the arrays of the last answer, until the other side has read it
     for line in sys.stdin:
         line = line.strip()
         if not line:
             continue
         try:
             req = json.loads(line)
-            arrays = dict(np.load(req["in"])) if req.get("in") else {}
-            out, info = OPS[req["op"]](arrays, req.get("params") or {})
-            if req.get("out"):
-                np.savez(req["out"], **out)
+            held = None
+            if req["op"] == "read":  # the answer is read: nothing to say back
+                continue
+            if req.get("shared"):
+                arrays = shared_arrays.unpack(req["shared"])
+                if req["op"] not in IN_PLACE:
+                    arrays = {k: v.copy() for k, v in arrays.items()}
+            else:
+                arrays = dict(np.load(req["in"])) if req.get("in") else {}
+            try:
+                out, info = OPS[req["op"]](arrays, req.get("params") or {})
+            finally:
+                arrays = None
             answer = {"ok": True, "info": info}
+            if out and req.get("share"):
+                held, answer["shared"] = shared_arrays.pack(out)  # noqa: RUF059  held on to
+            elif req.get("out"):
+                np.savez(req["out"], **out)
+            out = None
         except BaseException as e:
             if isinstance(e, KeyboardInterrupt):
                 raise

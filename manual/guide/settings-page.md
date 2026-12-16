@@ -7,8 +7,8 @@ analysis settings.
 
 ## Neural networks
 
-The table lists every network with its version, whether it runs on the graphics card or the processor, what
-it is built with (the PyTorch version and the CUDA version it was made for, or *processor only*; for StarDist
+The table lists every network with its version, whether it runs on the graphics card or the CPU processor, what
+it is built with (the PyTorch version and the CUDA version it was made for, or *CPU processor only*; for StarDist
 the TensorFlow version), and which Python environment runs it (hover over it for the Python version).
 Opening the page asks the networks themselves, which takes a few seconds.
 
@@ -53,10 +53,11 @@ used for the Cellpose 4 models as well when there is no Cellpose 4 environment o
 
 ## Program
 
-- **Use the graphics card for the neural networks**: off makes the networks run on the processor; slower,
+- **Use the graphics card**: for the neural networks, the deconvolution and, for large stacks, the filters and the
+  extended depth of focus. Off makes them run on the CPU processor; slower,
   but it leaves the graphics card free or avoids running out of its memory.
 - **Images at a time (Analyze all images)**: how many images are analyzed side by side. Empty (auto): half
-  the processors (at most 6), or 3 when a neural network or deconvolution is used. Lower it when the computer
+  the CPU processors (at most 6), or 3 when a neural network or deconvolution is used. Lower it when the computer
   runs out of memory on large images.
 - **Open Foci Analyzer in a window of its own** (on by default): Foci Analyzer starts in a window of its own,
   Edge or Chrome as an app window without tabs or address bar, like a normal program. Off: in a tab of your
@@ -102,7 +103,7 @@ When something does not work, **Save report…** saves one text file (`foci-anal
 your downloads folder) with what is needed to find out why:
 
 - the version of Foci Analyzer and its Python;
-- the computer: system, processor, memory, free disk space, and the graphics card with its driver, memory and
+- the computer: system, CPU processor, memory, free disk space, and the graphics card with its driver, memory and
   the CUDA version the driver supports;
 - per network: its version, whether it runs on the graphics card, the PyTorch (or TensorFlow) and CUDA it is
   built with, its Python, and the error when it does not work;

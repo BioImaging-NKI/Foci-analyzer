@@ -26,7 +26,7 @@ take seconds. Foci Analyzer starts the networks in use when the window opens, to
 ## Are the networks using the graphics card?
 
 The [Preferences page](../guide/settings-page.md) says per network whether it runs on the graphics card or the
-processor. StarDist always runs on the processor on Windows (fast enough; the version of TensorFlow that can
+CPU processor. StarDist always runs on the CPU processor on Windows (fast enough; the version of TensorFlow that can
 use the graphics card is a hundred times slower there).
 
 ## The nuclei are not found well

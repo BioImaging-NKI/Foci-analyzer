@@ -34,12 +34,12 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from . import __version__, config, curation, export, models, pipeline, report, tracking
+from . import __version__, config, curation, export, gpu, models, pipeline, report, tracking
 from .experiment import ImageEntry
 from .io import read_image
 from .stages import StageCache
 
-WORKERS = 0  # images analyzed at the same time; 0 = chosen from the number of processors (Preferences page)
+WORKERS = 0  # images analyzed at the same time; 0 = chosen from the number of CPU processors (Preferences page)
 
 
 @dataclass
@@ -70,7 +70,8 @@ class Progress:
             return text
         note = now[1]
         if cache.part is not None:
-            note += f" {round(100 * cache.part[0])}%"
+            waits = cache.part[1] == models.WAITING
+            note += f" ({models.WAITING})" if waits else f" {round(100 * cache.part[0])}%"
         return f"{text} · {note}" if text else note
 
     def left(self) -> float | None:
@@ -573,9 +574,11 @@ def run(images: list[ImageEntry], s: config.Settings, folder: str, results: Resu
         progress.started = time.time()
         # Without networks: processes side by side. With networks: threads in this process, so the one model
         # process (and its GPU) is used by one image at a time while the other images read and do their foci.
-        # (deconvolution too: it runs in the model process, on the graphics card)
+        # (deconvolution too: it runs in the model process, on the graphics card; and the multi-scale filters, which are
+        # much faster there)
         networks = s.segmentation.method in ("cellpose", "stardist", "instanseg") or any(
-            f.method == "spotiflow" for f in s.foci) or s.foci_general.deconvolve
+            f.method == "spotiflow" for f in s.foci) or s.foci_general.deconvolve or s.segmentation.deconvolve or (
+            any(f.method == "multi-scale" for f in s.foci) and bool(gpu.python()))
         workers = min(len(todo), WORKERS or (3 if networks else min(max(1, (os.cpu_count() or 2) // 2), 6)))
 
         def finished(i, entry, get):

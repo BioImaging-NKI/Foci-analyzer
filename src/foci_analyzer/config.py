@@ -17,7 +17,8 @@ import tomli_w
 def opt(default: Any, label: str, help: str = "", *, advanced: bool = False, choices: list[str] | None = None,
         min: float | None = None, max: float | None = None, step: float | None = None, unit: str = "",
         slider: bool = False, when: dict | None = None, off_when: dict | None = None, catalog: bool = False,
-        range_of: str | None = None, zero: str | None = None, group: str | None = None, link: str | None = None):
+        range_of: str | None = None, zero: str | None = None, group: str | None = None, link: str | None = None,
+        slider_max: tuple[float, float] | None = None, stack: bool = False):
     """A setting with what the window needs to show it. `help` is the context help (the ? in the form).
 
     `when` names settings of the same group and the values for which this one is shown; `off_when` those for
@@ -27,11 +28,14 @@ def opt(default: Any, label: str, help: str = "", *, advanced: bool = False, cho
     two as one slider with two ends when both are shown. `zero`: the word the form shows instead of 0 (an empty
     field means 0), for settings where 0 means automatic, none or no limit. `group`: advanced settings of one
     topic (such as deconvolution) are shown together under this subheading, after the other advanced settings.
-    `link`: a web page with more about the setting, linked from its help.
+    `link`: a web page with more about the setting, linked from its help. `slider_max`: where the slider ends, without
+    and with deconvolution of the foci channels, when that is before `max` (which can be typed). `stack`: for stacks
+    only (not shown while the image in the viewer is a single plane).
     """
     meta = {"label": label, "help": help, "advanced": advanced, "choices": choices, "min": min, "max": max,
             "step": step, "unit": unit, "slider": slider, "when": when, "off_when": off_when,
-            "catalog": catalog, "range_of": range_of, "zero": zero, "group": group, "link": link}
+            "catalog": catalog, "range_of": range_of, "zero": zero, "group": group, "link": link,
+            "slider_max": slider_max, "stack": stack}
     return field(default=default, metadata=meta)
 
 
@@ -61,8 +65,8 @@ class SegmentationSettings:
                       "threshold and splits touching objects on the distance map. 'labels from file' reads "
                       "label images made elsewhere.",
                       choices=["stardist", "cellpose", "instanseg", "threshold", "labels from file"])
-    dimension: str = opt("2D", "Segment in", "2D segments the maximum projection of the stack; the outlines "
-                         "then hold for all slices. This is faster and often more robust, and can be combined "
+    dimension: str = opt("2D", "Segment in", "2D segments a projection of the stack (the maximum projection, or as "
+                         "chosen under Advanced, Projection to segment); the outlines then hold for all slices. This is faster and often more robust, and can be combined "
                          "with foci detection in 3D. 3D segments the stack itself: Cellpose in real 3D for "
                          "stacks of 20 slices or more; StarDist, InstanSeg and Cellpose on thinner stacks "
                          "segment every slice and link the slices where objects overlap (\"2.5D\"); "
@@ -73,12 +77,21 @@ class SegmentationSettings:
                               "Empty (no limit, 0): no upper limit.", min=0, unit="µm", zero="no limit")
     exclude_on_edges: bool = opt(True, "Remove objects on the image edge", "A nucleus that is cut by the image "
                                  "edge has an incomplete foci count.", advanced=True)
-    deconvolve: bool = opt(False, "Deconvolve first", "The nuclei or cell channel is deconvolved before the nuclei "
-                           "or cells are found (Richardson-Lucy: 10 iterations for widefield, 3 for confocal; with "
+    projection: str = opt("max projection", "Projection to segment", "For stacks segmented in 2D: the image the nuclei "
+                          "or cells are found in. max projection: the brightest value over Z. extended depth of "
+                          "focus: every place from the slice where it is sharpest, so without most of the haze of a "
+                          "widefield stack; try it when blurred light around the nuclei ends up inside the outlines. "
+                          "With Deconvolve before segmenting the projection is made of the deconvolved stack. Only the "
+                          "outlines change: all intensities are measured in the raw image.",
+                          choices=["max projection", "extended depth of focus"], advanced=True, when={"dimension": ["2D"]},
+                          stack=True)
+    deconvolve: bool = opt(False, "Deconvolve before segmenting", "The nuclei or cell channel is deconvolved before the nuclei "
+                           "or cells are found (Richardson-Lucy with 3 iterations, few enough to keep the nuclei smooth; with "
                            "the optics of the file, or as set under Foci, Advanced, Deconvolution). It takes away "
                            "the haze around the nuclei of a widefield stack, so the outlines fit more tightly and "
                            "nuclei close together are told apart better. Only for stacks; mainly for widefield. "
-                           "Only the outlines change: all intensities are measured in the raw image.", advanced=True)
+                           "Only the outlines change: all intensities are measured in the raw image. View: Deconvolved "
+                           "shows the result.", advanced=True, stack=True)
     model: str = opt("", "Model", "The pretrained model of the network, or a model of your own (the last choice). "
                      "Cellpose 3 and Cellpose 4 models run in environments of their own; models of a network that is "
                      "not installed are grayed out (install it on the Preferences page).", catalog=True,
@@ -141,7 +154,7 @@ class FociGeneralSettings:
                            "confocal 5 (Estimate next to Iterations finds the number for your images). 'Detect foci on image' "
                            "chooses whether the foci are found in the deconvolved or the raw image. The intensities are always measured in the raw image. "
                            "Runs on the graphics "
-                           "card when the neural networks are installed, else on the processor (about a minute "
+                           "card when the neural networks are installed, else on the CPU processor (about a minute "
                            "per channel). Off by default: it helps most for widefield stacks with a projection, "
                            "much less for confocal images.", advanced=True, group="Deconvolution")
     microscope: str = opt("from file", "Microscope", "The kind of microscope, for the PSF. 'from file': as the "
@@ -207,7 +220,9 @@ class FociChannelSettings:
                              "absolute deviation, which equals the standard deviation for pure noise but is "
                              "hardly raised by the foci themselves. So 8 means: 8 times higher than the "
                              "usual ups and downs. Lower finds more and fainter foci, but also more chance "
-                             "peaks. The viewer follows this slider directly.", min=1, max=50, step=0.1, unit="× noise", slider=True,
+                             "peaks. Foci in a deconvolved image stand out much more from the noise, so there the threshold is "
+                             "often higher (the slider then goes to 100; up to 200 can be typed). The viewer follows this slider directly.", min=1, max=200, step=0.1, unit="× noise", slider=True,
+                             slider_max=(50, 100),
                              when={"method": ["watershed", "multi-scale"]})
     probability: float = opt(0.5, "Spotiflow probability", "Spots below this probability are left out.",
                              min=0, max=1, step=0.01, slider=True, when={"method": ["spotiflow"]})

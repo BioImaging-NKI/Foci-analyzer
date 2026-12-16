@@ -1,4 +1,4 @@
-"""Deconvolve first (Nuclei / cells): the nuclei channel deconvolved before segmenting, and the extended depth of
+"""Deconvolve before segmenting (Nuclei / cells): the nuclei channel deconvolved before segmenting, and the extended depth of
 focus without a halo or a dark ring around the nuclei."""
 import numpy as np
 from scipy import ndimage as ndi
@@ -28,7 +28,7 @@ def test_nuclei_deconvolved_before_segmenting(monkeypatch):
     assert seen == [pipeline.CELL_ITERATIONS["widefield"]]
     assert cache.computed.index("deconvolve") < cache.computed.index("segment")
     assert len(r.cells) == 2
-    assert any("deconvolved first" in x for x in r.remarks)
+    assert any("deconvolved before segmenting" in x for x in r.remarks)
     # the foci settings do not segment again; the microscope (the optics of the deconvolution) does
     n = len(cache.computed)
     s.foci[0].size = 0.6
@@ -57,7 +57,7 @@ def test_without_optics_the_nuclei_stay_raw():
     s.segmentation.deconvolve = True  # no microscope in a TIFF: not deconvolved, and said why
     r = pipeline.analyze_frame(StageCache(), "k", data, info, s, segment_only=True)
     assert len(r.cells) == 2
-    assert any("not deconvolved first" in x for x in r.remarks)
+    assert any("not deconvolved before segmenting" in x for x in r.remarks)
 
 
 def test_segmentation_kept_per_switch(tmp_path):

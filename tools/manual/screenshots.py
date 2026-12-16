@@ -59,8 +59,8 @@ def start() -> subprocess.Popen:
     if HOME.exists():
         shutil.rmtree(HOME)  # a fresh window: no remembered display or experiment
     results = EXAMPLE / "results"
-    for name in ("removed_cells.tsv",):
-        (results / name).unlink(missing_ok=True)
+    if (results / "run.json").is_file() or (results / ".segmentation").is_dir():
+        shutil.rmtree(results)  # of an earlier run of this script: Analyze all images would ask what to do with them
     proc = subprocess.Popen([PYTHON, "-m", "foci_analyzer", "--port", str(PORT), "--no-browser", "--home", str(HOME)],
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     for _ in range(100):
@@ -101,6 +101,7 @@ def main(want_prefixes: list[str]) -> None:
         with sync_playwright() as pw:
             browser = pw.chromium.launch(channel="msedge")
             page = browser.new_page(viewport=VIEW, device_scale_factor=1.5, color_scheme="light")
+            page.add_init_script("localStorage.setItem('fa.notify.asked', 'true')")  # else Analyze all images asks first
             page.goto(URL)
             page.wait_for_function("window.FA")
             setup(page)

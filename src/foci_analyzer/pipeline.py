@@ -25,7 +25,7 @@ from . import analysis as an
 from . import deconvolution, keep, models
 from .config import Settings, prepare_key, used
 from .io import ImageInfo
-from .stages import StageCache
+from .stages import StageCache, stage_key
 
 SPOTS, SPOTS_MIN = 2000, 20  # bright spots that set the contrast of the deconvolved and filtered images (spots)
 _SPOTS_MADE: dict = {}  # spots by what the images depend on: made once (0.1 to 0.5 s), not with every threshold
@@ -56,6 +56,10 @@ class ChannelResult:
     # what the deconvolved and filtered images depend on (their stage keys): the viewer sets their contrast once per
     # image, not again when only the threshold changes
     view_keys: dict = field(default_factory=dict)
+    # the maximum projections of the raw and of the deconvolved stack (Y, X), whatever the foci are detected in: what
+    # the contrast in the viewer is made from (its contrast of the raw image is that of the projection as well)
+    flat_raw: np.ndarray | None = None
+    flat_deconvolved: np.ndarray | None = None
     _spots: dict | None = None
 
     def spots(self, n: int = SPOTS) -> dict | None:
@@ -64,12 +68,14 @@ class ChannelResult:
         ..., 100 %). The viewer gives the
         deconvolved and filtered images the contrast at which as many of these spots reach the brightest value shown
         as in the raw image: foci look as bright as there, found yet or not. None when there are too few spots."""
+        raw = self.flat_raw if self.flat_raw is not None else self.raw
         key = (self.channel, self.view_keys.get("filtered"), self.view_keys.get("deconvolved"),
-               None if self.raw is None else self.raw.shape)
+               None if raw is None else raw.shape)
         if self._spots is None and key[1:3] != (None, None) and key in _SPOTS_MADE:
             self._spots = _SPOTS_MADE[key]
-        if self._spots is None and self.raw is not None:
-            r = np.asarray(self.raw, np.float32).max(0)
+        if self._spots is None and raw is not None:
+            r = np.asarray(raw, np.float32)
+            r = r if r.ndim == 2 else r.max(0)
             peak = (ndi.maximum_filter(r, size=5) == r) & (r > np.median(r))
             ys, xs = np.nonzero(peak)
             if len(ys) < SPOTS_MIN:
@@ -85,7 +91,7 @@ class ChannelResult:
                     return q(ndi.maximum_filter(img, size=3)[ys, xs])
                 out = {"raw": q(r[ys, xs])}
                 if self.deconvolved is not None:
-                    out["deconvolved"] = at(np.asarray(self.deconvolved, np.float32).max(0))
+                    out["deconvolved"] = at(self._flat_deconvolved())
                 if self.filtered is not None:
                     F, div = self.filtered
                     # div is a number, or per cell an image (Z or 1, Y, X): divide before the projection
@@ -98,12 +104,31 @@ class ChannelResult:
                     _SPOTS_MADE.pop(next(iter(_SPOTS_MADE)))
         return self._spots or None
 
+    def _flat_deconvolved(self) -> np.ndarray:
+        if self.flat_deconvolved is None:
+            a = self.deconvolved if self.deconvolved_stack is None else self.deconvolved_stack
+            self.flat_deconvolved = np.asarray(a, np.float32).max(0)
+        return self.flat_deconvolved
+
+    def shown_deconvolved(self, z) -> np.ndarray:
+        """The deconvolved image as the viewer shows the raw one: slice z, or the projection "edf", "sum" (the mean,
+        as bright as a slice) or the maximum (anything else), as one plane (Y, X). Detected in a projection without
+        the stack at hand: that projection."""
+        a = self.deconvolved if self.deconvolved_stack is None else self.deconvolved_stack
+        if a.shape[0] == 1:
+            return a[0]
+        if isinstance(z, int):
+            return a[z]
+        if z == "edf":
+            return an.edf_once(a)[0]
+        return a.mean(axis=0, dtype=np.float32) if z == "sum" else self._flat_deconvolved()
+
     def deconvolved_display(self, clip: bool = False) -> tuple[float, float]:
         """(maximum, factor) of the deconvolved image for the viewer: the viewer shows 16-bit images, so an image
         whose peaks go above 65535 is shown scaled down by `factor`, or cut off at 65535 (`clip`) (only for display;
         nothing is measured in it)."""
         if self._decon_max is None:
-            self._decon_max = max(float(a.max()) for a in (self.deconvolved, self.deconvolved_stack) if a is not None)
+            self._decon_max = float(self._flat_deconvolved().max())
         m = self._decon_max
         return m, (65535.0 / m if m > 65535 and not clip else 1.0)
 
@@ -111,12 +136,12 @@ class ChannelResult:
         return {"channel": self.channel, "method": self.method, "noise": self.noise, "threshold": self.threshold,
                 "floor": self.floor, "height_unit": self.height_unit, "candidates": len(self.height),
                 "foci": len(self.kept), "filtered": self.filtered is not None, "detected_on": self.detected_on,
-                # the deconvolved image: its contrast range (0.1 and 99.9 percentile) and its maximum (deconvolution
+                # the deconvolved image: its contrast range (0.1 and 99.9 percentile of the maximum projection, as
+                # for the raw image: in the stack itself nearly everything is dark) and its maximum (deconvolution
                 # puts the light of a focus into its peak, far above the percentile)
                 # (as computed; the viewer scales them when it shows the image scaled: see deconvolved_display)
                 "deconvolved": None if self.deconvolved is None else
-                [*(float(v) for v in np.percentile((self.deconvolved if self.deconvolved_stack is None
-                                                     else self.deconvolved_stack)[..., ::4, ::4], [0.1, 99.9])),
+                [*(float(v) for v in np.percentile(self._flat_deconvolved()[::2, ::2], [0.1, 99.9])),
                  self.deconvolved_display()[0]],
                 "spots": self.spots(), "view_keys": self.view_keys}
 
@@ -143,6 +168,33 @@ class FrameResult:
     # what the cells and per foci channel the deconvolved and filtered images depend on in the settings (not in the
     # pixels): a part analyzed with other foci settings shows these of the whole frame around it when they agree
     sigs: dict = field(default_factory=dict)
+    # channels that only have images to look at: the nuclei or cell channel deconvolved (Deconvolve before segmenting)
+    views: list[ChannelResult] = field(default_factory=list)
+    asked: str = ""  # the settings it was made with, and whether only the visible part was asked (server.App.frame)
+    boxed: bool = False
+
+    def with_deconvolved(self, other: FrameResult, say: bool = True) -> FrameResult:
+        """This result with the deconvolved images of `other` (of the same part of the image). say: with its remarks."""
+        there = {c.channel: c for c in [*other.channels, *other.views] if c.deconvolved is not None}
+        def head(remark):  # "channel 1 deconvolved: widefield, …": said again by the new one
+            return remark.split(" (")[0].split(",")[0]
+
+        new = {head(x) for x in other.remarks}
+        channels = []
+        for c in self.channels:
+            d = there.pop(c.channel, None)
+            if d is not None and c.deconvolved is None:
+                c = replace(c, deconvolved=d.deconvolved, deconvolved_stack=d.deconvolved_stack, flat_raw=d.flat_raw,
+                            flat_deconvolved=d.flat_deconvolved, view_keys=c.view_keys | d.view_keys, _spots=None,
+                            _decon_max=None)
+            channels.append(c)
+        return replace(self, channels=channels, decon=other.decon,
+                       views=[*(v for v in self.views if v.channel not in there), *there.values()],
+                       remarks=[*(x for x in self.remarks if head(x) not in new), *other.remarks] if say else self.remarks)
+
+    def look(self, channel: int, kind: str) -> ChannelResult | None:
+        """The channel that has the image `kind` ("deconvolved" or "filtered") to show, or None."""
+        return next((c for c in [*self.channels, *self.views] if c.channel == channel and getattr(c, kind) is not None), None)
 
 
 DECON_GENERAL = ("deconvolve", "microscope", "iterations", "numerical_aperture", "immersion", "dimension")
@@ -158,10 +210,18 @@ def view_signatures(s: Settings) -> dict:
     dec, filt = {}, {}
     for fc in s.foci:
         dec[fc.channel] = sig(prepare_key(s.image), {k: g[k] for k in DECON_GENERAL}, fc.channel, fc.emission,
-                               fc.iterations)
-        filt[fc.channel] = sig(dec[fc.channel], cells, g["z_elongation"], g["detect_on"],
+                               fc.iterations) if g["deconvolve"] else ""
+        filt[fc.channel] = sig(dec[fc.channel], cells, g["dimension"], g["z_elongation"], g["detect_on"],
                                {k: getattr(fc, k) for k in ("method", "size", "size_max", "filter", "threshold_scope")})
+    if s.segmentation.deconvolve:
+        for ch in cell_channels(s):
+            dec[ch] = dec.get(ch) or sig(prepare_key(s.image), {k: g[k] for k in DECON_GENERAL if k != "iterations"}, ch, "cells")
     return {"cells": cells, "deconvolved": dec, "filtered": filt}
+
+
+def cell_channels(s: Settings) -> list[int]:
+    """The channels the nuclei or cells are found in (1-based)."""
+    return list(dict.fromkeys(c for c in (s.image.cell_channel, s.image.nuclei_channel) if c))
 
 
 def _prepare(data: np.ndarray, info: ImageInfo, s: Settings):
@@ -217,8 +277,10 @@ def channel_problems(n: int, s: Settings, cells: bool = True, foci: bool = True)
 
 
 def _segment(data: np.ndarray, cal: an.Calibration, s: Settings, name: str,
-             stop=None, progress=None) -> tuple[np.ndarray, list[str]]:
-    """The labels, and notes for the user (the diameter Cellpose found itself)."""
+             stop=None, progress=None, flat=None) -> tuple[np.ndarray, list[str]]:
+    """The labels, and notes for the user (the diameter Cellpose found itself). flat(channel): the projection to
+    segment in 2D (default: the maximum projection)."""
+    flat = flat or (lambda c: data[c - 1].max(0)[None])
     seg = s.segmentation
     ch = s.image.cell_channel or s.image.nuclei_channel
     notes: list[str] = []
@@ -229,7 +291,7 @@ def _segment(data: np.ndarray, cal: an.Calibration, s: Settings, name: str,
         raise ValueError(f"the image has no channel {ch}")
     img = data[ch - 1]
     if seg.dimension == "2D" and img.shape[0] > 1:
-        img = img.max(0)[None]
+        img = flat(ch)
     if seg.method == "threshold":
         labels = an.segment_threshold(img, cal, seg.min_diameter, seg.threshold_factor)
     elif seg.method == "labels from file":
@@ -242,7 +304,7 @@ def _segment(data: np.ndarray, cal: an.Calibration, s: Settings, name: str,
                              "the Nuclei channel or the Cell channel to none")
         second = data[s.image.nuclei_channel - 1] if s.image.cell_channel and s.image.nuclei_channel else None
         if second is not None and second.shape[0] != img.shape[0]:
-            second = second.max(0)[None]
+            second = flat(s.image.nuclei_channel)
         found: list[str] = []
         labels = models.segment(img, second, cal, seg, found, stop, progress)
         notes += [f"{'cells' if s.image.cell_channel else 'nuclei'}: {n}" for n in found]
@@ -256,30 +318,64 @@ def decon_id(channel: int, optics, its: int) -> str:
 
 
 def kept_deconvolutions(data: np.ndarray, info: ImageInfo, s: Settings, look_only: bool = False) -> tuple[dict, int] | None:
-    """The deconvolved foci channels of a whole frame as kept on disk (by an analysis, or a preview of the whole
-    image), by decon_id, with the border removed by the preparation; None when one of them is not kept. A part
-    in the viewer is then cut from them instead of being deconvolved again. look_only: only whether they are
-    all kept (True or None), without reading them."""
+    """The deconvolved channels of a whole frame (of the foci, and of the nuclei or cells with Deconvolve before
+    segmenting) as kept on disk (by an analysis, or a preview of the whole image), by decon_id, with the border removed
+    by the preparation; None when one of them is not kept (a nuclei or cell channel may be missing when there are foci
+    channels). A part in the viewer is then cut from them instead of being deconvolved again. look_only: only whether
+    they are kept (True or None), without reading them."""
     general = s.foci_general
-    if not general.deconvolve:
+    if not general.deconvolve and not s.segmentation.deconvolve:
         return None
     prep, cal, border = _prepare(data, info, s)
     found = {}
-    for fc in s.foci:
-        if fc.channel > prep.shape[0]:
+    wanted = [(fc.channel, True, fc) for fc in s.foci] if general.deconvolve else []
+    if s.segmentation.deconvolve:
+        wanted += [(ch, False, SimpleNamespace(channel=ch, emission=0.0)) for ch in cell_channels(s)]
+    for ch, foci, fc in wanted:
+        if ch > prep.shape[0]:
             return None
         optics, _ = deconvolution.resolve(info, cal, general, fc)
         if optics is None:
             continue
-        its = deconvolution.iterations_for(optics.modality, general.dimension, fc.iterations or general.iterations,
-                                           cal.pixel_size)
-        did = decon_id(fc.channel, optics, its)
-        name = keep.key(prep[fc.channel - 1], did)
-        kept = (keep.limit() > 0 and (keep.folder() / f"{name}.npy").exists()) if look_only else keep.get(name)
-        if not kept:
+        its = CELL_ITERATIONS[optics.modality] if not foci else deconvolution.iterations_for(
+            optics.modality, general.dimension, fc.iterations or general.iterations, cal.pixel_size)
+        did = decon_id(ch, optics, its)
+        name = keep.key(prep[ch - 1], did)
+        kept = keep.has(name) if look_only else keep.get(name)
+        if kept:
+            found[did] = kept
+        elif foci or not general.deconvolve:
             return None
-        found[did] = kept
     return (True if look_only else (found, border)) if found else None
+
+
+def _projection(cache: StageCache, key: str, stack: np.ndarray, how: str, what: str, step: tuple[int, int]) -> np.ndarray:
+    """`stack` as it is, or as the projection `how`. The extended depth of focus takes a few seconds for a large
+    stack: a stage of its own (`what` it is of: for the status bar), made once for the detection and the viewer."""
+    if how != "extended depth of focus" or stack.shape[0] == 1:
+        return an.project(stack, how)
+    return cache.run("project", {"how": how, "of": what}, (key,), lambda: an.project(stack, how, cache.report),
+                     f"Extended depth of focus of {what}", step)[1]
+
+
+def _nothing_found(channel: int, method: str) -> ChannelResult:
+    return ChannelResult(channel, method, 0.0, 0.0, 0.0, "", np.zeros((0, 3), np.int64), np.zeros(0, np.float32),
+                         np.zeros(0, np.int64))
+
+
+def _look_at(channel: int, raw: np.ndarray, dstack: np.ndarray, key: str, method: str = "") -> ChannelResult:
+    """A channel with only its deconvolved image, to look at."""
+    res = _nothing_found(channel, method)
+    res.flat_raw, res.flat_deconvolved = raw.max(0), dstack.max(0)
+    res.view_keys = {"deconvolved": key}
+    res.deconvolved = res.flat_deconvolved[None]
+    if dstack.shape[0] > 1:
+        res.deconvolved_stack = dstack
+    return res
+
+
+def _decon_key(k_prep: str, ch: int, optics, its: int) -> str:
+    return stage_key("deconvolve", {"ch": ch, "optics": asdict(optics), "it": its}, k_prep)
 
 
 def _decon_stage(cache: StageCache, k_prep: str, data: np.ndarray, cal: an.Calibration, ch: int, optics, its: int,
@@ -293,7 +389,7 @@ def _decon_stage(cache: StageCache, k_prep: str, data: np.ndarray, cal: an.Calib
         if known and did in known:
             return known[did]
         name = keep.key(data[ch - 1], did)  # kept on disk from before (a restart, another setting, the batch)
-        if cache.now and (keep.folder() / f"{name}.npy").exists():  # the status bar: read, not deconvolved
+        if cache.now and keep.has(name):  # the status bar: read, not deconvolved
             cache.now = (cache.now[0], f"Reading the deconvolution of channel {ch} kept from before", *cache.now[2:])
         kept = keep.get(name)
         if kept is not None:
@@ -310,16 +406,21 @@ def _decon_stage(cache: StageCache, k_prep: str, data: np.ndarray, cal: an.Calib
     return k_dec, dstack, where
 
 
-CELL_ITERATIONS = {"widefield": 10, "confocal": 3}  # Deconvolve first (Nuclei / cells): enough to take the haze away
+# Deconvolve before segmenting (Nuclei / cells): enough to take the haze away. More brings out the texture inside the
+# nuclei, which breaks up the outlines (seen from 5 on in DAPI widefield stacks of 63x, clearly at 10)
+CELL_ITERATIONS = {"widefield": 3, "confocal": 3}
 
 
 def segmentation_key(s: Settings) -> dict:
     """What the nuclei or cells depend on in Nuclei / cells (the settings the method uses), and with Deconvolve
-    first the optics of the deconvolution (Foci, Advanced, Deconvolution)."""
+    before segmenting the optics of the deconvolution (Foci, Advanced, Deconvolution)."""
     out = used(s.segmentation)
+    if out.get("projection") == "max projection":  # as it was before there was a choice
+        del out["projection"]
     if s.segmentation.deconvolve:
         g = s.foci_general
         out["optics"] = [g.microscope, g.numerical_aperture, g.immersion]
+        out["iterations"] = CELL_ITERATIONS  # another number in a later version: segmented again
     return out
 
 
@@ -335,22 +436,34 @@ class _WithChannels:
 
 
 def _deconvolved_for_cells(cache: StageCache, k_prep: str, data: np.ndarray, info: ImageInfo, cal: an.Calibration,
-                           s: Settings, remarks: list[str], step: tuple[int, int]):
-    """Deconvolve first (Nuclei / cells): the image to segment, with its nuclei and cell channels deconvolved, and
-    the keys of those stages. A channel that cannot be deconvolved stays as it is (why: in the remarks)."""
-    replaced, keys = {}, []
+                           s: Settings, remarks: list[str], step: tuple[int, int], known: dict | None, found: dict,
+                           views: list, only_if_there: bool = False):
+    """Deconvolve before segmenting (Nuclei / cells): the image to segment, with its nuclei and cell channels
+    deconvolved, and the keys of those stages by channel. A channel that cannot be deconvolved stays as it is (why: in
+    the remarks). known, found: as in _deconvolved. views: gets the deconvolved channels, to look at.
+    only_if_there: nothing is segmented (the cells are known), so nothing is deconvolved for it: only what was
+    deconvolved before is taken, for the viewer."""
+    replaced, keys = {}, {}
     what = "cells" if s.image.cell_channel else "nuclei"
-    for ch in dict.fromkeys(c for c in (s.image.cell_channel, s.image.nuclei_channel) if c):
+    for ch in cell_channels(s):
         if ch > data.shape[0]:
             continue
         optics, notes = deconvolution.resolve(info, cal, s.foci_general, SimpleNamespace(channel=ch, emission=0.0))
         if optics is None:
-            remarks.append(f"{what}: channel {ch} not deconvolved first: " + "; ".join(notes).replace("no deconvolution: ", ""))
+            remarks.append(f"{what}: channel {ch} not deconvolved before segmenting: "
+                           + "; ".join(notes).replace("no deconvolution: ", ""))
             continue
         its = CELL_ITERATIONS[optics.modality]
-        k_dec, dstack, where = _decon_stage(cache, k_prep, data, cal, ch, optics, its, step)
-        replaced[ch - 1], keys = dstack, [*keys, k_dec]
-        remarks.append(f"{what}: channel {ch} deconvolved first ({optics.describe()}, {its} iterations, on the {where})")
+        did = decon_id(ch, optics, its)
+        if only_if_there and not (known and did in known) and not cache.has(_decon_key(k_prep, ch, optics, its)) \
+                and not keep.has(keep.key(data[ch - 1], did)):
+            continue
+        k_dec, dstack, where = _decon_stage(cache, k_prep, data, cal, ch, optics, its, step, known)
+        found[did] = (dstack, where)
+        replaced[ch - 1], keys[ch] = dstack, k_dec
+        views.append(_look_at(ch, data[ch - 1], dstack, k_dec))
+        remarks.append(f"{what}: channel {ch} deconvolved before segmenting ({optics.describe()}, {its} iterations, "
+                       f"on the {where})")
     return (_WithChannels(data, replaced) if replaced else data), keys
 
 
@@ -392,12 +505,14 @@ def analyze_frame(cache: StageCache, image_key: str, data: np.ndarray, info: Ima
 
     segment_only: the cells only, without foci (channels and the table of foci empty). labels: the cells as an
     earlier segmentation found them (a part of it, in the coordinates of the prepared image), used instead of
-    segmenting again. deconvolve_only: only the foci channels deconvolved, to look at (no cells, no foci); the
-    same stage as in the analysis, which then takes it from the cache. deconvolved: the deconvolved foci channels
+    segmenting again. deconvolve_only: only the channels deconvolved that the settings ask for (of the foci, and of
+    the nuclei or cells with Deconvolve before segmenting), to look at (no cells, no foci); the same stage as in the analysis, which then takes it from the cache. deconvolved: the deconvolved foci channels
     as a deconvolution of a larger part found them (by decon_id, cut to this part), used instead of deconvolving."""
     remarks: list[str] = []
     found: dict = {}
-    problems = channel_problems(data.shape[0], s, cells=not deconvolve_only, foci=not segment_only)
+    views: list[ChannelResult] = []
+    cells_too = s.segmentation.deconvolve
+    problems = channel_problems(data.shape[0], s, cells=not deconvolve_only or cells_too, foci=not segment_only)
     if problems:
         raise ValueError("; ".join(problems))
     if info.unit != "µm":
@@ -408,7 +523,7 @@ def analyze_frame(cache: StageCache, image_key: str, data: np.ndarray, info: Ima
         # cells in 3D and foci on a projection do not fit together: a projected focus has no slice to be in
         s = replace(s, foci_general=replace(s.foci_general, dimension="3D"))
         remarks.append("the cells are segmented in 3D, so the foci are detected in 3D as well")
-    steps = 3 if segment_only else 1 + len(s.foci) if deconvolve_only else 2 + 3 * len(s.foci) + (0 if only_candidates else 2)
+    steps = 3 if segment_only else 1 + len(s.foci) + cells_too if deconvolve_only else 2 + 3 * len(s.foci) + (0 if only_candidates else 2)
     k_prep, (data, cal, border) = cache.run("prepare", prepare_key(s.image) | {"k": "p"}, (image_key,),
                                             lambda: _prepare(data, info, s), "Preparing the image", (1, steps))
     if deconvolve_only:
@@ -418,28 +533,33 @@ def analyze_frame(cache: StageCache, image_key: str, data: np.ndarray, info: Ima
                 raise ValueError(f"the image has no channel {fc.channel}")
             k_dec, dstack, _ = _deconvolved(cache, k_prep, data, info, cal, s.foci_general, fc, remarks,
                                             (2 + n, steps), deconvolved, found)
-            res = ChannelResult(fc.channel, fc.method, 0.0, 0.0, 0.0, "", np.zeros((0, 3), np.int64),
-                                np.zeros(0, np.float32), np.zeros(0, np.int64))
-            res.raw = an.project(data[fc.channel - 1], s.foci_general.dimension)
-            if dstack is not None:
-                res.view_keys = {"deconvolved": k_dec}
-                res.deconvolved = an.project(dstack, s.foci_general.dimension)
-                if dstack.shape[0] > 1 and res.deconvolved.shape[0] == 1:
-                    res.deconvolved_stack = dstack
-            channels.append(res)
+            channels.append(_nothing_found(fc.channel, fc.method) if dstack is None
+                            else _look_at(fc.channel, data[fc.channel - 1], dstack, k_dec, fc.method))
+        if cells_too:
+            _deconvolved_for_cells(cache, k_prep, data, info, cal, s, remarks, (steps, steps), deconvolved, found, views)
         empty = pd.DataFrame()
         return FrameResult(f"{k_prep}|deconvolved", cal, s.image.xy_binning, border,
-                           np.zeros((1, *data.shape[-2:]), np.int32), channels, empty, empty, remarks, decon=found)
+                           np.zeros((1, *data.shape[-2:]), np.int32), channels, empty, empty, remarks, decon=found,
+                           views=views)
     seg_params = segmentation_key(s) | {"n": s.image.nuclei_channel, "c": s.image.cell_channel}
     what = "cells" if s.image.cell_channel else "nuclei"
     known = labels
-    seg_data, seg_deps = data, (k_prep,)
-    if s.segmentation.deconvolve and known is None:  # Deconvolve first: the nuclei or cell channel, before segmenting
-        seg_data, k_decs = _deconvolved_for_cells(cache, k_prep, data, info, cal, s, remarks, (2, steps))
-        seg_deps = (k_prep, *k_decs)
+    seg_data, seg_deps, k_decs = data, (k_prep,), {}
+    if cells_too and not (only_candidates and known is not None):
+        seg_data, k_decs = _deconvolved_for_cells(cache, k_prep, data, info, cal, s, remarks, (2, steps), deconvolved, found,
+                                                  views, only_if_there=known is not None)
+        if known is None:
+            seg_deps = (k_prep, *k_decs.values())
+
+    def flat(ch):  # the projection that is segmented in 2D
+        how = s.segmentation.projection
+        return seg_data[ch - 1].max(0)[None] if how == "max projection" else _projection(
+            cache, k_decs.get(ch, k_prep), seg_data[ch - 1], how, f"channel {ch}" + (", deconvolved" if ch in k_decs else ""), (2, steps))
+
     k_seg, (labels, seg_notes) = cache.run(
         "segment", seg_params, seg_deps,
-        lambda: _segment(seg_data, cal, s, info.name, lambda: cache.canceled, cache.report) if known is None or not (s.image.cell_channel or s.image.nuclei_channel)
+        lambda: _segment(seg_data, cal, s, info.name, lambda: cache.canceled, cache.report, flat)
+        if known is None or not (s.image.cell_channel or s.image.nuclei_channel)
         else (an.filter_labels(known, cal, s.segmentation.min_diameter, s.segmentation.max_diameter,
                                s.segmentation.exclude_on_edges), []),
         f"Finding the {what} ({s.segmentation.method})" if known is None else f"Taking the {what} found before",
@@ -454,7 +574,7 @@ def analyze_frame(cache: StageCache, image_key: str, data: np.ndarray, info: Ima
                                   f"Measuring the {what}", (3, steps))
         cells = cells[cells["area"] > 0].reset_index(drop=True)
         return FrameResult(k_seg, cal, s.image.xy_binning, border, labels, [], cells, pd.DataFrame(), remarks,
-                           seg_key=k_seg)
+                           seg_key=k_seg, decon=found, views=views)
 
     for fc in s.foci:
         if fc.channel > data.shape[0]:
@@ -481,11 +601,20 @@ def analyze_frame(cache: StageCache, image_key: str, data: np.ndarray, info: Ima
         if dstack is None:
             on = "raw"
 
+        spotiflow = fc.method == "spotiflow"
+        stack = data[fc.channel - 1]
+
+        def flat_decon(step):
+            return _projection(cache, k_dec, dstack, general.dimension, f"channel {fc.channel}, deconvolved", step)
+
         def detect(fc=fc, dstack=dstack, on=on):
-            raw = an.project(data[fc.channel - 1], general.dimension)
-            dec = an.project(dstack, general.dimension) if dstack is not None else None
+            step = (3 + 3 * n, steps)
+            raw = _projection(cache, k_prep, stack, general.dimension, f"channel {fc.channel}", step)
+            dec = flat_decon(step) if dstack is not None else None
             img = dec if on == "deconvolved" else raw
             sigma = an.sigma_px(fc.size, cal, raw.shape[0], general.z_elongation)
+            if spotiflow:  # the network finds the foci in the image itself: nothing is filtered before it
+                return raw, img, None, None, sigma, None, None
             if not multi:
                 F, bg = an.together(lambda: an.spot_filter(img, sigma, fc.filter), lambda: an.background(raw, sigma))
                 Fd = an.spot_filter(dec, sigma, fc.filter) if on == "deconvolved, raw heights" else None
@@ -506,10 +635,11 @@ def analyze_frame(cache: StageCache, image_key: str, data: np.ndarray, info: Ima
 
         k_det, (raw, img, F, bg, sigma, multi_data, Fd) = cache.run(
             "filter", {"ch": fc.channel, "dim": general.dimension, "size": fc.size, "filter": fc.filter,
-                       "ze": general.z_elongation, "method": "multi-scale" if multi else "", "decon": k_dec or "",
+                       "ze": general.z_elongation, "method": fc.method if multi or spotiflow else "", "decon": k_dec or "",
                        "on": on,
                        **({"size_max": fc.size_max, "per_cell": fc.threshold_scope == "per cell"} if multi else {})},
             ((k_prep, k_seg) if multi else (k_prep,)) + ((k_dec,) if k_dec else ()), detect,
+            f"Preparing channel {fc.channel}" if spotiflow else
             f"Filtering channel {fc.channel}" + (" at several sizes" if multi else ""), (3 + 3 * n, steps))
 
         def candidates(fc=fc, raw=img, F=F, sigma=sigma, multi_data=multi_data, Fd=Fd):
@@ -519,12 +649,12 @@ def analyze_frame(cache: StageCache, image_key: str, data: np.ndarray, info: Ima
                 return (cellmap, *an.multiscale_candidates(F, sigma, sizes, scale, rnd, n_img, n_cell,
                                                            an.match_z(labels, raw.shape[0]), cellmap, cal,
                                                            general.z_elongation, fc.threshold_scope))
-            unit, noise = an.noise_unit(F, an.match_z(labels, raw.shape[0]), fc.threshold_scope)
-            if fc.method == "spotiflow":
+            if spotiflow:
                 pos, prob = models.spots(raw, cal, fc)
                 inside = cellmap[pos[:, 0], pos[:, 1], pos[:, 2]] > 0
                 pos, prob = pos[inside], prob[inside]
-                return cellmap, noise, noise, 0.05, pos, prob, cellmap[pos[:, 0], pos[:, 1], pos[:, 2]]
+                return cellmap, 1.0, 0.0, 0.05, pos, prob, cellmap[pos[:, 0], pos[:, 1], pos[:, 2]]
+            unit, noise = an.noise_unit(F, an.match_z(labels, raw.shape[0]), fc.threshold_scope)
             floor = noise if fc.threshold_scope == "fixed value" else 1.0
             S = F if fc.threshold_scope == "fixed value" else F / unit
             if Fd is None:
@@ -557,24 +687,32 @@ def analyze_frame(cache: StageCache, image_key: str, data: np.ndarray, info: Ima
         else:
             threshold, height_unit = fc.sensitivity, "× noise"
         res = ChannelResult(fc.channel, fc.method, noise, threshold, floor, height_unit, pos, height, cell)
-        res.raw = raw
+        res.raw, res.flat_raw = raw, stack.max(0)
         res.view_keys = {"filtered": k_det, **({"deconvolved": k_dec} if k_dec else {})}
         if dstack is not None:
-            res.deconvolved = img if img is not raw else an.project(dstack, general.dimension)
+            res.deconvolved = img if img is not raw else flat_decon((4 + 3 * n, steps))
             res.detected_on = on
             if dstack.shape[0] > 1 and res.deconvolved.shape[0] == 1:
                 res.deconvolved_stack = dstack
-        if fc.method != "spotiflow":  # for the viewer (Filtered): no copy, the cache holds the filtered image anyway
+        if not spotiflow:  # for the viewer (Filtered): no copy, the cache holds the filtered image anyway
             res.filtered = (F, 1.0 if fc.threshold_scope == "fixed value" else unit)
         if only_candidates:
             return res, None
 
         def extents(fc=fc, F=F, unit=unit, pos=pos, height=height, cell=cell, cellmap=cellmap, raw=raw, bg=bg,
                     threshold=threshold, multi_data=multi_data):
-            S = F / unit
+            if spotiflow:  # how far each focus reaches is found in the filtered image, as for the watershed method
+                def outline():
+                    F, bg = an.together(lambda: an.spot_filter(img, sigma, fc.filter), lambda: an.background(raw, sigma))
+                    return F / an.noise_unit(F, an.match_z(labels, raw.shape[0]), fc.threshold_scope)[1], bg
+                _, (S, bg) = cache.run("filter", {"size": fc.size, "filter": fc.filter, "scope": fc.threshold_scope,
+                                                  "ze": general.z_elongation, "for": "outlines"}, (k_det, k_seg), outline,
+                                       f"Outlining and measuring the foci of channel {fc.channel}", (5 + 3 * n, steps))
+            elif multi_data is None:
+                S = F / unit
             if multi_data is not None:  # each focus down to half of its own height in the image itself
                 S, level, half = multi_data[4], 0.0, True
-            elif fc.method == "spotiflow":
+            elif spotiflow:
                 level, half = 1.0, True
             else:
                 half = fc.extent == "half maximum"
@@ -606,7 +744,7 @@ def analyze_frame(cache: StageCache, image_key: str, data: np.ndarray, info: Ima
     if only_candidates:
         empty = pd.DataFrame()
         return FrameResult("", cal, s.image.xy_binning, border, labels, channels, empty, empty, remarks,
-                           grown=grown, grown_by=out, decon=found, seg_key=k_seg)
+                           grown=grown, grown_by=out, decon=found, seg_key=k_seg, views=views)
 
     pairs = [c.channel for c in channels] if s.colocalization.enabled else []
     _, base = cache.run("cells", {"pairs": pairs, "dim": general.dimension}, (k_seg,),
@@ -620,7 +758,7 @@ def analyze_frame(cache: StageCache, image_key: str, data: np.ndarray, info: Ima
                                    tuple(keys), tables, "Making the tables", (steps, steps))
     remarks = remarks + saturation_notes(foci, data.dtype)
     return FrameResult(key, cal, s.image.xy_binning, border, labels, channels, cells, foci, remarks,
-                       grown=grown, grown_by=out, decon=found, seg_key=k_seg)
+                       grown=grown, grown_by=out, decon=found, seg_key=k_seg, views=views)
 
 
 def saturation_notes(foci: pd.DataFrame, dtype) -> list[str]:

@@ -42,9 +42,9 @@ def test_deconvolution_kept_on_disk(tmp_path, monkeypatch):
     stack = rng.integers(0, 1000, (4, 40, 50)).astype(np.uint16)
     name = keep.key(stack, "optics")
     assert keep.get(name) is None
-    keep.put(name, stack.astype(np.float32) * 2, "processor")
+    keep.put(name, stack.astype(np.float32) * 2, "CPU processor")
     arr, where = keep.get(name)
-    assert np.array_equal(arr, stack * 2.0) and where.startswith("processor")
+    assert np.array_equal(arr, stack * 2.0) and where.startswith("CPU processor")
     assert keep.key(stack, "other optics") != name and keep.key(stack[:, 1:], "optics") != name
     monkeypatch.setenv("FOCI_ANALYZER_CACHE_GB", "0")
     assert keep.get(name) is None

@@ -3,7 +3,7 @@
     <program folder>/.venv/Scripts/python.exe installer/check.py      (Windows)
     <program folder>/.venv/bin/python installer/check.py              (macOS, Linux)
 
-Prints per network where it runs (graphics card or processor) and whether it worked. Used by the automatic
+Prints per network where it runs (graphics card or CPU processor) and whether it worked. Used by the automatic
 builds on GitHub, and useful for anyone who wants to know whether an installation works.
 """
 
@@ -51,9 +51,9 @@ def main() -> int:
                 print(f"{name:10s}  not installed in {python}")
                 continue
             where = {"cuda": f"graphics card ({info.get('gpu')})", "mps": "Apple graphics chip",
-                     "cpu": "processor"}.get(info.get("device"), "?")
+                     "cpu": "CPU processor"}.get(info.get("device"), "?")
             if name == "stardist":
-                where = "processor (TensorFlow)"
+                where = "CPU processor (TensorFlow)"
             t = time.perf_counter()
             if name == "spotiflow":
                 fc = config.FociChannelSettings(method="spotiflow", size=0.5)

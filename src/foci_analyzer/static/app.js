@@ -782,9 +782,11 @@ function control(f, group, sectionKey, index) {
       onchange: (e) => {
         const n = f.zero && e.target.value.trim() === "" ? 0 : number(e);
         if (n === null) e.target.value = shown(group[f.key]);
-        else { set(n); e.target.value = shown(n); if (range) range.value = n; }
+        else { if (range) { range.max = Math.max(+range.max, Math.min(n, f.max)); range.value = n; } set(n); e.target.value = shown(n); }
       } });
-    if (f.slider) range = el("input", { type: "range", min: f.min, max: f.max, step: f.step, value: v, "aria-label": f.label,
+    // the slider can end before the highest value that can be typed: further with deconvolution (higher foci)
+    const top = f.slider_max ? (v > f.slider_max[1] ? f.max : v > f.slider_max[0] || S.settings.foci_general?.deconvolve ? f.slider_max[1] : f.slider_max[0]) : f.max;
+    if (f.slider) range = el("input", { type: "range", min: f.min, max: top, step: f.step, value: v, "aria-label": f.label,
       oninput: (e) => { const n = number(e); input.value = n; liveThreshold(sectionKey, index, f.key, n); set(n, 120); } });
   }
   if (off) { input.disabled = true; if (range) range.disabled = true; }
@@ -830,6 +832,7 @@ function rangeControl(f, g, group, sectionKey, index) {
 }
 function fieldsOf(section, group, index) {
   const shown = section.fields.filter((f) => (!f.when || Object.entries(f.when).every(([k, values]) => values.includes(group[k])))
+    && !(f.stack && V.info && V.info.slices === 1)  /* a choice for stacks only */
     && (f.group !== "Deconvolution" || f.key === "deconvolve" || S.settings.foci_general?.deconvolve));  // e.g. the emission of a foci channel
   const upper = (f) => shown.find((g) => g.range_of === f.key);  // f is the lower end of a range that is shown
   const one = (f) => (upper(f) ? rangeControl(f, upper(f), group, section.key, index) : control(f, group, section.key, index));
@@ -877,7 +880,7 @@ async function estimateIterations() {
     status(iterEstimate.text);
   } catch (e) { status(e.message, true); }
 }
-const DECONVOLVE_HELP = "Deconvolves the foci channels of the image in the viewer with the current settings, without "
+const DECONVOLVE_HELP = "Deconvolves the foci channels of the image in the viewer with the current settings (and the nuclei or cell channel, with Deconvolve before segmenting on), without "
   + "finding cells or foci, and shows the result (View: Deconvolved), to judge the deconvolution settings. With Visible "
   + "part only on, only that part. The deconvolution is kept, so Analysis preview with the same settings does not "
   + "deconvolve again. Nothing is written to the results folder.";
@@ -948,6 +951,8 @@ const V = { colorBy: "", id: "", info: null, mode: "mip", z: 0, t: 0, ch: [], pr
 const rgba = (c, a) => `rgba(${c.map((v) => Math.round(v * 255)).join(",")},${a})`;
 // the projection the foci are detected on, when it is not the max projection: [name in a request, name on the button]
 const DET = { "extended depth of focus": ["edf", "EDF"], "sum projection": ["sum", "Sum"] };
+// the one the View buttons offer: of the foci, else of the nuclei or cells (Projection to segment)
+const detView = () => { const g = S.settings.segmentation; return DET[S.settings.foci_general?.dimension] || (g?.dimension === "2D" ? DET[g.projection] : undefined); };
 const NUCLEI = [0, 0.5, 1], CELLS = [1, 0.5, 0], OTHER = [[0, 1, 0], [1, 0, 1], [1, 1, 0], [0, 1, 1], [1, 1, 1]];
 // the foci of a channel are drawn in a lighter tint of the color of that channel, with a dark edge
 const fociColor = (channel) => tint(V.ch[channel - 1] ? V.ch[channel - 1].color : channelColor(channel - 1));
@@ -1000,7 +1005,7 @@ async function openImage(id, analyze = false) {
     const info = await (await api(`/api/image/info?path=${encodeURIComponent(id)}`)).json();
     if (load !== V.load) return;
     wrap.classList.remove("reading");
-    play(false); V.filtered = "";
+    play(false); leaveImage(); V.filtered = "";
     for (const b of $("filter-mode").children) b.classList.toggle("on", b.dataset.f === "raw");
     Object.assign(V, { id, info, z: Math.floor(info.slices / 2), t: 0, other: null, preview: null, cand: [], slots: {}, lastDim: "", lastOn: "", wantView: null, polys: {}, polysPrev: {}, sel: 0, selPt: null });
     V.multi.clear(); noTracks();
@@ -1025,7 +1030,7 @@ async function openImage(id, analyze = false) {
     renderCellColor(); renderColorMode(); renderChannels(); syncMode(); syncLayers(); viewer.fit(); status("");
     previewInfo();
     if (analyze) runPreview();  // otherwise the user first checks the settings and presses Analysis preview,
-    else await loadStored();  // unless the last batch run already analyzed it with these settings
+    else await loadKnown(load);  // unless it was analyzed before (here, or by Analyze all images) with these settings
   } catch (e) { if (load === V.load) wrap.classList.remove("reading"); status(e.message, true); }
 }
 function closeImage() {
@@ -1042,6 +1047,51 @@ function slotOf(name, key) {
 function saveDisplay() {
   if (V.info) store("fa.display", { n: V.info.channels, dtype: V.info.dtype, scale: V.info.scale, ch: V.ch.map((c) => ({ on: c.on, lo: c.lo, hi: c.hi })) });
 }
+// How an image was looked at, for when the user comes back to it: the view, the slice, raw or deconvolved.
+const seen = {};
+function leaveImage() {
+  if (V.id && V.preview) seen[V.id] = { t: V.t, mode: V.mode, z: V.z, filtered: V.filtered, lastDim: V.lastDim, lastOn: V.lastOn };
+}
+// the foci of a result, then the result in the viewer; false when the user went to another image or frame meanwhile
+async function showResult(r, id, t, shown) {
+  const cand = await Promise.all(r.channels.map(async (ch) =>
+    new Float32Array(await (await api(`/api/candidates?path=${encodeURIComponent(id)}&t=${t}&ch=${ch.channel}`)).arrayBuffer())));
+  if (id !== V.id || t !== V.t || V.preview !== shown) return false;
+  V.preview = r; V.cand = cand;
+  return true;
+}
+// What was found in this image (and frame) before: in the viewer, in this session; else by Analyze all images, with
+// the current settings. Analyzed in the viewer with other settings than now: analyzed again when Live is on (what does
+// not depend on the changed settings is kept), of the same part; without Live it is shown as it was.
+async function loadKnown(load = V.load) {
+  const id = V.id, t = V.t, here = () => id === V.id && t === V.t && load === V.load && !V.preview;
+  let r = null;
+  try { r = await (await api("/api/preview", { path: id, t, settings: S.settings, remembered: true })).json(); } catch { /* nothing to show */ }
+  if (!here()) return true;
+  const old = r && r.remembered && !r.stored && !(r.deconvolve_only && !deconAsked()) ? r : null;
+  if (!old || !old.current) {
+    if (await loadStored()) return true;
+    if (!old || !here()) return false;
+    if ($("live").checked) { runPreview(old.deconvolve_only ? "deconvolve" : old.segment_only, old.part); return true; }
+  }
+  if (!await showResult(old, id, t, null)) return true;
+  const s = seenBefore(id, t);
+  followDetection(old);
+  viewBefore(s);
+  if (V.filtered) renderChannels(); renderCellColor(); syncMode(); syncLayers(); previewInfo();
+  status(old.current ? `As ${old.deconvolve_only ? "deconvolved" : old.segment_only ? "segmented" : "analyzed"} before (same settings)${old.deconvolve_only ? "" : ` · ${old.cells} ${old.cells === 1 ? "cell" : "cells"}`}`
+    : "Found before with other settings · press Analysis preview (A) to see the effect of the current ones");
+  return true;
+}
+// how this image was looked at before: its view and slice at once, raw or deconvolved (viewBefore) when the result is there
+function seenBefore(id, t) {
+  const s = seen[id] && seen[id].t === t ? seen[id] : null;
+  if (s) { V.lastDim = s.lastDim; V.lastOn = s.lastOn; V.mode = s.mode; V.z = s.z; $("z").value = s.z; }
+  return s;
+}
+function viewBefore(s) {
+  if (s && (s.filtered === "" || canShow(s.filtered)) && s.filtered !== V.filtered) setFiltered(s.filtered);
+}
 // the result of the last batch run for this image and frame, when it used the current settings
 async function loadStored(replace = false) {  // replace: also when an analysis is shown
   const id = V.id, t = V.t, shown = V.preview;
@@ -1053,7 +1103,12 @@ async function loadStored(replace = false) {  // replace: also when an analysis 
     const cand = await Promise.all(r.channels.map(async (ch) =>
       new Float32Array(await (await api(`/api/candidates?path=${encodeURIComponent(id)}&t=${t}&ch=${ch.channel}`)).arrayBuffer())));
     if (id !== V.id || t !== V.t || V.preview !== (replace ? shown : null)) return false;
-    V.preview = r; V.cand = cand; followDetection(r);
+    const s = shown ? null : seenBefore(id, t);
+    V.preview = r; V.cand = cand;
+    // the results folder does not hold the deconvolved images: that view stays when they are still in memory
+    if (V.filtered && !canShow(V.filtered)) setFiltered("");
+    V.lastOn = canShow("deconvolved") ? "deconvolved" : "raw";
+    viewBefore(s);
     if (V.filtered) renderChannels(); renderCellColor(); syncMode(); syncLayers(); previewInfo();
     status(`From the analysis on the Results page (same settings) · ${r.cells} cells`);
     if (V.follow && hasTracks()) {  // the cell of the track that was selected in the frame before
@@ -1066,7 +1121,7 @@ async function loadStored(replace = false) {  // replace: also when an analysis 
 function syncLayers() {
   saveDisplay();
   if (!V.info) { viewer.layers = []; viewer.markers = []; viewer.prefetch = null; viewer.requestDraw(); return; }
-  const det = DET[S.settings.foci_general.dimension];
+  const det = detView();
   const z = V.mode === "slice" ? V.z : V.mode === "det" && det ? det[0] : "mip";
   viewer.markers = [];
   const layers = layersFor(z, false);
@@ -1227,12 +1282,13 @@ function segmentLabel() {  // the button names what is segmented
 // what was done last for the shown image, to repeat (Live): all (false), the cells only (true), or "deconvolve"
 function lastKind() { return V.preview?.deconvolve_only ? "deconvolve" : !!V.preview?.segment_only; }
 // segment: false analyzes, true finds the cells only, "deconvolve" only deconvolves the foci channels (to look at)
-async function runPreview(segment = false) {
+// part: the part of the image (x0, y0, x1, y1; null: all of it), default the visible part with Visible part only on
+async function runPreview(segment = false, part = undefined) {
   if (!V.id) { status("Choose an image first", true); return; }
   checkSettings();
   const button = segment === true ? $("segment-now") : segment === "deconvolve" ? null : $("analyze-now");
   if (button && button.disabled) { status(button.title, true); return; }  // settings that cannot work
-  if (previewBusy) { previewAgain = segment; return; }
+  if (previewBusy) { previewAgain = [segment, part]; return; }
   const decon = segment === "deconvolve";
   previewBusy = true;
   status(decon ? "Deconvolving the shown image…" : segment ? "Segmenting the shown image…" : "Analyzing the shown image…", false, -1, true);
@@ -1250,7 +1306,7 @@ async function runPreview(segment = false) {
     } catch { /* the answer of the analysis itself reports problems */ }
   }, 300);
   try {
-    const r = await (await api("/api/preview", { path: id, t, settings: S.settings, box: visiblePart(), segment: segment === true, deconvolve: decon })).json();
+    const r = await (await api("/api/preview", { path: id, t, settings: S.settings, box: part === undefined ? visiblePart() : part, segment: segment === true, deconvolve: decon })).json();
     const cand = await Promise.all(r.channels.map(async (ch) =>
       new Float32Array(await (await api(`/api/candidates?path=${encodeURIComponent(id)}&t=${t}&ch=${ch.channel}`)).arrayBuffer())));
     viewed[id] = JSON.stringify(S.settings);
@@ -1263,7 +1319,7 @@ async function runPreview(segment = false) {
       if (V.wantView) { const w = V.wantView; V.wantView = null; if (canShow(w)) setFiltered(w); }
       if (V.filtered) renderChannels(); renderCellColor(); syncMode(); syncLayers(); previewInfo(); selectCell(V.sel, V.selPt);
       const secs = (performance.now() - start) / 1000, why = r.segment_only ? "" : noDecon(r), took = secs < 10 ? secs.toFixed(1) : Math.round(secs);
-      if (r.deconvolve_only) status(why ? `Not deconvolved · ${why}` : `Ready · deconvolved in ${took} s (Analysis preview finds the cells and foci)`, !!why);
+      if (decon) status(why ? `Not deconvolved · ${why}` : `Ready · deconvolved in ${took} s${r.deconvolve_only ? " (Analysis preview finds the cells and foci)" : ""}`, !!why);
       else status(`Ready · ${r.cells} ${r.cells === 1 ? "cell" : "cells"}${r.channels.map((c) => `, ${c.foci} foci in channel ${c.channel}`).join("")}`
         + ` · ${r.segment_only ? "segmented" : "analyzed"} in ${took} s` + (why ? ` · ${why}` : ""), !!why);
     } else status("");
@@ -1273,8 +1329,27 @@ async function runPreview(segment = false) {
   clearInterval(watch);
   previewBusy = false;
   refreshAnalyzed();
-  if (previewAgain !== null) { const seg = previewAgain; previewAgain = null; runPreview(seg); }
+  if (previewAgain !== null) { const again = previewAgain; previewAgain = null; runPreview(...again); }
 }
+// Tiles that take long to make (the extended depth of focus of a large stack): the status bar says what is being made,
+// and afterwards what it said before.
+let tilesWait = 0, tilesSaid = "", saidBefore = "";
+setInterval(async () => {
+  if (previewBusy) { tilesWait = 0; tilesSaid = ""; return; }
+  if (!viewer.busy) {
+    if (tilesSaid && $("status").textContent === tilesSaid) status(saidBefore);
+    tilesWait = 0; tilesSaid = ""; return;
+  }
+  if (++tilesWait < 2) return;
+  try {
+    const a = await (await api("/api/activity")).json();
+    if (!a.busy || a.stage !== "view" || previewBusy || !viewer.busy) return;
+    const now = $("status").textContent;
+    if (now !== tilesSaid) saidBefore = now;
+    tilesSaid = `${a.text}${a.detail ? ` · ${a.detail}` : "…"}`;
+    status(tilesSaid, false, a.part ?? -1);
+  } catch { /* the tiles themselves report problems */ }
+}, 250);
 function liveCount(pts, thr, removed) {  // foci above the threshold, not in a removed cell
   let n = countAbove(pts, thr);
   if (removed.size) for (let i = n - 1; i >= 0; i--) if (removed.has(pts[i * 6 + 4])) n--;
@@ -1322,11 +1397,11 @@ function previewInfo() {
     if (!m || !p.channels.some((ch) => ch.channel === +m[1])) { general.push(r); continue; }
     const rows = (perChannel[m[1]] ||= []);
     if (!m[2]) { rows.push(["Note", m[3]]); continue; }
-    // "widefield, NA 1.30, …, on the processor (NA 1.30 estimated …; emission 520 nm assumed …)": the optics on
+    // "widefield, NA 1.30, …, on the CPU processor (NA 1.30 estimated …; emission 520 nm assumed …)": the optics on
     // one line, what was estimated or assumed on lines of their own
-    const [main, notes] = splitNotes(m[3]);
-    // where it ran (graphics card or processor) does not change the result: left out here
-    rows.push(["Deconvolved", dots(main.replace(/, on the [^,]*$/, ""))], ...notes.map((n) => ["", n, "note"]));
+    // where it ran (graphics card or CPU processor) does not change the result, nor that it was kept: left out here
+    const [main, notes] = splitNotes(m[3].replace(/, on the [^,;()]*(\(PyTorch\))?(; kept [^;()]*)?/, ""));
+    rows.push(["Deconvolved", dots(main)], ...notes.map((n) => ["", n, "note"]));
   }
   const kv = (rows) => el("table", { class: "kv" }, rows.filter(Boolean).map(([k, v, c]) => el("tr", { class: c || "" }, el("td", { textContent: k }), el("td", { textContent: v }))));
   const lines = [facts, p.stored ? el("div", { class: "sub", style: "margin-left:0", textContent: "From the analysis on the Results page:" }) : null,
@@ -1624,7 +1699,7 @@ document.addEventListener("keydown", (e) => {
 
 function syncMode() {
   checkSettings();  // the channels of the image in the viewer
-  const i = V.info, stack = !!i && i.slices > 1, det = S.settings.foci_general && DET[S.settings.foci_general.dimension];
+  const i = V.info, stack = !!i && i.slices > 1, det = S.settings.foci_general && detView();
   if (V.mode === "det" && !det) V.mode = "mip";
   const b = $("mode").querySelector("[data-mode=det]"); b.hidden = !det; b.textContent = det ? det[1] : "";
   for (const m of $("mode").children) m.classList.toggle("on", m.dataset.mode === V.mode);
@@ -1641,7 +1716,7 @@ function syncMode() {
 const VIEW_TIPS = {
   filtered: ["The foci channels after the filter, as a percentage of the threshold (100 = at the threshold)",
     "Not there yet: a click analyzes the shown image"],
-  deconvolved: ["The deconvolved foci channels (Deconvolve under Foci, Advanced)",
+  deconvolved: ["The deconvolved channels: of the foci (Deconvolve under Foci, Advanced), and of the nuclei or cells (Deconvolve before segmenting under Nuclei / cells, Advanced)",
     "Not there yet: a click deconvolves the shown image, without finding cells or foci"],
 };
 function syncViewButtons() {
@@ -1660,7 +1735,7 @@ function filteredOn() {
 }
 function setMode(mode) { if (!V.info || V.info.slices === 1) return; V.mode = mode; syncMode(); syncLayers(); }
 function nextMode() {
-  const order = ["slice", "mip", ...(DET[S.settings.foci_general.dimension] ? ["det"] : [])];
+  const order = ["slice", "mip", ...(detView() ? ["det"] : [])];
   setMode(order[(order.indexOf(V.mode) + 1) % order.length]);
 }
 function stepZ(d) {  // the slice keys: they also leave a projection, otherwise nothing would be seen
@@ -1679,7 +1754,7 @@ function setT(t) {
   // the analysis in the results folder (with the current settings) is shown when there is one; else, with Live
   // on, a frame of an image that was analyzed in the viewer is analyzed too. Color cells by keeps its list and
   // choice until then (no flash of "nothing"); a frame without an analysis empties it.
-  V.frameReady = loadStored().then((ok) => {
+  V.frameReady = loadKnown().then((ok) => {
     if (ok || t !== V.t || V.preview) return;
     if ($("live").checked && (had || viewed[V.id])) runPreview(had ? had.kind : false); else renderCellColor();
   });
@@ -1795,8 +1870,17 @@ $("live").onchange = (e) => store("fa.live", e.target.checked);
 // Deconvolved: the deconvolved foci channels (the option Deconvolve), also with a contrast of their own.
 // V.filtered: "" (raw), "filtered" or "deconvolved".
 function filteredOf(c) {
-  const p = V.preview;
-  return V.filtered && p ? (p.channels || []).find((x) => x.channel === c + 1 && x[V.filtered]) : null;
+  return V.filtered ? shownChannels().find((x) => x.channel === c + 1 && x[V.filtered]) : null;
+}
+// the channels with images to show: the foci channels, and the nuclei or cell channel when it is deconvolved
+function shownChannels() { const p = V.preview; return p ? [...(p.channels || []), ...(p.views || [])] : []; }
+// the settings ask for deconvolved images: of the foci channels, or of the nuclei or cells
+function deconAsked() { return !!(S.settings.foci_general?.deconvolve || S.settings.segmentation?.deconvolve); }
+// the nuclei or cells should be deconvolved but are not there yet (the cells came from an earlier analysis)
+function cellsToCome() {
+  const im = S.settings.image, there = shownChannels().filter((x) => x.deconvolved).map((x) => x.channel);
+  return !!S.settings.segmentation?.deconvolve && [im.nuclei_channel, im.cell_channel].some((c) => c && V.info && c <= V.info.channels && !there.includes(c))
+    && !(V.preview?.remarks || []).some((r) => r.includes("not deconvolved before segmenting"));
 }
 // The brightest value shown in the deconvolved or filtered image (values: of the bright spots there, sorted) so
 // that as many of the brightest spots of the raw image reach it as reach the brightest value of the raw image as it
@@ -1805,7 +1889,9 @@ function matchedHi(raw, rawLo, rawHi, values, lo) {
   const n = raw.length;
   if (!n || values.length !== n) return null;
   if (rawHi >= raw[n - 1]) return lo + (values[n - 1] - lo) * (rawHi - rawLo) / Math.max(raw[n - 1] - rawLo, 1e-9);
-  if (rawHi <= raw[0]) return lo + (values[0] - lo) * (rawHi - rawLo) / Math.max(raw[0] - rawLo, 1e-9);
+  // below the faintest spot: in proportion to the middle one (the faintest can be almost 0 after deconvolution)
+  const m = n >> 1;
+  if (rawHi <= raw[0]) return lo + (values[m] - lo) * (rawHi - rawLo) / Math.max(raw[m] - rawLo, 1e-9);
   let i = 0;
   while (raw[i + 1] < rawHi) i++;
   const t = (rawHi - raw[i]) / Math.max(raw[i + 1] - raw[i], 1e-9);
@@ -1824,12 +1910,17 @@ function shownDisplay(ch, c) {
       const [a, b, m] = x.deconvolved.map((v) => Math.min(65535, Math.max(0, Math.round(v * f))));
       const auto = () => {  // as bright as the raw image looks now; without spots the 99.9 percentile, as before
         const h = spots.deconvolved ? matchedHi(spots.raw, ch.lo, ch.hi, spots.deconvolved.map((v) => v * f), a) : null;
-        const hi = Math.min(65535, Math.round(h ?? b));
+        // never much darker than the bright part of the image itself (the 99.9 percentile), or everything would be
+        // white; lower only as far as the contrast of the raw image is set lower than its own automatic one
+        const low = a + 0.5 * (b - a) * Math.min(1, (ch.hi - ch.lo) / Math.max(ch.auto[1] - ch.auto[0], 1));
+        // and never a narrower range than that of the raw image: deconvolution moves light, it does not add any, so
+        // what is smooth (the haze in a nucleus) stays about as bright as it was above the background
+        const hi = Math.min(65535, Math.round(Math.max(h ?? b, low, (ch.hi - ch.lo) * f)));
         return [a, Math.max(hi, a + 1)];
       };
       const [lo, hi] = auto();
       // the slider reaches the brightest pixel (the peaks of deconvolved foci are far above the 99.9 percentile)
-      ch.d = { lo, hi, top: Math.min(65535, Math.max(m || 0, 3 * hi, a + 10)), auto, key };
+      ch.d = { lo, hi, top: Math.min(65535, Math.max(m || 0, 3 * hi, a + 10)), auto, key, f };
     }
     return ch.d;
   }
@@ -1839,7 +1930,7 @@ function shownDisplay(ch, c) {
     const auto = () => {
       const pct = (spots.filtered || []).map((v) => 100 * v / Math.max(x.threshold, 1e-12));
       const h = spots.filtered ? matchedHi(spots.raw, ch.lo, ch.hi, pct, 0) : null;
-      return [0, Math.max(1, Math.round(h ?? 300))];
+      return [0, Math.max(50, Math.round(h ?? 300))];  // at least half the threshold: below it is noise
     };
     const [lo, hi] = auto(), maxSpot = spots.filtered ? 100 * spots.filtered.at(-1) / Math.max(x.threshold, 1e-12) : 0;
     ch.f = { lo, hi, top: Math.max(2000, Math.round(3 * hi), Math.round(maxSpot)), auto, key };
@@ -1848,7 +1939,7 @@ function shownDisplay(ch, c) {
 }
 // Deconvolved peaks above 65535: scaled to fit (the default) or cut off; the switch shows only when there are any
 function decClip() { return store("fa.decClip") === true; }
-function decAbove16() { return V.filtered === "deconvolved" && (V.preview?.channels || []).some((x) => x.deconvolved && x.deconvolved[2] > 65535); }
+function decAbove16() { return V.filtered === "deconvolved" && shownChannels().some((x) => x.deconvolved && x.deconvolved[2] > 65535); }
 function decSwitch() {
   const set = (clip) => { store("fa.decClip", clip); renderChannels(); syncLayers(); };
   return el("div", { class: "row dec-fit" },
@@ -1857,7 +1948,7 @@ function decSwitch() {
       el("button", { textContent: "Scale", class: decClip() ? "" : "on", onclick: () => set(false) }),
       el("button", { textContent: "Clip", class: decClip() ? "on" : "", onclick: () => set(true) })),
     helpIcon("The deconvolved image has values above 65535, more than the viewer shows (16 bits). "
-      + "Scale: the whole image is scaled down so the brightest pixel is 65535. Clip: the values are shown as they are, everything above "
+      + "Scale: the whole image is scaled down so the brightest pixel is 65535 (the numbers below stay those of the image itself). Clip: the values are shown as they are, everything above "
       + "65535 as 65535. Only for viewing: the foci are measured in the raw image."));
 }
 // The view follows the image the foci are detected in: Deconvolved when they are found in the deconvolved image,
@@ -1871,17 +1962,17 @@ function followDetection(r) {
 }
 // why Deconvolve is on but nothing was deconvolved (the file lacks what it needs), from the remarks of the analysis
 function noDecon(r) {
-  if (!S.settings.foci_general?.deconvolve || (r.channels || []).some((c) => c.deconvolved)) return "";
-  return (r.remarks || []).find((x) => x.includes("no deconvolution")) || "";
+  if (!deconAsked() || [...(r.channels || []), ...(r.views || [])].some((c) => c.deconvolved)) return "";
+  return (r.remarks || []).find((x) => x.includes("no deconvolution") || x.includes("not deconvolved before segmenting")) || "";
 }
-function canShow(mode) { return !!(V.preview && (V.preview.channels || []).some((x) => x[mode])); }
-function setFiltered(mode) {
-  if (mode && !canShow(mode)) {
+function canShow(mode) { return shownChannels().some((x) => x[mode]); }
+function setFiltered(mode, clicked = false) {  // clicked: on the button (which also computes what is missing)
+  if (mode && (!canShow(mode) || (clicked && mode === "deconvolved" && cellsToCome()))) {
     const fs = S.settings.foci || [];
-    if (mode === "deconvolved" && !S.settings.foci_general?.deconvolve) {
-      status("No deconvolved image: switch on Deconvolve the foci channels (Foci, Advanced)", true);
+    if (mode === "deconvolved" && !deconAsked()) {
+      status("No deconvolved image: switch on Deconvolve the foci channels (Foci, Advanced) or Deconvolve before segmenting (Nuclei / cells, Advanced)", true);
     } else if (mode === "deconvolved" && V.preview && !V.preview.segment_only && noDecon(V.preview)) {
-      status(`No deconvolved image: ${noDecon(V.preview).replace(/^channel \d+: no deconvolution: /, "")}`, true);
+      status(`No deconvolved image: ${noDecon(V.preview).replace(/^.*?(no deconvolution|before segmenting): /, "")}`, true);
     } else if (mode === "filtered" && fs.length && fs.every((f) => f.method === "spotiflow")) {
       status("No filtered image: Spotiflow finds the foci without the filter", true);
     } else if (V.id && (mode === "deconvolved" || !V.preview?.segment_only)) {
@@ -1889,7 +1980,8 @@ function setFiltered(mode) {
       // then show it
       V.wantView = mode;
       // the deconvolved image needs no cells or foci: only that is computed (an analysis later takes it from the cache)
-      runPreview(mode === "deconvolved" ? "deconvolve" : false);
+      // of the part that is shown: the cells and foci found there stay
+      runPreview(mode === "deconvolved" ? "deconvolve" : false, V.preview && !V.preview.deconvolve_only ? V.preview.part : undefined);
       return;
     } else status("Press Analysis preview first", true);
     mode = "";
@@ -1898,13 +1990,13 @@ function setFiltered(mode) {
   for (const b of $("filter-mode").children) b.classList.toggle("on", b.dataset.f === (mode || "raw"));
   renderChannels(); syncLayers();
 }
-$("filter-mode").addEventListener("click", (e) => { if (e.target.dataset.f) setFiltered(e.target.dataset.f === "raw" ? "" : e.target.dataset.f); });
+$("filter-mode").addEventListener("click", (e) => { if (e.target.dataset.f) setFiltered(e.target.dataset.f === "raw" ? "" : e.target.dataset.f, true); });
 // Key R: raw, deconvolved, filtered, raw, ... but only the images that are there (or the deconvolution kept on
 // disk, which is read, not computed): R never starts a deconvolution or an analysis; the buttons do.
 async function nextFiltered() {
   const id = V.id, t = V.t;
   let kept = false;
-  if (id && S.settings.foci_general?.deconvolve && !canShow("deconvolved")) {
+  if (id && deconAsked() && !canShow("deconvolved")) {
     try { kept = (await (await api(`/api/kept?path=${encodeURIComponent(id)}&t=${t}`)).json()).deconvolved; } catch { kept = false; }
     if (id !== V.id || t !== V.t) return;
   }
@@ -1917,12 +2009,14 @@ async function nextFiltered() {
 }
 function renderChannels() {
   const dbtn = $("filter-mode").querySelector('[data-f="deconvolved"]');
-  if (dbtn) dbtn.hidden = !S.settings?.foci_general?.deconvolve && V.filtered !== "deconvolved";
+  if (dbtn) dbtn.hidden = !(S.settings && deconAsked()) && V.filtered !== "deconvolved";
   $("channels").replaceChildren(...(decAbove16() ? [decSwitch()] : []), ...V.ch.map((raw, c) => {
     const ch = shownDisplay(raw, c), alt = ch !== raw, pct = alt && V.filtered === "filtered";
     const values = el("span", { class: "values", title: pct ? `Filtered image: percent of the threshold${filteredOn()}` : alt ? "Deconvolved image" : "" }), fill = el("div", { class: "fill" });
     const show = () => {
-      values.textContent = pct ? `${ch.lo} – ${ch.hi} %` : `${ch.lo} – ${ch.hi}`;
+      // in the values of the image itself, also when it is shown scaled down (peaks above 65535)
+      const v = (x) => Math.round(x / (alt && ch.f ? ch.f : 1));
+      values.textContent = pct ? `${ch.lo} – ${ch.hi} %` : `${v(ch.lo)} – ${v(ch.hi)}`;
       fill.style.left = `${100 * ch.lo / ch.top}%`; fill.style.right = `${100 - 100 * Math.min(ch.hi, ch.top) / ch.top}%`;
     };
     const lo = el("input", { type: "range", min: 0, max: ch.top, value: ch.lo, title: "Darkest value shown", "aria-label": `Minimum of channel ${c + 1}`,
@@ -2215,7 +2309,7 @@ $("load-settings").onclick = async () => {
 };
 $("save-settings").onclick = () => saved("the settings", () => api("/api/settings/save", { settings: S.settings }));
 function shownZ() {
-  const det = DET[S.settings.foci_general.dimension];
+  const det = detView();
   return V.mode === "slice" ? V.z : V.mode === "det" && det ? det[0] : "mip";
 }
 $("save-view").onclick = () => {
@@ -2308,11 +2402,11 @@ async function loadProgram(change) {
     const version = (n) => n.version ? n.version : !p.can_install ? "not installed"
       : el("button", { textContent: p.install.running && p.install.network === n.name ? "Installing…" : "Install", disabled: p.install.running,
         title: "Download and install this network into the folder of Foci Analyzer (a few GB; takes minutes)", onclick: () => installNetwork(n.name, n.label) });
-    const device = (n) => n.error ? n.error : !n.version ? "–" : n.name === "stardist" ? "processor (TensorFlow)"
-      : n.device === "cuda" ? `graphics card: ${n.gpu}${n.gpu_memory ? `, ${n.gpu_memory} GB` : ""}` : n.device === "cpu" ? "processor (no usable graphics card)" : "–";
+    const device = (n) => n.error ? n.error : !n.version ? "–" : n.name === "stardist" ? "CPU processor (TensorFlow)"
+      : n.device === "cuda" ? `graphics card: ${n.gpu}${n.gpu_memory ? `, ${n.gpu_memory} GB` : ""}` : n.device === "cpu" ? "CPU processor (no usable graphics card)" : "–";
     /* what the network runs with: PyTorch and the CUDA it was built for (StarDist: TensorFlow), and the Python */
     const framework = (n) => !n.version ? "–" : n.name === "stardist" ? (n.tensorflow ? `TensorFlow ${n.tensorflow}` : "TensorFlow")
-      : !n.torch ? "–" : `PyTorch ${n.torch.split("+")[0]} · ${n.cuda ? `CUDA ${n.cuda}` : "processor only"}`;
+      : !n.torch ? "–" : `PyTorch ${n.torch.split("+")[0]} · ${n.cuda ? `CUDA ${n.cuda}` : "CPU processor only"}`;
     const apply = () => loadProgram({ pythons: Object.fromEntries(Object.entries(inputs).map(([k, i]) => [k, i.value])) });
     // Browse: the folder of an environment (its python is found in it), then applied
     const browse = (input) => el("button", { class: "browse", textContent: "Browse…", title: "Choose the folder of the environment",
@@ -2396,7 +2490,7 @@ function envFinder(p, inputs, apply) {
 const PKG_LABEL = { cellpose: "Cellpose", "instanseg-torch": "InstanSeg", spotiflow: "Spotiflow", trackastra: "Trackastra",
   stardist: "StarDist", csbdeep: "CSBDeep", torch: "PyTorch" };
 const pkgText = (pkg, v) => pkg !== "torch" ? `${PKG_LABEL[pkg] || pkg} ${v}`
-  : `PyTorch ${v.split("+")[0]}${/\+cu(\d+)(\d)$/.test(v) ? ` (CUDA ${v.replace(/.*\+cu(\d+)(\d)$/, "$1.$2")})` : v.includes("+cpu") ? " (processor)" : ""}`;
+  : `PyTorch ${v.split("+")[0]}${/\+cu(\d+)(\d)$/.test(v) ? ` (CUDA ${v.replace(/.*\+cu(\d+)(\d)$/, "$1.$2")})` : v.includes("+cpu") ? " (CPU processor)" : ""}`;
 const pkgList = (versions) => Object.entries(versions).map(([k, v]) => pkgText(k, v)).join(", ");
 let upgradeWait = null;
 function upgradesBox(p) {

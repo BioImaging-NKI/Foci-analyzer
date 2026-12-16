@@ -1,7 +1,7 @@
 # The Results page
 
-The Results page shows the tables of an analysis as graphs, compares the conditions, and lists the images and
-the cells that need a second look. An *analysis* is a named set of results with one set of settings, which grows as more images are analyzed with
+The Results page shows an analysis as graphs, compares the conditions, and lists the results in a table you can
+sort and click. An *analysis* is a named set of results with one set of settings, which grows as more images are analyzed with
 those settings: usually the latest, but a previous one can be shown too (see below). When the settings
 have changed since that analysis, a banner says so: the results then belong to the earlier settings.
 
@@ -9,8 +9,8 @@ have changed since that analysis, a banner says so: the results then belong to t
 
 ## The graphs
 
-The page opens with an overview: a grid of small graphs of the main measures of the analysis, made from its
-tables:
+The page opens with an overview: small graphs of the main measures of the analysis, made from its tables, and
+above them one of these graphs large:
 
 - the **number of foci** per cell, per foci channel;
 - the **focus size** and the **integrated focus intensity** (summed above the local background), per focus;
@@ -19,7 +19,9 @@ tables:
 - in a time-lapse: the number of foci **over time**, and with tracking the **track length** and the number of
   foci **around division** (see [Time-lapse](#time-lapse)).
 
-**Click a graph** to enlarge it. An enlarged graph has its own settings:
+**Click a small graph** to show it large. The large graph is always at the same place, and the small ones stay
+where they are; the one shown large has a green border. The settings of the large graph are beside it (above it in
+a narrow window):
 
 - **Measure**: the column of a table, *per cell*, *per focus* (of one foci channel), *per track* or *per image*;
   see [Table columns](../reference/tables.md). The names say plainly what a value is, for example *number of
@@ -47,7 +49,7 @@ tables:
 back the overview. The page remembers the graphs, also for the next analysis (a graph of a channel the
 analysis does not have is not shown). **Conditions** switches conditions on or off in all graphs.
 
-In an enlarged graph, point at a dot or a line to see which cell, track or image it is. **Click** it to select
+In the large graph, point at a dot or a line to see which cell, track or image it is. **Click** it to select
 that cell: the [Cell card](#the-cell-card) on the left shows it, and the other graphs mark it (a ring in the
 graphs of cells and tracks, the track drawn on top in the graphs over time). A focus selects the cell it lies
 in, a track its first frame, and an image opens in the viewer.
@@ -122,8 +124,7 @@ in Excel, R or Python.
 
 ## Comparing conditions
 
-The table under the graphs tests the measure of the enlarged graph (or, with none enlarged, of the first graph
-that is not over time). It gives per condition the number of values, mean, SEM, standard deviation and median,
+The card **Tests** under the large graph tests the measure of that graph. It gives per condition the number of values, mean, SEM, standard deviation and median,
 and the p-value of every pair of conditions. A graph over time is not tested: test a measure per track
 instead. **Test per** says what counts as one independent value:
 
@@ -135,14 +136,32 @@ instead. **Test per** says what counts as one independent value:
 
 All p-values of a comparison are corrected for multiple testing (Holm).
 
-## Images, and cells to check
+## The table
 
-**Images** lists every image with its number of cells and mean foci per cell (in a time-lapse the cells of
-all frames together: 9 cells in 12 frames count as 108); click a row to open the
-image. **Cells to check** lists cells with a remark in the `check` column of the table, for example a cell
-on the image edge, much larger or smaller than the others, or with many foci; click one to see it in the
-[Cell card](#the-cell-card), and with **Open in viewer** there remove it from the analysis if needed
+The table under the tests holds the numbers behind the graphs. The buttons above it choose the rows:
+
+- **Conditions**: per condition the number of images and cells and, for every measure, the mean of its images ±
+  the standard error of the mean (SEM);
+- **Images**: per image the number of cells, the total number of foci, the mean of every measure per cell, the
+  number of cells to check and remarks on the whole image (in a time-lapse the cells of all frames together: 9
+  cells in 12 frames count as 108);
+- **Cells**, **Foci** and, with tracking, **Tracks**: one row each, with all their measures.
+
+**Click the name of a column** to sort by it, and again to turn the order around. **Click a condition or an image**
+to see what is in it: the name then stands above the table, and **×** there shows everything again. **Click a cell,
+focus or track** to select that cell: the [Cell card](#the-cell-card) shows it and the graphs mark it. It works the
+other way as well: a cell selected in a graph is marked in the table. With the table active, **↑** and **↓** go on to
+the next row, and **Enter** or a double click opens the cell in the viewer. **Open**, which appears when you point at
+an image, opens that image.
+
+**Only cells to check** (Cells) leaves the cells with a remark in the `check` column, for example a cell on the image
+edge, much larger or smaller than the others, or with many foci. They are never left out of the results
+automatically: look at them, and remove a cell in the viewer if needed
 ([The viewer](viewer.md#removing-cells-from-the-analysis)).
+
+**Copy** puts the rows shown on the clipboard, to paste in Excel; **Save (CSV)** writes them to the folder `graphs` in
+the results folder. Both keep the order of the table. The conditions switched off on the left are left out. The
+complete tables are in the results folder ([Table columns](../reference/tables.md)).
 
 ## Speed
 

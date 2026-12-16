@@ -1,18 +1,19 @@
-// The Results page: an overview of small graphs of the key measures of an analysis (click one to enlarge it and
-// change it), graphs added by the user, tests between conditions, the tracking of a time-lapse, a list per image
-// and the cells to check. Everything is linked: a click on a track, a point or a row selects that cell, which the
+// The Results page: an overview of small graphs of the key measures of an analysis and, always at the same place
+// above them, the one chosen there, large and with its settings; graphs added by the user, tests between conditions,
+// the results as a table (conditions, images, cells, foci, tracks: table.js) and the tracking of a time-lapse. Everything is linked: a click on a track, a point or a row selects that cell, which the
 // Cell card shows (its picture over time, its values, its track) and every graph marks; the card opens it in the
 // viewer. The tables come as columns of numbers (columnar.py) and are read again only when they change; graphs
 // over time are drawn on a canvas (plots.js), the others with Plotly, and a graph is drawn again only when it changed.
 
 import { $, el, api, status, fmt, pvalue, helpIcon, isDark, store, condColor, ask, askText } from "./util.js";
 import { trackColor } from "./viewer.js";
+import { initTable, drawTable, markTable } from "./table.js";
 import { Geom, drawBase, drawSelection, drawHover, pick, quantiles, legendHeight, SvgCtx, nearestIndex } from "./plots.js";
 
 const SKIP = new Set(["cell", "frame", "focus", "channel", "x", "y", "z", "track", "parent", "voxels"]);
 const HELP = {
   run: "The analyses of the results folder, one card each; the one shown on this page and in the viewer has a yellow border. An analysis has a name (✎ renames it) and grows: analyzing more images with its settings adds them to it, and its tables always hold all its images. Per condition a card shows how many of its images (without those left out on the Experiment page) the analysis holds. Each card says how its settings differ from those of the analysis shown. Show: show that analysis here and in the viewer. Compare: show it next to the one shown: its conditions get its name (Control · Analysis 2) and a paler color, in the graphs and the tests; the p-value between a condition and the same condition of the other analysis treats them as independent, while they are the same images analyzed twice. Use its settings: its settings become the current ones, so the viewer shows its outlines and foci again. Analyze the other n: analyze the images of the experiment that it does not hold yet, with its settings, and add them to it. When the settings differ from those of the latest analysis, Analyze asks whether to update it or to start a new one; the one that is not the latest any more goes to the folder 'previous analyses' in the results folder. Show… and Compare with…: an analysis in another results folder. Images left out on the Experiment page, or no longer in the experiment, are not used on this page (the banner names them; Use them too uses them anyway).",
-  graphs: "The overview shows small graphs of the main measures. Click a graph to enlarge it: then you can change what it shows, its axis and its layers, and save it or its data. In an enlarged graph, point at a track or a point to see what it is, and click it to select that cell: the Cell card shows it, and the other graphs mark it. + Add graph adds a graph of your own. The page remembers the graphs, also for the next analysis. Reset graphs brings back the overview.",
+  graphs: "The overview shows small graphs of the main measures. Click one to show it large, at the same place below the small ones, with its settings: what it shows, its axis and its layers, and to save it or its data. In the large graph, point at a track or a point to see what it is, and click it to select that cell: the Cell card shows it, and the other graphs mark it. + Add graph adds a graph of your own. The page remembers the graphs, also for the next analysis. Reset graphs brings back the overview.",
   measure: "Per cell: one value per nucleus or cell. Number of foci = how many foci of that channel the cell has. Total and mean foci intensity = the summed and mean intensity of its foci, above the local background. Total and mean foci size = the summed and mean size of its foci. Mean intensity of the cell = the mean gray value of that channel in the whole cell. Intensity fraction in foci = the intensity of its foci divided by the intensity of the whole cell above the background: how much of the protein is in foci. Share of ch A foci on a ch B focus = the fraction of the A foci that colocalize with a B focus; by chance = the same with the B foci at random places. Pearson and Manders = colocalization from the intensities inside the cell.\n\nPer focus: one value per focus of the chosen channel: its size, its mean and peak intensity, the integrated focus intensity (its summed intensity above the local background), and its height (the peak in the filtered image, in units of the threshold).\n\nPer track (time-lapse with tracking): one value per tracked cell, see the help at Tracking.\n\nPer image: cells per image (in a time-lapse: per frame).",
   plot: "Points and box: every cell is a point, the box shows median and quartiles, the large dots are the means per image. Violin and Histogram: the distribution per condition. Scatter: two measures against each other. Over time: a time-lapse frame by frame, shown as the mean with its SEM, as every track (in the color of its track, as in the viewer; with more conditions in the color of the condition) with the mean as a thick line, or as bands: the median with the middle 50 % and 80 % of the cells. Around division: the value of the mother cell before and of the daughters after each division, with time 0 at the frame where the daughters appear. Colocalization: per pair of foci channels, the share of the foci that lie on a focus of the other channel.",
   axis: "log: a logarithmic axis, for values that span orders of magnitude (zeros cannot be shown on it). Min and max: set the axis by hand; empty = automatic, Auto empties both. Same range: graphs of the same measure (in any channel) and of the same kind get one range, so they compare at a glance; every graph with this box on takes part.",
@@ -21,7 +22,7 @@ const HELP = {
   coloc: "Per pair of foci channels: the share of the foci of one channel that colocalize with a focus of the other, per cell (boxes) with the mean per image (dots). Gray: the share expected when the foci of the other channel lay at random places in the same cell (the chance control). A share clearly above the gray box means real colocalization.",
   unit: "What counts as one independent value in the test, and in the SEM of the condition means in the graphs. Cells of one image are not independent of each other, so a test per cell easily gives very small p-values. Per image or per folder (one folder = one experiment) tests the means, which is the careful choice. Per cell uses Mann-Whitney, means use the Welch t-test; all pairwise p-values are Holm-corrected.",
   tracking: "A track is one cell followed over the frames. In all frames: tracks from the first to the last frame of their image. Divisions: a new track that splits off from a track (its parent); with overlap tracking a cell that the segmentation splits in two counts as a division too. Appear: tracks that start later without a parent (a cell moving in, or a track that broke). Disappear: tracks that end early without dividing (a cell moving out, dying, or a track that broke).\n\nPer track measures (the measure list, Per track): the number of foci at the start and the end of the track, its mean and its peak, the frame of the peak, the time from the start of the track to the peak, the time from the peak until the count is at most half the peak (empty when it does not drop that far), and the count just before the cell divides. Which of these make sense depends on the experiment: a peak and a half-time fit foci that come and go after damage, not foci that stay. Times are in minutes when the time between frames is known, otherwise in frames.\n\nSave track table writes tracks.tsv (one row per track, with all these values) to the results folder.",
-  cell: "The cell selected in a graph (a click on a track, a point or a row of Cells to check): its picture as the analysis found it, with its outline (white), its neighbors (gray) and its foci, in the frame shown; below, its values and, in a time-lapse, its track over time against the cells of its condition (the median and the middle 50 %). Step through the frames of the track with the arrows or the slider (or ← and → on the keyboard), or play them. Open in viewer shows the cell on the Analyze page. The picture is shown as the viewer shows it: its colors and overlays, and its contrast when the viewer shows the same image. Of a stack, Max shows the max projection and Slice one slice: step through the slices with the slider, ↑ and ↓, or the mouse wheel over the picture (P switches). Esc clears the selection.",
+  cell: "The cell selected in a graph (a click on a track, a point, or in a row of the table): its picture as the analysis found it, with its outline (white), its neighbors (gray) and its foci, in the frame shown; below, its values and, in a time-lapse, its track over time against the cells of its condition (the median and the middle 50 %). Step through the frames of the track with the arrows or the slider (or ← and → on the keyboard), or play them. Open in viewer shows the cell on the Analyze page. The picture is shown as the viewer shows it: its colors and overlays, and its contrast when the viewer shows the same image. Of a stack, Max shows the max projection and Slice one slice: step through the slices with the slider, ↑ and ↓, or the mouse wheel over the picture (P switches). Esc clears the selection.",
 };
 const PLOTS = { points: "Points and box", violin: "Violin", histogram: "Histogram", scatter: "Scatter", time: "Over time", division: "Around division", coloc: "Colocalization" };
 const SHOWS = { mean: "Mean ± SEM", lines: "Each track and the mean", bands: "Median and spread (bands)" };
@@ -177,7 +178,9 @@ export function initResults(h) {
   hooks = h;
   document.addEventListener("themechange", () => { if (R.loaded && !$("page-results").hidden) { FIGS.clear(); CARDS.clear(); render(); } });
   document.addEventListener("keydown", onKey);
-  new ResizeObserver(() => { for (const v of LIVE.values()) if (v.canvas) paintCanvas(v); }).observe($("graphs"));
+  new ResizeObserver(() => { for (const v of LIVE.values()) if (v.canvas) paintCanvas(v); }).observe($("results-main"));
+  initTable({ R, C, label, measures, shownConditions, dotOf, isOther, fociChannels, selectRow, openRow, openImage: (path) => hooks.openCell(path),
+    csvText, changed: () => store("fa.results", C), remark: (path) => ((R.meta.images || {})[path] || {}).remark || "", maxOf });
 }
 
 export async function loadResults() {
@@ -394,8 +397,14 @@ function addPanel() {
   const first = [...allMeasures()].find((m) => /^cells:foci_ch\d+$/.test(m)) || [...allMeasures()][0];
   const id = `u${Date.now().toString(36)}`;
   C.added.push({ id, m: first, plot: "points", same: true, log: false, min: null, max: null, x: "" });
-  C.big = id; changed();
-  requestAnimationFrame(() => { const n = document.querySelector(`[data-panel="${id}"]`); if (n) n.scrollIntoView({ behavior: "smooth", block: "nearest" }); });
+  C.big = id; changed(); showBig();
+}
+// the enlarged graph in view, when less than half of it is (a low window); else the page stays as it is
+function showBig() {
+  requestAnimationFrame(() => {
+    const r = $("big-graph").getBoundingClientRect();
+    if (r.top + r.height / 2 > innerHeight || r.bottom < 60 + r.height / 2) $("big-graph").scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
 }
 function resetPanels() { C.removed = []; C.edits = {}; C.added = []; C.big = null; changed(); }
 
@@ -408,9 +417,9 @@ function render() {
         el("button", { textContent: "Use them anyway", onclick: () => useAll(true) }))
         : el("p", { class: "hint", textContent: "There are no results yet. Choose 'Analyze all images' on the Analyze page." }));
     drawAnalyses();
-    for (const id of ["graphs", "stats-card", "tracking-card", "images-card", "check-card"]) $(id).replaceChildren();
+    for (const id of ["graphs", "big-graph", "stats-card", "tracking-card", "table-card"]) $(id).replaceChildren();
     LIVE.clear(); CARDS.clear();
-    $("tracking-card").hidden = true; $("cell-card").hidden = true;
+    $("tracking-card").hidden = true; $("table-card").hidden = true; $("cell-card").hidden = true;
     banner.hidden = true; return;
   }
   const notes = [];
@@ -461,7 +470,7 @@ function render() {
     el("div", { class: "row", style: "margin-top:12px" },
       el("button", { textContent: "Open results folder", title: R.meta.folder || "", onclick: async () => { try { await api("/api/results/open", {}); } catch (e) { status(e.message, true); } } }),
       helpIcon("The folder holds cells.tsv (one row per cell), foci.tsv (one row per focus), settings.toml (the settings of this analysis) and run.json; a saved track table is tracks.tsv, saved graphs and their data are in the folder 'graphs'. The tables open in Excel, R and Python.")));
-  drawAnalyses(); drawGraphs(); drawStats(); drawTracking(); drawImages(); drawCheck(); drawCell();
+  drawAnalyses(); drawGraphs(); drawStats(); drawTable(); drawTracking(); drawCell();
 }
 function changed() { store("fa.results", C); render(); }
 async function compareWith(body) {
@@ -530,7 +539,7 @@ function boxStats(vals) {
 }
 const thin = (list, most) => { const step = Math.max(1, Math.ceil(list.length / most)); return step === 1 ? list : list.filter((_, j) => j % step === 0); };
 
-function figure(p) {
+function figure(p, big) {
   const { table, col, ch } = parseKey(p.m), t = tableOf(table), idx = rowsFor(t, table, ch), conds = shownConditions(), L = p.layers;
   const y = t[col] || [], color = colorOf;
   const dark = isDark() && !lightColors, ink = dark ? "#e6e8ee" : "#1d2330", grid = dark ? "#2c323d" : "#e3e6ec";
@@ -565,7 +574,7 @@ function figure(p) {
       if (p.plot === "violin") traces.push({ type: "violin", x0: k, y: thin(vals, 30000), name: c, width: 0.75, line: { color: color(c) }, box: { visible: true }, meanline: { visible: true }, points: false, hoverinfo: "y" });
       else {
         if (L.pts) {
-          const step = Math.max(1, Math.ceil(ii.length / (p.id === C.big ? 4000 : 1500))), shown = ii.filter((_, j) => j % step === 0);
+          const step = Math.max(1, Math.ceil(ii.length / (big ? 4000 : 1500))), shown = ii.filter((_, j) => j % step === 0);
           const xs = shown.map((_, j) => k + ((j * 0.6180339) % 1 - 0.5) * 0.5);
           shown.forEach((i, j) => xOf.set(i, xs[j]));
           traces.push({ type: "scatter", mode: "markers", x: xs, y: shown.map((i) => y[i]), customdata: shown,
@@ -803,9 +812,10 @@ function applyRanges(list) {
 }
 
 // ---- the grid of graphs. A graph is made again only when what it shows changed (FIGS: by what it depends on), and
-// drawn again only when that or its axis changed (CARDS): a click on a condition or Enlarge redraws one or two.
+// drawn again only when that or its axis changed (CARDS): a click on a condition or on a small graph redraws one or
+// two. LIVE: what is drawn, by the name of the graph, and the enlarged one as "big".
 const FIGS = new Map(), CARDS = new Map(), LIVE = new Map();
-function figKey(p) { return JSON.stringify([R.version, p.m, p.plot, p.show, p.x, p.layers, C.off, C.unit, isDark(), conditions().length, p.plot === "points" && p.id === C.big]); }
+function figKey(p, big) { return JSON.stringify([R.version, p.m, p.plot, p.show, p.x, p.layers, C.off, C.unit, isDark(), conditions().length, p.plot === "points" && big]); }
 // A Plotly graph that is replaced gives its WebGL contexts back at once: a browser allows a page only about 16, and
 // takes the oldest away when there are more (that was the viewer's: it went blank)
 function purgeCard(card) {
@@ -813,47 +823,53 @@ function purgeCard(card) {
   if (gd && gd._fullLayout && window.Plotly) { try { window.Plotly.purge(gd); } catch { /* gone already */ } }
 }
 function drawGraphs() {
-  const box = $("graphs"), used = new Set();
-  const made = (p) => {
-    const k = figKey(p); used.add(k);
-    if (!FIGS.has(k)) { try { FIGS.set(k, figure(p)); } catch (e) { console.error(e); FIGS.set(k, { error: e.message }); } }
+  const box = $("graphs"), place = $("big-graph"), used = new Set();
+  const made = (p, big) => {
+    const k = figKey(p, big); used.add(k);
+    if (!FIGS.has(k)) { try { FIGS.set(k, figure(p, big)); } catch (e) { console.error(e); FIGS.set(k, { error: e.message }); } }
     return FIGS.get(k);
   };
-  const list = panels().map((p) => ({ p, f: made(p) }));
+  const list = panels().map((p) => ({ id: p.id, p, f: made(p, false), isBig: false }));
+  // always one graph enlarged, the first when none was chosen: the page keeps its shape
+  const chosen = list.find(({ p }) => p.id === C.big) || list[0];
+  C.big = chosen ? chosen.id : null;
+  if (chosen) list.push({ id: "big", p: chosen.p, f: made(chosen.p, true), isBig: true });
   for (const k of [...FIGS.keys()]) if (!used.has(k)) FIGS.delete(k);
   applyRanges(list.filter(({ f }) => !f.error));
   if (!list.length) {
     for (const e of CARDS.values()) purgeCard(e.card);
     box.replaceChildren(el("div", { class: "card hint" }, "No graphs. Choose + Add graph or Reset graphs."));
+    place.replaceChildren();
     LIVE.clear(); CARDS.clear();
     return;
   }
-  const big = list.find(({ p }) => p.id === C.big) ? C.big : null;
-  if (big !== C.big) C.big = big;
   const cards = [], fresh = [];
   LIVE.clear();
-  for (const { p, f } of list) {
-    const isBig = p.id === big, ax = f.layout ? f.layout[f.axis === "x" ? "xaxis" : "yaxis"] : null;
-    const key = JSON.stringify([figKey(p), isBig, p.log, p.min, p.max, p.same, ax && ax.range, ax && ax.type]);
-    let entry = CARDS.get(p.id);
+  for (const { id, p, f, isBig } of list) {
+    const ax = f.layout ? f.layout[f.axis === "x" ? "xaxis" : "yaxis"] : null;
+    const key = JSON.stringify([figKey(p, isBig), p.id, p.log, p.min, p.max, p.same, ax && ax.range, ax && ax.type]);
+    let entry = CARDS.get(id);
     if (!entry || entry.key !== key) {
       if (entry) purgeCard(entry.card);
-      entry = { key, card: panelCard(p, f, isBig) }; CARDS.set(p.id, entry); fresh.push({ p, f, isBig, card: entry.card });
+      entry = { key, card: panelCard(p, f, isBig) }; CARDS.set(id, entry); fresh.push({ id, p, f, isBig, card: entry.card });
     }
-    cards.push(entry.card);
-    LIVE.set(p.id, { p, f, big: isBig, card: entry.card, ...(entry.canvas ? { canvas: entry.canvas } : {}) });
+    if (isBig) { if (place.firstChild !== entry.card) place.replaceChildren(entry.card); } else {
+      cards.push(entry.card);
+      entry.card.classList.toggle("on", id === C.big);
+    }
+    LIVE.set(id, { p, f, big: isBig, card: entry.card, ...(entry.canvas ? { canvas: entry.canvas } : {}) });
   }
-  for (const id of [...CARDS.keys()]) if (!list.some(({ p }) => p.id === id)) { purgeCard(CARDS.get(id).card); CARDS.delete(id); }
+  for (const id of [...CARDS.keys()]) if (!list.some((x) => x.id === id)) { purgeCard(CARDS.get(id).card); CARDS.delete(id); }
   // only move what moved: replacing all children would make every Plotly graph lay itself out again
   cards.forEach((c, k) => { if (box.children[k] !== c) box.insertBefore(c, box.children[k] || null); });
   while (box.children.length > cards.length) box.lastChild.remove();
-  for (const { p, f, isBig, card } of fresh) {
+  for (const { id, p, f, isBig, card } of fresh) {
     if (f.error) continue;
     const gd = card.querySelector(".gp-plot");
     if (f.model) {
-      const v = LIVE.get(p.id);
+      const v = LIVE.get(id);
       v.canvas = setupCanvas(gd, v);
-      CARDS.get(p.id).canvas = v.canvas;
+      CARDS.get(id).canvas = v.canvas;
       paintCanvas(v);
       continue;
     }
@@ -868,7 +884,7 @@ function drawGraphs() {
         else selectRow(f.table, f.t, q.customdata);
       });
     }
-    markPlotly(LIVE.get(p.id));
+    markPlotly(LIVE.get(id));
   }
 }
 // a small graph: no axis titles and no legend (the title above says what it shows, the conditions have their colors)
@@ -882,16 +898,13 @@ function panelCard(p, f, big) {
   const head = el("div", { class: "gp-head" },
     el("div", { class: "gp-title" }, el("b", { textContent: title }), el("span", { class: "muted small", textContent: ` ${sub}` })),
     p.plot === "coloc" ? null : btn("log", p.log ? "Logarithmic axis: on (click for linear)" : "Logarithmic axis: off (click for log)", () => editPanel(p.id, { log: !p.log }), p.log ? "on" : ""),
-    btn(big ? "Smaller" : "Enlarge", big ? "Back to the small graph" : "Enlarge this graph: then you can change it, point at and click what it shows, and save it", () => { C.big = big ? null : p.id; changed(); }),
     btn("×", "Remove this graph (Reset graphs brings the overview back)", () => removePanel(p.id), "gp-x"));
   const plot = el("div", { class: `gp-plot${f.model ? " gp-canvas" : ""}` });
   if (f.error) plot.append(el("p", { class: "hint small", textContent: `This graph cannot be drawn: ${f.error}. Choose another measure or kind, or remove it.` }));
-  const card = el("div", { class: `card gp${big ? " big" : ""}`, "data-panel": p.id }, head, big ? controls(p, f) : null, plot);
-  if (!big) {
-    card.title = "Click to enlarge";
-    card.addEventListener("click", () => { C.big = p.id; changed(); requestAnimationFrame(() => { const n = document.querySelector(`[data-panel="${CSS.escape(p.id)}"]`); if (n) n.scrollIntoView({ behavior: "smooth", block: "nearest" }); }); });
-  }
-  return card;
+  if (big) return el("div", { class: "card gp big" }, head, el("div", { class: "gp-body" }, plot, controls(p, f)));
+  const open = () => { if (C.big !== p.id) { C.big = p.id; changed(); } showBig(); };
+  return el("div", { class: "card gp", "data-panel": p.id, tabindex: 0, title: "Click to show it large below, with its settings", onclick: open,
+    onkeydown: (e) => { if (e.key === "Enter" && e.target === e.currentTarget) open(); } }, head, plot);
 }
 function controls(p, f) {
   const { table } = parseKey(p.m);
@@ -949,7 +962,7 @@ function setupCanvas(holder, v) {
   if (v.big) {
     const top = layers[layers.length - 1];
     top.addEventListener("pointermove", (e) => {
-      const live = LIVE.get(v.p.id); if (!live || !c.geom) return;
+      const live = LIVE.get("big"); if (!live || !c.geom) return;
       const r = top.getBoundingClientRect(), hit = pick(c.geom, live.f.model, e.clientX - r.left, e.clientY - r.top);
       c.hit = hit;
       drawHover(ctxOf(layers[2], c), c.geom, live.f.model, styleOf(false), hit);
@@ -1135,7 +1148,7 @@ function stepFrame(d) {
 function clearSelection() { R.sel = null; stopPlay(); selectionChanged(); }
 function selectionChanged() {
   for (const v of LIVE.values()) { if (v.canvas) paintSelection(v); else markPlotly(v); }
-  drawCell();
+  drawCell(); markTable();
 }
 function onKey(e) {
   if ($("page-results").hidden || e.ctrlKey || e.metaKey || e.altKey || !R.sel) return;
@@ -1224,7 +1237,7 @@ function drawCell() {
   const s = R.sel, head = el("h2", {}, "Cell ", helpIcon(HELP.cell));
   if (!s) {
     stopPlay();
-    put(card, head, el("p", { class: "hint small", style: "margin:0", textContent: `Click ${R.tracked ? "a track in an enlarged graph over time, " : ""}a point in an enlarged graph, or a row of Cells to check: that cell is shown here, as the analysis found it.` }));
+    put(card, head, el("p", { class: "hint small", style: "margin:0", textContent: `Click ${R.tracked ? "a track in the enlarged graph when it is one over time, " : ""}a point in the enlarged graph, or a row of the table: that cell is shown here, as the analysis found it.` }));
     return;
   }
   const c = R.cells, i = s.row, rows = s.key ? index().tracks.get(s.key) || [i] : [i], k = rows.indexOf(i);
@@ -1422,28 +1435,4 @@ async function saveTracks() {
     const r = await (await api("/api/results/save-tracks", { format: "tsv" })).json();
     status(`Saved the track table (${r.tracks} tracks): ${r.path}`);
   } catch (e) { status(e.message, true); }
-}
-
-// ---- per image, and the cells to check
-function drawImages() {
-  const c = R.cells, counts = Object.keys(c).filter((k) => /^foci_ch\d+$/.test(k)), per = new Map();
-  for (let i = 0; i < c.n; i++) {  // per image and condition (a compared analysis repeats the images)
-    const key = `${c.condition[i]}|${c.path[i]}`, m = per.get(key) || { i, n: 0, sum: counts.map(() => 0) };
-    m.n++; counts.forEach((k, j) => { m.sum[j] += num(c[k][i]) ? c[k][i] : 0; }); per.set(key, m);
-  }
-  const remark = (path) => ((R.meta.images || {})[path] || {}).remark || "", any = [...per.values()].some((m) => remark(c.path[m.i]));
-  $("images-card").replaceChildren(el("h2", {}, "Images ", helpIcon("One row per image: the number of cells and the mean number of foci per cell, and remarks on the whole image (for example many saturated foci, or tracking). Click a row to open the image in the viewer.")),
-    el("table", {}, el("thead", {}, el("tr", {}, ["Condition", "Image", "Cells", ...counts.map((k) => `foci per cell (${k.replace("foci_", "").replace("ch", "ch ")})`), ...(any ? ["Remarks"] : [])].map((h, j) => el("th", { class: j > 1 && h !== "Remarks" ? "num" : "", textContent: h })))),
-      el("tbody", {}, [...per.values()].map((m) => [c.path[m.i], m]).map(([path, m]) => el("tr", { class: "click", onclick: () => hooks.openCell(path) },
-        el("td", {}, dotOf(c.condition[m.i]), c.condition[m.i]), el("td", { textContent: c.image[m.i] }), el("td", { class: "num", textContent: m.n }),
-        m.sum.map((s) => el("td", { class: "num", textContent: fmt(s / m.n) })), any ? el("td", { class: "small", textContent: remark(path) }) : null)))));
-}
-function drawCheck() {
-  const c = R.cells, list = [];
-  for (let i = 0; i < c.n && list.length < 200; i++) if (c.check && c.check[i]) list.push(i);
-  $("check-card").replaceChildren(el("h2", {}, `Cells to check (${list.length}${list.length === 200 ? "+" : ""}) `,
-    helpIcon("Cells with something that may make their numbers less reliable, for example saturated foci or a position on the image edge. They are never left out automatically. Click a row to look at the cell in the Cell card; Open in viewer there shows it on the Analyze page.")),
-    list.length ? el("table", {}, el("tbody", {}, list.map((i) => el("tr", { class: `click${R.sel && R.sel.row === i ? " on" : ""}`, onclick: () => selectCellRow(i) },
-      el("td", { textContent: c.image[i] }), el("td", { textContent: `${c.frame && R.timelapse ? `frame ${c.frame[i]} · ` : ""}cell ${c.cell[i]}` }), el("td", { textContent: c.check[i] })))))
-      : el("p", { class: "hint", style: "margin:0", textContent: "None." }));
 }

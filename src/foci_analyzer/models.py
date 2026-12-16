@@ -25,11 +25,13 @@ from pathlib import Path
 import numpy as np
 from scipy import ndimage as ndi
 
+from . import shared_arrays
+
 NETWORK_PIXEL = 0.25  # µm: images sampled finer than this are made smaller for the networks
 
 _workers: dict[str, Worker] = {}
 _pythons: dict[str, str] = {}  # chosen on the Preferences page: "all" and, per network, another Python
-USE_GPU = True  # the Preferences page can make the networks run on the processor
+USE_GPU = True  # the Preferences page can make the networks run on the CPU processor
 NETWORKS = ("cellpose", "cellpose4", "stardist", "instanseg", "spotiflow", "trackastra")
 # The pretrained models offered in the window, per network: (name, description, what it needs). The empty
 # name is the default of the method. Cellpose: "cellpose" runs on any version (Cellpose 4 then uses cpsam),
@@ -125,7 +127,7 @@ def _torch_gpu(py: str) -> bool:
 
 def gpu_ready() -> dict[str, bool]:
     """Per network whether it will run on the graphics card: a PyTorch built for it, and the graphics card
-    switched on (Preferences page). StarDist uses TensorFlow: on the processor on Windows and macOS."""
+    switched on (Preferences page). StarDist uses TensorFlow: on the CPU processor on Windows and macOS."""
     return {op: USE_GPU and op != "stardist" and _torch_gpu(python_for(op)) for op in NETWORKS}
 
 
@@ -223,11 +225,15 @@ def env_for(python: str) -> dict:
     return env
 
 
+WAITING = "waiting for the graphics card"  # another image uses it
+
+
 class Worker:
     """One running `model_worker.py`; requests go through it one at a time."""
 
     def __init__(self, python: str, script: str = "model_worker.py"):
         self.python, self.script = python, script
+        self.shared = sys.platform == "win32" and script == "model_worker.py"  # images through shared memory, else as files
         self.lock = threading.Lock()
         self.proc: subprocess.Popen | None = None
         self.done: set[str] = set()  # operations that ran in this process: their network is in memory
@@ -236,6 +242,10 @@ class Worker:
         self.log = Path(self.dir) / "worker.log"
         self._log_file = None
         self.ended = False  # by stop() (Cancel, or the end of the program), so not a crash
+
+    def ready(self) -> bool:
+        """Whether the process runs and did something before (its libraries are loaded)."""
+        return bool(self.done) and self.proc is not None and self.proc.poll() is None
 
     def _start(self) -> None:
         self.ended = False
@@ -252,14 +262,21 @@ class Worker:
     def call(self, op: str, arrays: dict | None = None, params: dict | None = None,
              progress=None) -> tuple[dict, dict]:
         """progress(done, total, text): called for the progress lines the process sends before its answer."""
+        if progress is not None and self.lock.locked():
+            progress(0, 1, WAITING)
         with self.lock:
             if self.proc is None or self.proc.poll() is not None:
                 self.done.clear()
                 self._start()
             req = {"op": op, "params": params or {}, "out": str(Path(self.dir) / "out.npz")}
-            if arrays:
+            sent, arrays = None, {k: v for k, v in (arrays or {}).items() if v is not None}
+            if self.shared:
+                req["share"] = True
+            if arrays and self.shared:
+                sent, req["shared"] = shared_arrays.pack(arrays)
+            elif arrays:
                 req["in"] = str(Path(self.dir) / "in.npz")
-                np.savez(req["in"], **{k: v for k, v in arrays.items() if v is not None})
+                np.savez(req["in"], **arrays)
             try:
                 self.proc.stdin.write(json.dumps(req) + "\n")
                 self.proc.stdin.flush()
@@ -275,7 +292,8 @@ class Worker:
             except OSError:
                 line = ""
             finally:
-                if arrays:  # the image sent: not kept (an image of a few GB each time, in the temporary folder)
+                del sent  # the other process has answered: this memory can go
+                if req.get("in"):  # the image sent: not kept (an image of a few GB each time, in the temporary folder)
                     Path(req["in"]).unlink(missing_ok=True)
             if not line:
                 tail = self.log.read_text(encoding="utf-8", errors="replace")[-600:] if self.log.is_file() else ""
@@ -286,7 +304,14 @@ class Worker:
             if not answer.get("ok"):
                 raise ValueError(_friendly(answer.get("error", "the model failed"), op))
             out = {}
-            if Path(req["out"]).is_file():
+            if answer.get("shared"):
+                out = shared_arrays.unpack(answer["shared"])
+                try:
+                    self.proc.stdin.write('{"op": "read"}\n')  # it can free that memory
+                    self.proc.stdin.flush()
+                except OSError:
+                    pass
+            elif Path(req["out"]).is_file():
                 with np.load(req["out"]) as f:
                     out = {k: f[k] for k in f.files}
                 Path(req["out"]).unlink()

@@ -16,7 +16,8 @@ resolution that the zoom needs.
 - The buttons after **View** change only what the viewer shows, not the analysis.
 - **Slice** and **Max projection** (++p++ switches): one Z slice or the brightest value over Z. A stack opens
   on its middle slice. When the foci are detected on a projection, the viewer shows that projection after
-  **Analysis preview**; for extended depth of focus or sum a third button shows it.
+  **Analysis preview**; for extended depth of focus or sum a third button shows it. Making the extended depth of
+  focus of a large stack takes a few seconds, once per image and channel; the status bar says so.
 - Under the viewer, a stack has a **Z** slider (++arrow-up++ and ++arrow-down++, or ++comma++ and ++period++)
   for the slice, and a time-lapse a **T** slider (++arrow-left++ and ++arrow-right++, or ++bracket-left++ and
   ++bracket-right++) for the time frame, with a play button (++space++) that steps through the frames (four per
@@ -30,7 +31,8 @@ resolution that the zoom needs.
   does not exist yet is gray, in italics; a click computes it: *Deconvolved* only deconvolves the shown image
   (no cells, no foci), *Filtered* analyzes it. ++r++ switches only between the views that are there, and a
   deconvolution kept on disk (read, not computed); it never starts a computation. *Deconvolved* is there when *Deconvolve the foci channels* is on
-  (Foci, Advanced). *Filtered* shows the foci channels as the foci are found in them; with deconvolution that is
+  (Foci, Advanced), and for the nuclei or cell channel when *Deconvolve before segmenting* is on (Nuclei / cells,
+  Advanced). *Filtered* shows the foci channels as the foci are found in them; with deconvolution that is
   the **deconvolved** image after the filter (with *Detect foci on image: deconvolved*; with *deconvolved, raw
   heights* or *raw* it is the raw image). Pointing at **Filtered** says which. It is in percent of the threshold (100 = exactly at the
   threshold). A focus is a peak above 100. The filtered channels have a contrast of their own; the other
@@ -40,7 +42,8 @@ resolution that the zoom needs.
   folder with the current settings; blue, analyzed in the viewer with the current settings; gray, analyzed
   with other settings or out of date. ✕ marks an image that failed, ⊘ one left out (see
   [The Experiment page](experiment.md#the-images-and-their-state)).
-  The arrows ‹ › beside it (or ++page-up++ and ++page-down++) open the previous or the next image. While
+  The arrows ‹ › beside it (or ++page-up++ and ++page-down++) open the previous or the next image. An image you
+  come back to shows its cells, foci and view again (the last images, as many as fit in the memory). While
   the next image is read, the image shown before is grayed out, with *Reading the image…* in the middle.
 
 All keys: [Keys](../reference/keys.md), and under **Keys** at the top of the Analyze page.

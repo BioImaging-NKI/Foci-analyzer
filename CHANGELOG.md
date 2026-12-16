@@ -2,14 +2,51 @@
 
 Every entry says whether results change.
 
-## Unreleased
+## 2.0.0b26 (2026-12-16)
 
+- **Faster.** A stack of 2048 × 2048 pixels and 29 slices on a laptop with a Quadro RTX 3000: deconvolution of a
+  channel (40 iterations) 96 s (was 168 s), extended depth of focus 3 s (was 20 s), the filters 2 to 3 s (were 8 to
+  17 s), multi-scale 21 s (was 51 s). The filters, the extended depth of focus and multi-scale now use all cores of
+  the CPU processor, and for large stacks the graphics card when it is free; a newer card gains more. Results change
+  in the last digits only, except for multi-scale (see below).
+- **Going back to an image shows it as you left it**: its cells and foci, the view (slice, projection, EDF) and the
+  deconvolved and filtered images, without computing anything again. Before, the deconvolution was often done again,
+  without its progress in the status bar. As many images are kept as fit in a quarter of the memory of the computer.
+  Results do not change.
+- **The view EDF says what it is doing** in the status bar, with a percentage. Results do not change.
+- **Projection to segment** (Nuclei / cells, Advanced, for stacks): the nuclei or cells are segmented in 2D on the
+  maximum projection (as before) or on the extended depth of focus, which is made after the deconvolution. Results
+  only change when you choose the extended depth of focus.
+- **Deconvolve before segmenting** is the new name of *Deconvolve first* (Nuclei / cells). The view **Deconvolved**
+  now shows the deconvolved nuclei or cells too, and they are kept on disk like those of the foci channels. It takes
+  3 iterations for widefield images (was 10): more brings out the texture inside the nuclei, which breaks up their
+  outlines. **The outlines of widefield stacks change** when this is on.
+- **Clicking Deconvolved keeps the cells and foci** that are there. Results do not change.
+- **Spotiflow** gets the image without a filter before it, so it starts sooner; the image is filtered afterward, to
+  find how far each focus reaches. Results do not change.
+- **The slider of the threshold goes up to 100** when the foci channels are deconvolved (else 50); a number up to 200
+  can be typed. Results do not change.
+- **Fixed: a deconvolved image shown much too bright** (for example raw 147–973, deconvolved 0–5): its range is now
+  never narrower than that of the raw image. The range is also written in the values of the image itself when it is
+  shown scaled down (peaks above 65535). Results do not change.
+- **Multi-scale**: the noise per size is now measured inside the nuclei or cells only, always at the same places.
+  Before, the sample depended on the number of cores of the computer, so two computers could differ in a focus close
+  to the threshold. **Results with multi-scale can change slightly.**
+- **Results page, graphs**: the chosen graph is always shown large in one place above the small ones, with its
+  settings beside it, and the small graphs no longer move. Results do not change.
+- **Results page, table**: the conditions, images, cells, foci and tracks in a table. Sort by a column, click a
+  condition or an image to see its cells, click a cell to see it in the Cell card and the graphs, double-click to open
+  it in the viewer, show only the cells to check, copy or save what is shown. It replaces the cards with the images
+  and the cells to check. Results do not change.
+- **Less memory**: what is kept of the images looked at before has a limit that fits the computer. Results do not change.
+- **CPU processor** is what the window now says where it said *processor*; the switch *Use the graphics card* in
+  Preferences says that it is also for the deconvolution and the filters. Results do not change.
 - **Deconvolution finds the graphics card** when only some of the environments can use it: it looks at the PyTorch
   of every network (installed with Foci Analyzer or set in Preferences) and takes one built for the graphics card.
-  Before, it took the first PyTorch it found, so with an environment for the processor only it was slow although
+  Before, it took the first PyTorch it found, so with an environment for the CPU processor only it was slow although
   another one could use the card. Results do not change (beyond the last digits).
 - **Fixed: an analysis with deconvolution that stopped by itself**, as if it was canceled, when PyTorch crashed
-  (seen with PyTorch 2.15 for the processor). Foci Analyzer now goes on with its own deconvolution on the
+  (seen with PyTorch 2.15 for the CPU processor). Foci Analyzer now goes on with its own deconvolution on the CPU
   processor. Results do not change (beyond the last digits).
 
 ## 2.0.0b25 (2026-12-15)

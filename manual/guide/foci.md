@@ -208,7 +208,7 @@ focus* removes large bright blobs (debris, nucleoli, whole bright cells) that ar
   there is no detail (the background, the haze around a nucleus in a widefield stack), the extended depth of
   focus takes the slice of the detail nearby, so it shows no bright halo or dark ring around the nuclei. The
   max projection of a widefield stack does show the haze as a halo: **Deconvolve the foci channels** (or
-  **Deconvolve first** for the nuclei) takes it away.
+  **Deconvolve before segmenting** for the nuclei) takes it away.
 
 With cells segmented in 3D (*Segment in* `3D`), only `3D` is possible.
 
@@ -253,7 +253,7 @@ Foci Analyzer chooses everything else:
   threshold. *Iterations* (Advanced) overrules it. Good, bright images can take many more: **Estimate**, next
   to *Iterations*, finds the number for the image in the viewer and fills it in, with a note per foci channel.
   It works on a small, bright part of the image only (a few seconds on the graphics card, about a minute on
-  the processor) and does not deconvolve the image itself; press **Analysis preview** to see the result.
+  the CPU processor) and does not deconvolve the image itself; press **Analysis preview** to see the result.
   The best number can differ per channel, with its wavelength and brightness: when the channels need clearly
   different numbers (by more than a quarter), Estimate fills in the *Iterations* of each foci channel instead
   (Advanced of that channel, under *Deconvolution*; empty means the general number). A change there deconvolves
@@ -275,8 +275,11 @@ Foci Analyzer chooses everything else:
 - **The intensities** of the foci are always measured in the raw image, so they stay comparable with
   images that were not deconvolved.
 
+The slider of the *Threshold* goes to 100 with deconvolution, because the foci then stand out much more; up to 200 can
+be typed.
+
 It runs on the graphics card when one of the neural networks on the Preferences page has a PyTorch that can use
-it (installed with Foci Analyzer or in an environment of your own), else on the processor:
+it (installed with Foci Analyzer or in an environment of your own), else on the CPU processor:
 from about 15 seconds to a few minutes per channel, depending on the size of the stack. The result is kept, so
 changing the threshold or the foci size afterwards does not deconvolve again. **Deconvolved** next to **Raw**
 and **Filtered** in the viewer (++r++) shows the deconvolved image. **Deconvolve image**, next to the

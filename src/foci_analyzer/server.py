@@ -18,6 +18,7 @@ import threading
 import time
 import urllib.parse
 from collections import OrderedDict
+from contextlib import contextmanager
 from dataclasses import asdict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
@@ -50,7 +51,7 @@ from . import (
 from . import analysis as an
 from .imagestore import ImageStore
 from .io import read_image
-from .stages import StageCache
+from .stages import KeyLocks, StageCache, held, memory
 
 _PICK = """
 import sys, tkinter as tk
@@ -178,6 +179,8 @@ class App:
         self.other: batch.Results | None = None  # an earlier run shown next to the last one on the Results page
         self.progress = batch.Progress()
         self._planes: OrderedDict[tuple, np.ndarray] = OrderedDict()
+        self._making = KeyLocks()
+        self._showing_now: dict[int, list] = {}  # what is being made for the viewer (text, start time, how far)
         self.last: OrderedDict[tuple, pipeline.FrameResult] = OrderedDict()  # what the viewer shows, per image and frame
         self.program = {"pythons": {}, "gpu": True, "workers": 0,  # of this computer, not of an analysis
                         "window": True,  # a browser window of its own (cli.open_window), else a tab
@@ -392,7 +395,7 @@ class App:
             return self.install
         cmd = [uv, "run", "--no-project", "--python", "3.12", script, "--target", target, "--uv", uv,
                "--networks", net, "--networks-only", "--device", "auto" if self.program.get("gpu", True) else "cpu"]
-        if action in ("upgrade", "back"):  # the build of PyTorch follows the one there (card or processor)
+        if action in ("upgrade", "back"):  # the build of PyTorch follows the one there (card or CPU processor)
             cmd = [*cmd[:10], f"--{action}", env_name, "--device", "auto"]  # up to and with --uv uv
 
         def go():
@@ -941,6 +944,21 @@ class App:
             raise ApiError("outside the image")
         return np.ascontiguousarray(plane[y0:y1, x0:x1]).astype("<u2", copy=False).tobytes(), x1 - x0, y1 - y0
 
+    @contextmanager
+    def _showing(self, text: str):
+        """Something the viewer waits for, for the status bar (activity); gives the function that tells how far it is."""
+        entry = [text, time.time(), None]
+
+        def progress(done, total):
+            entry[2] = done / max(total, 1)
+        with self.lock:
+            self._showing_now[id(entry)] = entry
+        try:
+            yield progress
+        finally:
+            with self.lock:
+                self._showing_now.pop(id(entry), None)
+
     def region(self, q: dict) -> tuple[bytes, int, int]:
         im = self.image(q.get("path", ""))
         t, z, level = self._plane_args(q, im.info)
@@ -950,6 +968,9 @@ class App:
             raise ApiError("c must be a number") from e
         if not 0 <= c < im.info.channels:
             raise ApiError("outside the image")
+        if z == "edf" and not im.has(t, c, z):  # takes a few seconds for a large stack
+            with self._showing(f"Extended depth of focus of channel {c + 1}") as progress:
+                return self._crop(im.plane(t, c, z, level, progress), q)
         return self._crop(im.plane(t, c, z, level), q)
 
     # ---- analysis of the image in the viewer
@@ -982,7 +1003,8 @@ class App:
         decons, (x0, y0) = self._known_decon(dec_key, x0, y0, x1, y1, settings, moveable=known is None)
         if decons is None and (x0, y0, x1, y1) != (0, 0, im.info.width, im.info.height):
             # a part: cut from the whole frame as an analysis deconvolved it (kept on disk), not deconvolved again
-            kept = pipeline.kept_deconvolutions(data, im.info, settings)
+            with self._showing("Looking for the deconvolved image kept from before"):
+                kept = pipeline.kept_deconvolutions(data, im.info, settings)
             if kept:
                 with self.lock:
                     self._decs[dec_key + (0, 0)] = kept
@@ -998,21 +1020,38 @@ class App:
             raise ApiError("stopped" if self.cache.canceled else str(e)) from e
         r.offset = offset
         r.sigs = pipeline.view_signatures(settings)
+        r.asked, r.boxed = self._asked_with(settings), bool(box) and not whole  # all of it was visible: not a part
         if known is None and not deconvolve_only:
             with self.lock:
                 self._segs[seg_key + (x0, y0)] = (r.labels, r.border, r.binning)
-                while len(self._segs) > 8:
-                    self._segs.popitem(last=False)
+                self._trim(self._segs, 24, 0.05)
             if whole:
                 self._keep_cells(image_id, settings, r, im.info)
         if r.decon and not decons:  # deconvolved here: parts inside this one take it from here
             with self.lock:
                 self._decs[dec_key + (x0, y0)] = (r.decon, r.border)
-                while len(self._decs) > 2:
-                    self._decs.popitem(last=False)
+                self._trim(self._decs, 12, 0.2)
+        if deconvolve_only:  # cells and foci that are shown (with these settings, of this part) stay
+            with self.lock:
+                have = self.last.get((image_id, t))
+            if (have is not None and have.asked == r.asked and not have.key.endswith("|deconvolved")
+                    and have.offset == r.offset and have.labels.shape[1:] == r.labels.shape[1:]):
+                have = have.with_deconvolved(r)
+                self._keep(image_id, t, have, self._stamps.get((image_id, t)), whole)
+                return have
         if not only_candidates:
             self._keep(image_id, t, r, None, whole)
         return r
+
+    @staticmethod
+    def _asked_with(settings) -> str:
+        return json.dumps(config.to_dict(settings), sort_keys=True, default=str)
+
+    @staticmethod
+    def _trim(items: OrderedDict, most: int, share: float) -> None:
+        """Keep at most this many, and at most this part of the memory of the computer (the last one always stays)."""
+        while len(items) > most or (len(items) > 1 and held(*items.values()) > share * memory()):
+            items.popitem(last=False)
 
     def _kept_cells(self, image_id: str, t: int, seg_key: tuple, info, s) -> bool:
         """The nuclei or cells of this frame as an analysis in the results folder found them with these settings
@@ -1033,8 +1072,7 @@ class App:
             return False
         with self.lock:
             self._segs[seg_key + (0, 0)] = (lab, b, n)
-            while len(self._segs) > 8:
-                self._segs.popitem(last=False)
+            self._trim(self._segs, 24, 0.05)
         return True
 
     def _keep_cells(self, image_id: str, s, r: pipeline.FrameResult, info) -> None:
@@ -1076,13 +1114,13 @@ class App:
                 self._stamps.pop((image_id, t), None)
             else:
                 self._stamps[(image_id, t)] = stamp
-
-            def size(x: pipeline.FrameResult) -> int:
-                return x.labels.nbytes + sum(c.labels.nbytes for c in x.channels if c.labels is not None)
-            # at most 6 frames, and for large (3D) images fewer: about 1.2 GB of label images
-            while len(self.last) > 6 or (len(self.last) > 2 and sum(size(x) for x in self.last.values()) > 1.2e9):
-                old, _ = self.last.popitem(last=False)
-                self._stamps.pop(old, None)
+            # the images looked at before, with their deconvolved and filtered images: going back to one shows it at
+            # once. At most 16 frames, and a quarter of the memory of the computer
+            before = list(self.last)
+            self._trim(self.last, 16, 0.25)
+            for old in before:
+                if old not in self.last:
+                    self._stamps.pop(old, None)
 
     def _stamp(self) -> tuple:
         """What a frame read from the results folder depends on: that analysis, the settings, the cells removed by hand."""
@@ -1199,7 +1237,9 @@ class App:
             shape = next(iter(stacks.values()))[0].shape[1:]
             at = self._inside(sx, sy, sb, shape, x0, y0, x1, y1, s)
             if at and (moveable or at[2] == (x0, y0)):
-                return {d: (st[:, at[0], at[1]].copy(), where) for d, (st, where) in stacks.items()}, at[2]
+                # the whole of it, or a copy of the part (so that the whole can go)
+                whole = all(p.stop - p.start == n for p, n in zip(at[:2], shape))
+                return {d: (st if whole else st[:, at[0], at[1]].copy(), where) for d, (st, where) in stacks.items()}, at[2]
         return None, (x0, y0)
 
     def shown(self, image_id: str, t: int) -> pipeline.FrameResult:
@@ -1409,7 +1449,12 @@ class App:
         """What the analysis of the shown image is doing now (for the status bar)."""
         now = self.cache.now
         if now is None:
-            return {"busy": False}
+            with self.lock:
+                view = next(iter(self._showing_now.values()), None)
+            if view is None:
+                return {"busy": False}
+            return {"busy": True, "stage": "view", "text": view[0], "seconds": time.time() - view[1],
+                    **({"part": view[2], "detail": f"{round(100 * view[2])} %"} if view[2] is not None else {})}
         name, note, step, steps, start = now
         network = next((m for m in ("cellpose", "instanseg", "stardist", "spotiflow") if m in note.lower()), "")
         if network and not models.warm(network) and self.cache.part is None:
@@ -1439,6 +1484,15 @@ class App:
             self.set_settings(body["settings"])
         self.cache.canceled = False
         image_id, t = body.get("path", ""), int(body.get("t", 0))
+        if body.get("remembered"):  # what was shown of this image before (in this session), without analyzing again
+            self.image(image_id)
+            r = self.last_result(image_id, t)
+            if r is None:
+                return {"remembered": False}
+            with self.lock:
+                self.last.move_to_end((image_id, t))
+            return {**self._payload(r, r.key.startswith("stored|"), r.boxed), "remembered": True,
+                    "current": r.asked == self._asked_with(self.settings)}
         if body.get("stored"):  # show what the last batch run found, without analyzing again
             self.image(image_id)
             stamp = self._stamp()
@@ -1448,13 +1502,28 @@ class App:
                 r = self.stored(image_id, t)
                 if r is None:
                     return {"stored": False, **self._other_settings(image_id)}
+                r = self._with_known_decon(image_id, t, r)
+            r.asked = self._asked_with(self.settings)
             self._keep(image_id, t, r, stamp)
             if self.image(image_id).info.frames > 1:
                 self._read_ahead(image_id, t)
         else:
             self.frame(image_id, t, box=body.get("box"), segment_only=bool(body.get("segment")),
                        deconvolve_only=bool(body.get("deconvolve")))
-        return self._payload(self.last_result(image_id, t), bool(body.get("stored")), bool(body.get("box")))
+        r = self.last_result(image_id, t)
+        return self._payload(r, bool(body.get("stored")), r.boxed)
+
+    def _with_known_decon(self, image_id: str, t: int, r: pipeline.FrameResult) -> pipeline.FrameResult:
+        """A result from the results folder (which does not hold the deconvolved images) with those of the result shown
+        before, when they were made with the same settings: the viewer stays on them, nothing is deconvolved again."""
+        with self.lock:
+            known = [self.last.get((image_id, t)), self._whole.get((image_id, t))]
+        for k in known:
+            if (k is not None and k.sigs and r.sigs and k.sigs["deconvolved"] == r.sigs["deconvolved"]
+                    and k.offset == r.offset and k.labels.shape[1:] == r.labels.shape[1:] and k.binning == r.binning
+                    and any(c.deconvolved is not None for c in [*k.channels, *k.views])):
+                return r.with_deconvolved(k, say=False)
+        return r
 
     def _payload(self, r: pipeline.FrameResult, stored: bool, box: bool = False) -> dict:
         """What the viewer needs to know about the analysis of a frame."""
@@ -1469,11 +1538,12 @@ class App:
                     coloc.append({"a": a.channel, "b": b.channel, "n": len(rows),
                                   "with": int(rows[col].fillna(0).astype(float).sum()), "chance": chance})
         channels = [c.summary() for c in r.channels]
+        views = [c.summary() for c in r.views]  # deconvolved nuclei or cells: images to look at, no foci
         if r.removed and "channel" in r.foci:  # without the foci of the cells removed by hand
             for c in channels:
                 c["foci"] = int((r.foci["channel"] == c["channel"]).sum())
         cells = len(r.cells) if "cell" in r.cells else int(r.labels.max())
-        return {"key": r.key, "seg_key": f"{r.seg_key or r.key}|{r.offset}", "cells": cells, "channels": channels, "removed": r.removed,
+        return {"key": r.key, "seg_key": f"{r.seg_key or r.key}|{r.offset}", "cells": cells, "channels": channels, "views": views, "removed": r.removed,
                 "outside": 0 if self.settings.foci_general.whole_image else self.settings.foci_general.outside_distance,
                 "remarks": r.remarks, "pixel_size": r.cal.pixel_size, "binning": r.binning, "border": r.border,
                 "table": _columns(r.cells), "coloc": coloc, "dimension": self.settings.foci_general.dimension, "offset": list(r.offset),
@@ -1517,8 +1587,10 @@ class App:
         ch = next((c for c in r.channels if str(c.channel) == q.get("ch")), None)
         a = {"cells": r.labels, "reach": r.labels,
              "foci": ch.labels if ch else None,
-             "filtered": ch.filtered[0] if ch and ch.filtered is not None else None,
-             "deconvolved": ch.deconvolved if ch and ch.deconvolved_stack is None else None}.get(kind)
+             "filtered": ch.filtered[0] if ch and ch.filtered is not None else None}.get(kind)
+        if kind == "deconvolved":
+            ch = r.look(int(q.get("ch") or 0), kind)
+            a = ch.deconvolved if ch and ch.deconvolved_stack is None else None
         return a is not None and a.shape[0] == 1
 
     @staticmethod
@@ -1553,14 +1625,12 @@ class App:
             F, div = ch.filtered
             return np.clip(App._one_plane(F, z) / div / max(ch.threshold, 1e-12) * 100, 0, 65535).astype(np.uint16)
         if kind == "deconvolved":  # the deconvolved detection image (the option Deconvolve)
-            ch = next((c for c in r.channels if str(c.channel) == q.get("ch")), None)
-            if ch is None or ch.deconvolved is None:
+            ch = r.look(int(q.get("ch") or 0), kind)
+            if ch is None:
                 raise ApiError("no deconvolved image for this channel: switch on Deconvolve and press Analysis preview")
             # peaks above 65535: the whole image scaled down to fit, or (fit=clip) cut off at 65535
             f = ch.deconvolved_display(q.get("fit") == "clip")[1]
-            # found in a projection: a slice shows that slice of the deconvolved stack, a projection the projection
-            a = ch.deconvolved_stack if ch.deconvolved_stack is not None and isinstance(z, int) else ch.deconvolved
-            return np.clip(np.rint(App._one_plane(a, z) * f), 0, 65535).astype(np.uint16)
+            return np.clip(np.rint(ch.shown_deconvolved(z)[None] * f), 0, 65535).astype(np.uint16)
         if kind == "overlap":
             if q.get("pair"):  # the foci channels "a,b" only
                 want = {int(v) for v in str(q["pair"]).split(",") if v.strip().isdigit()}
@@ -1630,8 +1700,7 @@ class App:
         else:
             ch = int(q.get("ch", 0) or 0)
             same = r.sigs[kind].get(ch) is not None and base.sigs[kind].get(ch) == r.sigs[kind].get(ch)
-            has = next((c for c in base.channels if c.channel == ch), None)
-            same = same and has is not None and (has.deconvolved if kind == "deconvolved" else has.filtered) is not None
+            same = same and base.look(ch, kind) is not None
         dy, dx = (r.offset[1] + r.border - base.offset[1] - base.border), (r.offset[0] + r.border - base.offset[0] - base.border)
         return base if same and dy % r.binning == 0 and dx % r.binning == 0 and dy >= 0 and dx >= 0 else None
 
@@ -1704,9 +1773,20 @@ class App:
         base = self._context(q.get("path", ""), t, r, kind, q)
         key = (r.key, kind, q.get("ch"), q.get("col"), q.get("lo"), q.get("hi"), q.get("pair"), q.get("fit"), q.get("by"), len(r.removed),
                "flat" if self._flat(r, kind, q) else z, base.key if base is not None else "")
+        with self._making(key):  # the tiles of a view are asked side by side: the first makes the plane
+            plane = self._overlay_plane(key, im, q, t, z, r, kind, base)
+        f = 1 << level
+        return self._crop(plane[::f, ::f], q)
+
+    def _overlay_plane(self, key: tuple, im, q: dict, t: int, z, r, kind: str, base) -> np.ndarray:
         with self.lock:
             plane = self._planes.get(key)
         if plane is None:
+            if kind == "deconvolved" and z == "edf" and not self._flat(r, kind, q):  # takes a few seconds for a large stack
+                stack = (base or r).look(int(q.get("ch") or 0), kind).deconvolved_stack
+                if stack is not None:
+                    with self._showing(f"Extended depth of focus of channel {q.get('ch')}, deconvolved") as progress:
+                        an.edf_once(stack, progress)
             small = self._small(r, kind, q, z)
             if base is not None:  # a part: with the cells or images of the whole frame around it
                 small, r = self._around(base, r, small, kind, q, z), base
@@ -1718,10 +1798,9 @@ class App:
                 small if kind in ("value", "overlap", "filtered", "deconvolved") else _wrap16(small))
             with self.lock:
                 self._planes[key] = plane
-                while len(self._planes) > 12:
-                    self._planes.popitem(last=False)
-        f = 1 << level
-        return self._crop(plane[::f, ::f], q)
+                self._planes.move_to_end(key)
+                self._trim(self._planes, 48, 0.04)
+        return plane
 
     def ranges(self, image_id: str) -> dict:
         """Per measure of the cells: its lowest and highest value in all frames of this image in the analysis on the

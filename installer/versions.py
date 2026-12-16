@@ -2,7 +2,7 @@
 graphics card, and upgrades of the networks from the Preferences page. Only the standard library (install.py runs
 with nothing else).
 
-PyTorch comes from its own download site, one build per CUDA version (cu126, cu128, ...) or for the processor
+PyTorch comes from its own download site, one build per CUDA version (cu126, cu128, ...) or for the CPU processor
 (cpu). A build fits when the NVIDIA driver is new enough for its CUDA version and the card is one the build was
 made for. The driver need is that of minor-version compatibility (a CUDA 12 build runs on any driver of CUDA 12),
 so a few builds that need a feature of a newer driver may still not run: after installing, verify() runs a

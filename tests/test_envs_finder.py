@@ -77,7 +77,7 @@ def test_one_environment_for_all_becomes_one_per_network(tmp_path, monkeypatch):
 
 def test_deconvolution_follows_a_pytorch_network_set_in_preferences(tmp_path, monkeypatch):
     """Without a models environment of its own, the deconvolution runs in the PyTorch environment of a network
-    set in Preferences (on the graphics card), not on the processor."""
+    set in Preferences (on the graphics card), not on the CPU processor."""
     from foci_analyzer import models
     shared = str(_env(tmp_path / "shared", {"cellpose": "3.1.1", "torch": "2.6.0"}))
     tf_only = str(_env(tmp_path / "sd", {"stardist": "0.9.2"}))
@@ -86,7 +86,7 @@ def test_deconvolution_follows_a_pytorch_network_set_in_preferences(tmp_path, mo
         models.set_pythons("", {"stardist": tf_only, "cellpose": shared})
         assert models.python_for("deconvolve") == shared
         models.set_pythons("", {"stardist": tf_only})
-        assert models.python_for("deconvolve") == ""  # no PyTorch anywhere: the processor
+        assert models.python_for("deconvolve") == ""  # no PyTorch anywhere: the CPU processor
     finally:
         models.set_pythons("", {})
 
@@ -115,7 +115,7 @@ def test_deconvolution_takes_a_pytorch_built_for_the_graphics_card(tmp_path, mon
         ready = models.gpu_ready()
         assert ready["spotiflow"] and not ready["instanseg"]
         models.set_pythons("", {"instanseg": cpu})
-        assert models.python_for("deconvolve") == cpu  # only one for the processor: that one
+        assert models.python_for("deconvolve") == cpu  # only one for the CPU processor: that one
         monkeypatch.setattr(models, "default_python", lambda op="": installed)
         models.set_pythons("", {"spotiflow": gpu})
         assert models.python_for("deconvolve") == gpu  # also before the installed one

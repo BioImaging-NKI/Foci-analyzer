@@ -54,6 +54,11 @@ def key(stack: np.ndarray, what: str) -> str:
     return h.hexdigest()[:24]
 
 
+def has(name: str) -> bool:
+    """Whether this deconvolution is kept."""
+    return limit() > 0 and (folder() / f"{name}.npy").exists()
+
+
 def get(name: str) -> tuple[np.ndarray, str] | None:
     """The kept deconvolution and where it ran, or None."""
     if limit() <= 0:
@@ -63,6 +68,7 @@ def get(name: str) -> tuple[np.ndarray, str] | None:
         where = json.loads(p.with_suffix(".json").read_text(encoding="utf-8"))["where"]
         arr = np.load(p, mmap_mode=None)
         os.utime(p)  # used now: goes last
+        where = "CPU " + where if where.startswith("processor") else where  # kept by a version up to 2.0.0b25
         return arr, f"{where}; kept from an earlier deconvolution"
     except (OSError, ValueError, KeyError):
         return None

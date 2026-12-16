@@ -92,7 +92,7 @@ def test_tiles_agree_with_one_block():
 def test_engine_numpy():
     img = np.random.default_rng(3).poisson(150.0, (4, 40, 40)).astype(np.float32)
     out, where = dv.deconvolve(img, dv.psf(CONF, 0.1, 0.4, 4), 5, engine="numpy")
-    assert where == "processor" and out.shape == img.shape and np.isfinite(out).all()
+    assert where == "CPU processor" and out.shape == img.shape and np.isfinite(out).all()
     # a flat image stays flat on average: the mean minus the background
     assert out.mean() == pytest.approx(img.mean() - dv.background(img), rel=0.05)
 
@@ -106,7 +106,7 @@ def _synthetic():
 @pytest.mark.parametrize("dimension", ["3D", "max projection"])
 @pytest.mark.parametrize("method", ["watershed", "multi-scale"])
 def test_pipeline_with_deconvolution(dimension, method, monkeypatch):
-    """On the processor, also on a computer with a models environment next to this one."""
+    """On the CPU processor, also on a computer with a models environment next to this one."""
     from foci_analyzer import pipeline
     from foci_analyzer.stages import StageCache
     from test_analysis import PX, settings
@@ -117,7 +117,7 @@ def test_pipeline_with_deconvolution(dimension, method, monkeypatch):
     s.foci_general.deconvolve, s.foci_general.microscope = True, "widefield"
     r = pipeline.analyze_frame(StageCache(), "k", data, info, s)
     notes = " ".join(r.remarks)
-    assert "channel 2 deconvolved: widefield" in notes and "on the processor" in notes
+    assert "channel 2 deconvolved: widefield" in notes and "on the CPU processor" in notes
     assert "estimated" in notes  # the synthetic image has no optics: NA and emission are estimated
     assert r.channels[0].deconvolved is not None and r.channels[0].detected_on == "deconvolved"
     assert sorted(r.cells["foci_ch2"]) == [3, 6]
@@ -230,14 +230,14 @@ def test_deconvolved_above_16_bit_is_scaled_for_display():
                        deconvolved=d)
     _, hi, top = ch.summary()["deconvolved"]
     assert top == 200000 and hi < top  # the true maximum: the viewer scales or clips
-    r = type("R", (), {"channels": [ch]})()
+    r = type("R", (), {"channels": [ch], "look": lambda self, channel, kind: ch})()
     img = server.App._overlay_labels(r, "deconvolved", {"ch": "2"}, 1)
     assert img.shape == (1, 20, 20) and img.max() == 65535
     assert img[0, 0, 0] == round(1000 * 65535 / 200000)  # everything scaled by the same factor
     clipped = server.App._overlay_labels(r, "deconvolved", {"ch": "2", "fit": "clip"}, 1)
     assert clipped[0, 0, 0] == 1000 and clipped.max() == 65535  # as it is, the peak cut off
     ch.deconvolved = d / 10  # fits: shown as it is
-    ch._decon_max = None
+    ch._decon_max = ch.flat_deconvolved = None
     assert server.App._overlay_labels(r, "deconvolved", {"ch": "2"}, 1)[0, 0, 0] == 100
 
 
@@ -268,7 +268,7 @@ def test_cancel_stops_and_does_not_fall_back(monkeypatch):
     from foci_analyzer.stages import Canceled
     img = np.random.default_rng(0).poisson(100, (5, 40, 40)).astype(np.float32)
     k = np.ones((3, 5, 5), np.float32)
-    with pytest.raises(Canceled):  # on the processor: stopped within an iteration
+    with pytest.raises(Canceled):  # on the CPU processor: stopped within an iteration
         deconvolution.deconvolve(img, k, 50, engine="numpy", stop=lambda: True)
 
     class Stopped:  # the models process was ended by Cancel
@@ -277,7 +277,7 @@ def test_cancel_stops_and_does_not_fall_back(monkeypatch):
 
     monkeypatch.setattr(deconvolution, "_torch_python", lambda: "python")
     monkeypatch.setattr(models, "worker", lambda python="": Stopped())
-    monkeypatch.setattr(deconvolution.core, "deconvolve", lambda *a, **k: pytest.fail("fell back to the processor"))
+    monkeypatch.setattr(deconvolution.core, "deconvolve", lambda *a, **k: pytest.fail("fell back to the CPU processor"))
     with pytest.raises(Canceled):
         deconvolution.deconvolve(img, k, 50)
 
@@ -302,7 +302,7 @@ def test_a_crash_of_the_models_process_is_not_a_cancel(monkeypatch):
     monkeypatch.setattr(models, "worker", lambda python="": w)
     img = np.random.default_rng(0).poisson(100, (5, 40, 40)).astype(np.float32)
     out, where = dv.deconvolve(img, np.ones((3, 5, 5), np.float32) / 75, 2)
-    assert where == "processor" and out.shape == img.shape
+    assert where == "CPU processor" and out.shape == img.shape
     w.stop()
 
 
@@ -413,7 +413,7 @@ def test_estimate_iterations_in_the_window(tmp_path, monkeypatch):
     app.settings = config.from_dict(s)
     r = app.estimate_iterations({"path": app.images[0].id, "t": 0})
     assert 5 <= r["iterations"] <= 200 and r["iterations"] % 5 == 0
-    assert r["channels"][0]["channel"] == 2 and r["channels"][0]["where"] == "processor"
+    assert r["channels"][0]["channel"] == 2 and r["channels"][0]["where"] == "CPU processor"
     assert r["coarse"] is None  # 0.1 µm pixels, 0.3 µm slices: fine for NA 1.4
     s["foci_general"]["microscope"] = "from file"  # a TIFF does not say
     app.settings = config.from_dict(s)
@@ -481,7 +481,7 @@ def test_estimate_per_channel_when_the_channels_differ(tmp_path, monkeypatch):
     s["foci_general"].update(deconvolve=True, microscope="widefield")
     app.settings = config.from_dict(s)
     calls = iter([42, 14, 42, 38])
-    monkeypatch.setattr(dv, "estimate_iterations", lambda stack, k: {"best": next(calls), "stopped_at": 200, "where": "processor"})
+    monkeypatch.setattr(dv, "estimate_iterations", lambda stack, k: {"best": next(calls), "stopped_at": 200, "where": "CPU processor"})
     r = app.estimate_iterations({"path": app.images[0].id, "t": 0})
     assert r["per_channel"] and [c["iterations"] for c in r["channels"]] == [40, 15] and r["iterations"] == 30
     # close together: one number for all

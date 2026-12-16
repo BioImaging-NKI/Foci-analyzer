@@ -7,8 +7,9 @@ from collections import OrderedDict
 
 import numpy as np
 
-from .analysis import edf
+from .analysis import edf_once
 from .io import ImageInfo, read_image
+from .stages import KeyLocks
 
 
 def downsample(plane: np.ndarray, level: int) -> np.ndarray:
@@ -26,6 +27,8 @@ def downsample(plane: np.ndarray, level: int) -> np.ndarray:
 def to_uint16(plane: np.ndarray) -> np.ndarray:
     if plane.dtype == np.uint16:
         return plane
+    if plane.dtype.kind in "ub" and plane.dtype.itemsize <= 2:  # whole numbers that fit
+        return plane.astype(np.uint16)
     return np.clip(np.rint(plane), 0, 65535).astype(np.uint16)
 
 
@@ -38,25 +41,38 @@ class OpenImage:
             if top > 65535 or (data.dtype.kind == "f" and 0 < top < 256):
                 self.scale = 60000.0 / top
         self._planes: dict[tuple, np.ndarray] = {}
-        self._lock = threading.Lock()
+        self._making = KeyLocks()
 
-    def plane(self, t: int, c: int, z: int | str | None, level: int = 0) -> np.ndarray:
+    def has(self, t: int, c: int, z: int | str | None) -> bool:
+        """Whether this plane is made already."""
+        return (t, c, z, 0) in self._planes
+
+    def plane(self, t: int, c: int, z: int | str | None, level: int = 0, progress=None) -> np.ndarray:
         """Channel c (0-based) of frame t as 16-bit: slice z, the max projection when z is None, or the
-        projection "edf" or "sum" (the sum is shown divided by the number of slices, to keep its brightness)."""
+        projection "edf" or "sum" (the sum is shown divided by the number of slices, to keep its brightness).
+        progress(done, total): for "edf", which takes a few seconds for a large stack."""
         key = (t, c, z, level)
-        with self._lock:
-            if key not in self._planes:
+        if key in self._planes:
+            return self._planes[key]
+        if level:  # every level from the same plane, which is made once
+            plane = to_uint16(downsample(self.plane(t, c, z, 0, progress), level))
+        else:
+            with self._making(key):  # the tiles of a view are asked side by side: the first makes it, the others wait
+                if key in self._planes:
+                    return self._planes[key]
                 stack = self.data[t, c]
                 if z is None:
                     full = stack.max(axis=0)
                 elif z == "edf":
-                    full = edf(stack)[0]
+                    full = edf_once(stack, progress)[0]
                 elif z == "sum":
                     full = stack.mean(axis=0, dtype=np.float32)
                 else:
                     full = stack[z]
-                self._planes[key] = to_uint16(downsample(full, level) * self.scale if self.scale != 1.0 else downsample(full, level))
-            return self._planes[key]
+                plane = to_uint16(full * self.scale if self.scale != 1.0 else full)
+                self._planes[key] = plane
+        self._planes[key] = plane
+        return plane
 
     def display_range(self, c: int) -> tuple[int, int]:
         """A contrast range for channel c: 0.1 and 99.9 percentile of the max projection of the first frame."""

@@ -7,14 +7,20 @@ Sizes come in µm and are converted with the `Calibration`.
 from __future__ import annotations
 
 import os
+import threading
+import weakref
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from itertools import pairwise
 
 import numpy as np
 from scipy import ndimage as ndi
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
 from scipy.spatial import cKDTree
 from skimage import filters, morphology, segmentation
+
+from . import gpu
 
 FWHM = 2.3548  # full width at half maximum of a Gaussian, in sigmas
 
@@ -31,7 +37,7 @@ class Calibration:
 
 
 # ---------------------------------------------------------------- projections
-def edf(stack: np.ndarray) -> np.ndarray:
+def edf(stack: np.ndarray, progress=None) -> np.ndarray:
     """Extended depth of focus: for every pixel the slice where the image is sharpest.
 
     Where the image has detail (nuclei, foci) that is the sharpest slice right there. Where it has none (the
@@ -40,22 +46,68 @@ def edf(stack: np.ndarray) -> np.ndarray:
     slice follows the detail nearby instead: the slices are averaged, weighted by how much sharper the sharpest
     slice is than the others, over a small area and over a large one (a fiftieth of the image), and the small one
     counts where the detail is."""
-    s = stack.astype(np.float32)
-    sharp = np.stack([ndi.gaussian_filter(np.abs(ndi.laplace(ndi.gaussian_filter(p, 1.0))), 3.0) for p in s])
-    best = sharp.argmax(0).astype(np.float32)
-    w = (sharp.max(0) - np.median(sharp, 0)) ** 2  # how clearly one slice is the sharpest
-    near = ndi.gaussian_filter(w, 2.0)
+    if stack.shape[0] == 1:
+        return stack.astype(np.float32)
+    s = stack
+    made = gpu.run("edf", {"img": s}, {}, progress=None if progress is None else lambda n, of, _: progress(n, of))
+    best, w = (made["best"], made["w"]) if made else _sharpest(s, progress)
     big = max(s.shape[1:]) / 50
-    local = ndi.gaussian_filter(w * best, 2.0) / np.maximum(near, 1e-30)
-    wide = ndi.gaussian_filter(w * best, big) / np.maximum(ndi.gaussian_filter(w, big), 1e-30)
+    near, local = _smooth(w, 2.0), _smooth(w * best, 2.0)
+    wide, wide_w = _smooth(w * best, big), _smooth(w, big)
+    local /= np.maximum(near, 1e-30)
+    wide /= np.maximum(wide_w, 1e-30)
     k = max(float(np.percentile(near, 97)), 1e-30)
     a = near / (near + k)  # the detail: the small area counts
     z = np.clip(np.rint(a * local + (1 - a) * wide), 0, s.shape[0] - 1).astype(np.intp)
-    return np.take_along_axis(s, z[None], 0)
+    return np.take_along_axis(s, z[None], 0).astype(np.float32)
 
 
-def project(stack: np.ndarray, how: str) -> np.ndarray:
-    """A stack as it is ("3D") or as one plane; the result is float32 with Z first."""
+def _sharpest(s: np.ndarray, progress=None) -> tuple[np.ndarray, np.ndarray]:
+    """Per pixel the sharpest slice of a stack, and how clearly it is that one (filters_core.edf_choice is the same
+    on the graphics card)."""
+    _, rows, cols = s.shape
+    best, w = np.empty((rows, cols), np.float32), np.empty((rows, cols), np.float32)
+
+    def sharpest(lo, hi, a, e):
+        part = np.empty((s.shape[0], e - a, cols), np.float32)
+        for z in range(s.shape[0]):
+            p = np.abs(ndi.laplace(ndi.gaussian_filter(s[z, lo:hi].astype(np.float32), 1.0)))
+            part[z] = ndi.gaussian_filter(p, 3.0)[a - lo:e - lo]
+        best[a:e] = part.argmax(0)
+        w[a:e] = (part.max(0) - np.median(part, 0)) ** 2  # how clearly one slice is the sharpest
+
+    _by_rows(s.shape, _reach(1.0) + 1 + _reach(3.0), sharpest, progress)
+    return best, w
+
+
+_made: dict = {}  # projections made before, by the stack they are of: the viewer and the analysis ask for the same ones
+_made_lock = threading.Lock()
+
+
+def edf_once(stack: np.ndarray, progress=None) -> np.ndarray:
+    """`edf`, made once for the same stack in memory (as long as that is there; its pixels must not change)."""
+    owner = stack
+    while isinstance(owner.base, np.ndarray):
+        owner = owner.base
+    key = (id(owner), stack.__array_interface__["data"][0], stack.shape, stack.strides, stack.dtype.str)
+    with _made_lock:
+        for k in [k for k, (ref, _) in _made.items() if ref() is None]:
+            del _made[k]
+        have = _made.get(key)
+    if have and have[0]() is owner:
+        return have[1]
+    out = edf(stack, progress)
+    out.flags.writeable = False
+    with _made_lock:
+        _made[key] = (weakref.ref(owner), out)
+        while len(_made) > 24:
+            del _made[next(iter(_made))]
+    return out
+
+
+def project(stack: np.ndarray, how: str, progress=None) -> np.ndarray:
+    """A stack as it is ("3D") or as one plane; the result is float32 with Z first. progress(done, total): for the
+    extended depth of focus, which takes a few seconds for a large stack."""
     if how == "3D" or stack.shape[0] == 1:
         return stack.astype(np.float32, copy=False)
     if how == "max projection":
@@ -63,7 +115,7 @@ def project(stack: np.ndarray, how: str) -> np.ndarray:
     if how == "sum projection":
         return stack.sum(0, dtype=np.float32)[None]
     if how == "extended depth of focus":
-        return edf(stack)
+        return edf_once(stack, progress)
     raise ValueError(f"unknown projection '{how}'")
 
 
@@ -256,6 +308,53 @@ def together(*jobs):
     return [jobs[0](), *(f.result() for f in futures)]
 
 
+def _by_rows(shape: tuple, margin: int, job, progress=None) -> None:
+    """job(lo, hi, a, e) for strips of rows (Y) a..e of an image (Z, Y, X), side by side on all processor cores;
+    lo..hi is the strip with `margin` rows more on both sides (as far as the image goes), what a filter that reaches
+    that far needs to give the same result as on the whole image. Strips also fit in the cache of the processor,
+    which the planes of a large stack do not. progress(done, total): after every strip."""
+    rows = shape[1]
+    parts = 1 if int(np.prod(shape)) < 1_000_000 else max(1, min(_strips._max_workers, rows // max(16, 2 * margin)))
+    edges = np.unique(np.linspace(0, rows, parts + 1).astype(int))
+    if len(edges) == 2:
+        job(0, rows, 0, rows)
+        return
+    done = _strips.map(lambda ae: job(max(0, ae[0] - margin), min(rows, ae[1] + margin), *ae), pairwise(edges))
+    for n, _ in enumerate(done, start=1):
+        if progress is not None:
+            progress(n, len(edges) - 1)
+
+
+def _filtered(img: np.ndarray, margin: int, f) -> np.ndarray:
+    """f(img) for a filter f that reaches at most `margin` rows, in strips (see _by_rows)."""
+    out = np.empty(img.shape, np.float32)
+
+    def strip(lo, hi, a, e):
+        out[:, a:e] = f(img[:, lo:hi])[:, a - lo:e - lo]
+
+    _by_rows(img.shape, margin, strip)
+    return out
+
+
+def _smooth(plane: np.ndarray, sigma: float) -> np.ndarray:
+    """ndi.gaussian_filter of a plane (Y, X), one direction after the other, each in strips along the other: for a
+    filter so wide that strips with a margin would not help."""
+    for _ in range(2):
+        out = np.empty(plane.shape[::-1], np.float32)  # each time along the rows, then turned
+
+        def strip(lo, hi, a, e, p=plane, out=out):
+            out[:, a:e] = ndi.gaussian_filter1d(p[a:e], sigma, axis=1).T
+
+        _by_rows((1, plane.shape[0], plane.shape[1]), 0, strip)
+        plane = out
+    return plane
+
+
+def _reach(sigma: float) -> int:
+    """How many pixels a Gaussian filter of scipy looks to each side."""
+    return int(4 * sigma + 0.5)
+
+
 def sigma_px(size: float, cal: Calibration, slices: int, z_elongation: float) -> tuple[float, float, float]:
     """The Gaussian sigma of a focus with this diameter (its FWHM), per axis in pixels."""
     s = size / FWHM
@@ -286,32 +385,34 @@ def spot_filter(img: np.ndarray, sigma: tuple[float, float, float], method: str)
     wavelet: product of two neighboring à trous wavelet planes, which suppresses noise that is in one
     plane only (Olivo-Marin 2002).
     """
+    made = gpu.run("spot", {"img": img}, {"sigma": [float(s) for s in sigma], "method": method})
+    if made:
+        return made["img"]
     img = img.astype(np.float32, copy=False)
     if method == "DoG":
         a, b = (tuple(0.8 * s for s in sigma), tuple(1.28 * s for s in sigma))
-        ga, gb = together(lambda: ndi.gaussian_filter(img, a), lambda: ndi.gaussian_filter(img, b))
-        ga -= gb
-        return ga
+        return _filtered(img, _reach(b[1]), lambda p: ndi.gaussian_filter(p, a) - ndi.gaussian_filter(p, b))
     if method == "LoG":
-        def second(axis):
-            order = [0, 0, 0]
-            order[axis] = 2
-            return lambda: sigma[axis] ** 2 * ndi.gaussian_filter(img, sigma, order=order)
-
-        # a thinner axis has no second derivative worth using
-        parts = together(*(second(axis) for axis, s in enumerate(sigma) if s >= 0.3 or axis > 0))
-        out = -parts[0]
-        for part in parts[1:]:
-            out -= part
-        return out
+        def log(p):
+            out = np.zeros(p.shape, np.float32)
+            for axis, s in enumerate(sigma):
+                if s >= 0.3 or axis > 0:  # a thinner axis has no second derivative worth using
+                    order = [0, 0, 0]
+                    order[axis] = 2
+                    out -= s ** 2 * ndi.gaussian_filter(p, sigma, order=order)
+            return out
+        return _filtered(img, _reach(sigma[1]), log)
     if method == "wavelet":
         j = max(1, round(float(np.log2(max(2 * sigma[1], 1.0)))))
-        planes = _atrous(img, j + 1, in_z=sigma[0] >= 0.5)
-        # Signed: positive only where both planes are positive (a focus), negative elsewhere. Keeping the
-        # negative side gives the noise estimate the typical size of the product in places without foci.
-        a, b = planes[j - 1], planes[j]
-        mag = np.sqrt(np.abs(a * b))
-        return np.where((a > 0) & (b > 0), mag, -mag)
+
+        def wavelet(p):
+            planes = _atrous(p, j + 1, in_z=sigma[0] >= 0.5)
+            # Signed: positive only where both planes are positive (a focus), negative elsewhere. Keeping the
+            # negative side gives the noise estimate the typical size of the product in places without foci.
+            a, b = planes[j - 1], planes[j]
+            mag = np.sqrt(np.abs(a * b))
+            return np.where((a > 0) & (b > 0), mag, -mag)
+        return _filtered(img, 2 * (2 ** (j + 1) - 1), wavelet)
     raise ValueError(f"unknown filter '{method}'")
 
 
@@ -351,9 +452,22 @@ def _mixed_yx(G: np.ndarray) -> np.ndarray:
 def _bin_xy(img: np.ndarray, b: int) -> np.ndarray:
     """The mean of b × b blocks in XY (the last rows and columns repeated to fill the blocks)."""
     z, y, x = img.shape
-    yp, xp = -(-y // b) * b, -(-x // b) * b
-    p = np.pad(img, ((0, 0), (0, yp - y), (0, xp - x)), mode="edge")
-    return p.reshape(z, yp // b, b, xp // b, b).mean((2, 4), dtype=np.float32)
+    yp, xp = -(-y // b), -(-x // b)
+    out = np.empty((z, yp, xp), np.float32)
+
+    def strip(lo, hi, a, e):  # in binned rows
+        p = np.pad(img[:, a * b:min(e * b, y)], ((0, 0), (0, max(0, e * b - y)), (0, xp * b - x)), mode="edge")
+        rows = p[:, 0::b].astype(np.float32)  # first the rows of a block, then its columns
+        for i in range(1, b):
+            rows += p[:, i::b]
+        total = rows[:, :, 0::b].copy()
+        for i in range(1, b):
+            total += rows[:, :, i::b]
+        out[:, a:e] = total / (b * b)
+
+    edges = np.unique(np.linspace(0, yp, 1 + (1 if img.size < 1_000_000 else min(yp, 2 * _strips._max_workers))).astype(int))
+    list(_strips.map(lambda ae: strip(0, 0, *ae), pairwise(edges)))
+    return out
 
 
 def _linear_axis(x: np.ndarray, b: int, start: int, stop: int, axis: int) -> np.ndarray:
@@ -411,17 +525,22 @@ def _log_and_roundness_block(img: np.ndarray, sigma: tuple[float, float, float])
 
 
 def roundness_map(img: np.ndarray, sigma: tuple[float, float, float]) -> np.ndarray:
-    """How round the image is around every voxel at one filter size (see `_log_and_roundness_block`), filtered
-    in strips side by side."""
+    """How round the image is around every voxel at one filter size (see `_log_and_roundness_block`)."""
+    return _log_and_roundness(img, sigma)[2]
+
+
+def _log_and_roundness(img: np.ndarray, sigma: tuple[float, float, float]):
+    """`_log_and_roundness_block` in strips side by side."""
     img = img.astype(np.float32, copy=False)
-    out = np.empty(img.shape, np.float32)
+    out = [np.empty(img.shape, np.float32) for _ in range(3)]
     rows, m = img.shape[1], int(np.ceil(4 * sigma[1])) + 2
     parts = 1 if img.size < 2_000_000 else max(1, min(4 * _strips._max_workers, rows // max(64, 8 * m)))
     edges = np.unique(np.linspace(0, rows, parts + 1).astype(int))
 
     def strip(a, e):
         lo, hi = max(0, a - m), min(rows, e + m)
-        out[:, a:e] = _log_and_roundness_block(img[:, lo:hi], sigma)[2][:, a - lo:e - lo]
+        for o, part in zip(out, _log_and_roundness_block(img[:, lo:hi], sigma), strict=True):
+            o[:, a:e] = part[:, a - lo:e - lo]
 
     list(_strips.map(lambda ab: strip(*ab), pairwise(edges)))
     return out
@@ -435,31 +554,51 @@ def multiscale_filter(img: np.ndarray, sizes: list[float], cal: Calibration, z_e
     size). Per voxel the size with the highest response in XY, the full response at that size, the index of the
     size and the roundness there; and the noise (robust SD inside the cells) of the full response per size, for
     the image and, with `per_cell`, per cell (index 0: the image value). Only the running maximum is kept."""
-    img = img.astype(np.float32, copy=False)
     inside = cells > 0
-    best = np.full(img.shape, -np.inf, np.float32)  # the XY response that chooses the size
-    response = np.zeros(img.shape, np.float32)
-    scale = np.zeros(img.shape, np.uint8)
-    roundness = np.zeros(img.shape, np.float32)
-    F = np.empty(img.shape, np.float32) if per_cell else None  # per cell: the whole response, for the noise per cell
     n = int(cells.max())
-    objs = ndi.find_objects(cells) if per_cell and n else []
-    noise_image, noise_cell = [], []
     sz = sigma_px(sizes[0], cal, img.shape[0], z_elongation)[0]
-    binned = {}
-    for k, size in enumerate(sizes):
-        sigma = (sz, *sigma_px(size, cal, img.shape[0], z_elongation)[1:])
+    sigmas = [(sz, *sigma_px(size, cal, img.shape[0], z_elongation)[1:]) for size in sizes]
+    bins = []
+    for sigma in sigmas:
         # an image pyramid: a size whose filter is wider than 4 px is filtered on an image binned b × b in XY
         # (the filter then at least 2 px), and its result enlarged again; the result is smooth at such a size,
         # and the scale-normalized response does not depend on the binning
         b = 1
         while sigma[1] / (2 * b) >= 2 and img.shape[1] // (2 * b) >= 16 and img.shape[2] // (2 * b) >= 16:
             b *= 2
+        bins.append(b)
+    # the noise of the image: from about a million voxels, inside the cells when there are any
+    count = int(np.count_nonzero(inside))
+    step = max(1, (count or img.size) // 1_000_000)
+    step = step if step <= img.shape[2] // 8 else 1
+    if not count:
+        inside = None
+    made = gpu.run("multiscale", {"img": img, "cells": cells if count else None},
+                   {"sigmas": [[float(x) for x in s] for s in sigmas], "bins": bins, "cells": n if per_cell else 0, "step": step},
+                   start=img.size > 5 * gpu.MIN_VOXELS)
+    if made:
+        whole = [robust_sd(made[f"sample{k}"]) for k in range(len(sizes))]
+        per = np.repeat(np.asarray(whole, np.float32)[:, None], n + 1, 1)
+        if "per_cell" in made:
+            there = np.isfinite(made["per_cell"]) & (made["per_cell"] > 0)
+            there[:, 0] = False  # index 0: the value of the image
+            per[there] = made["per_cell"][there]
+        return made["response"], made["scale"], made["roundness"], np.asarray(whole, np.float32), per
+    img = img.astype(np.float32, copy=False)
+    best = np.full(img.shape, -np.inf, np.float32)  # the XY response that chooses the size
+    response = np.zeros(img.shape, np.float32)
+    scale = np.zeros(img.shape, np.uint8)
+    roundness = np.zeros(img.shape, np.float32)
+    F = np.empty(img.shape, np.float32) if per_cell else None  # per cell: the whole response, for the noise per cell
+    objs = ndi.find_objects(cells) if per_cell and n else []
+    noise_image, noise_cell = [], []
+    binned = {}
+    for k, (sigma, b) in enumerate(zip(sigmas, bins, strict=True)):
         small = None
         if b > 1:
             if b not in binned:
                 binned[b] = _bin_xy(img, b)
-            small = _log_and_roundness_block(binned[b], (sigma[0], sigma[1] / b, sigma[2] / b))
+            small = _log_and_roundness(binned[b], (sigma[0], sigma[1] / b, sigma[2] / b))
 
         samples = []
 
@@ -473,8 +612,8 @@ def multiscale_filter(img: np.ndarray, sizes: list[float], cal: Calibration, z_e
                 f, xy, rnd = (_enlarge(x, b, a, e, img.shape[2]) for x in small)
             if F is not None:
                 F[:, a:e] = f
-            inner = inside[:, a:e]
-            samples.append(f[inner][::8] if inner.any() else f.ravel()[::64])  # for the noise of the image
+            some = f[:, :, ::step]
+            samples.append(some.ravel() if inside is None else some[inside[:, a:e, ::step]])
             up = xy > best[:, a:e]
             best[:, a:e][up] = xy[up]
             response[:, a:e][up] = f[up]
@@ -545,8 +684,12 @@ def multiscale_candidates(F, sigma, sizes, scale, roundness, n_img, n_cell, cell
 def background(img: np.ndarray, sigma: tuple[float, float, float]) -> np.ndarray:
     """The image without its foci: a gray opening (in XY) with a window three focus diameters wide."""
     k = 2 * int(np.ceil(1.5 * FWHM * sigma[1])) + 1
-    sm = ndi.gaussian_filter(img.astype(np.float32, copy=False), (0, 0.5 * sigma[1], 0.5 * sigma[1]))
-    return ndi.grey_opening(sm, size=(1, k, k))
+    made = gpu.run("background", {"img": img}, {"sigma": [float(s) for s in sigma], "window": k, "bin": 1})
+    if made:
+        return made["img"]
+    s = (0, 0.5 * sigma[1], 0.5 * sigma[1])
+    return _filtered(img, _reach(s[1]) + 2 * (k // 2 + 1),
+                     lambda p: ndi.grey_opening(ndi.gaussian_filter(p.astype(np.float32, copy=False), s), size=(1, k, k)))
 
 
 def background_large(img: np.ndarray, sigma: tuple[float, float, float]) -> np.ndarray:
@@ -559,7 +702,12 @@ def background_large(img: np.ndarray, sigma: tuple[float, float, float]) -> np.n
         b *= 2
     if b == 1:
         return background(img, sigma)
-    small = background(_bin_xy(img.astype(np.float32, copy=False), b), (sigma[0], sigma[1] / b, sigma[2] / b))
+    fine = (sigma[0], sigma[1] / b, sigma[2] / b)
+    made = gpu.run("background", {"img": img}, {"sigma": [float(s) for s in fine], "bin": b,
+                                                "window": 2 * int(np.ceil(1.5 * FWHM * fine[1])) + 1})
+    if made:
+        return made["img"]
+    small = background(_bin_xy(img, b), fine)
     out = np.empty(img.shape, np.float32)
     rows = img.shape[1]
     edges = np.unique(np.r_[np.arange(0, rows, max(64, rows // (2 * _strips._max_workers))), rows])
@@ -603,19 +751,48 @@ def find_candidates(S: np.ndarray, sigma: tuple[float, float, float], floor: flo
                     inside_only: bool, limit: int = 200_000):
     """Local maxima of S above `floor`: positions (n, 3: z, y, x), heights and cell numbers, highest first."""
     size = tuple(2 * max(1, round(s)) + 1 if s > 0 else 1 for s in sigma)
-    peaks = (S == ndi.maximum_filter(S, size=size)) & (S >= floor)
-    if inside_only:
-        peaks &= cellmap > 0
-    lab, n = ndi.label(peaks)  # a plateau is one candidate
-    if n == 0:
+    found: list[np.ndarray] = []
+    Y, X = S.shape[1:]
+
+    def strip(lo, hi, a, e):
+        s = S[:, a:e]
+        ok = s >= floor
+        if inside_only:
+            ok &= cellmap[:, a:e] > 0
+        if ok.any():
+            ok &= s == ndi.maximum_filter(S[:, lo:hi], size=size)[:, a - lo:e - lo]
+            z, y, x = np.nonzero(ok)
+            found.append((z * Y + y + a) * X + x)
+
+    _by_rows(S.shape, size[1] // 2 + 1, strip)
+    at = np.sort(np.concatenate(found)) if found else np.zeros(0, np.int64)
+    if at.size == 0:
         return np.zeros((0, 3), np.int32), np.zeros(0, np.float32), np.zeros(0, np.int32)
-    where = np.nonzero(peaks)
-    _, first = np.unique(lab[where], return_index=True)
-    pos = np.column_stack([w[first] for w in where]).astype(np.int32)
+    at = at[_first_of_plateau(at, Y, X)]  # a plateau is one candidate
+    pos = np.column_stack([at // (Y * X), at // X % Y, at % X]).astype(np.int32)
     height = S[pos[:, 0], pos[:, 1], pos[:, 2]].astype(np.float32)
     order = np.argsort(-height)[:limit]
     pos, height = pos[order], height[order]
     return pos, height, cellmap[pos[:, 0], pos[:, 1], pos[:, 2]].astype(np.int32)
+
+
+def _first_of_plateau(at: np.ndarray, Y: int, X: int) -> np.ndarray:
+    """Which of the voxels `at` (sorted positions in a stack with planes of Y × X) are the first of a group of voxels
+    that touch (by a face)."""
+    pairs = []
+    for step, ok in ((1, at % X < X - 1), (X, at // X % Y < Y - 1), (X * Y, None)):
+        i = np.searchsorted(at, at + step)
+        hit = (i < at.size) & (at[np.minimum(i, at.size - 1)] == at + step)
+        if ok is not None:
+            hit &= ok
+        pairs.append(np.stack([np.flatnonzero(hit), i[hit]]))
+    a, b = np.concatenate(pairs, axis=1)
+    if a.size == 0:
+        return np.arange(at.size)
+    n, lab = connected_components(coo_matrix((np.ones(a.size, np.int8), (a, b)), (at.size, at.size)), directed=False)
+    first = np.full(n, at.size)
+    np.minimum.at(first, lab, np.arange(at.size))
+    return np.sort(first)
 
 
 def foci_extents(S: np.ndarray, pos: np.ndarray, accept: np.ndarray, cells: np.ndarray, cellmap: np.ndarray,
@@ -633,25 +810,47 @@ def foci_extents(S: np.ndarray, pos: np.ndarray, accept: np.ndarray, cells: np.n
     p = pos[keep]
     seed = (p[:, 0], p[:, 1], p[:, 2])
     height = np.maximum(S[seed], 1e-6)
-    ids = np.arange(1, keep.size + 1, dtype=np.int32)
-    markers = np.zeros(S.shape, np.int32)
-    markers[seed] = ids
+    of_cell = cells[keep]
     lowest = max(level, 0.5 * float(height.min())) if half else level
-    lab = segmentation.watershed(-S, markers, mask=(S >= lowest) | (markers > 0))
-    m = lab > 0
-    li = lab[m]
-    ok = np.ones(li.size, bool)
-    if half:
-        ok &= S[m] >= 0.5 * height[li - 1]
-    cm = cellmap[m]
-    ok &= cm == cells[keep][li - 1]
-    lab[m] = np.where(ok, li, 0)
-    lab[seed] = ids  # the peak itself always belongs to the focus
-    count = np.bincount(lab.ravel(), minlength=keep.size + 1)[1:]
+    mask = np.empty(S.shape, bool)
+    _by_rows(S.shape, 0, lambda lo, hi, a, e: np.greater_equal(S[:, a:e], lowest, out=mask[:, a:e]))
+    mask[seed] = True
+    # groups of voxels that touch do not influence each other: each with a seed in it by itself, in its own box,
+    # side by side (the same result as for the whole image, in a fraction of the time)
+    group, _ = ndi.label(mask)
+    boxes = ndi.find_objects(group)
+    at_seed = group[seed]
+    order = np.argsort(at_seed, kind="stable")  # within a group in the order of the seeds
+    starts = np.flatnonzero(np.r_[True, np.diff(at_seed[order]) > 0])
+
+    def grow(ids):  # the foci (index in `keep`) of one group
+        g = int(at_seed[ids[0]])
+        sl = boxes[g - 1]
+        s, inside = S[sl], group[sl] == g
+        if ids.size == 1:
+            lab = np.where(inside, ids[0] + 1, 0)
+        else:
+            markers = np.zeros(s.shape, np.int32)
+            markers[tuple(q[ids] - x.start for q, x in zip(seed, sl))] = ids + 1
+            lab = segmentation.watershed(-s, markers, mask=inside)
+        m = lab > 0
+        li = lab[m]
+        ok = cellmap[sl][m] == of_cell[li - 1]
+        if half:
+            ok &= s[m] >= 0.5 * height[li - 1]
+        where = tuple(w[ok] + x.start for w, x in zip(np.nonzero(m), sl))
+        labels[where] = li[ok]
+
+    list(_strips.map(grow, np.split(order, starts[1:]), chunksize=8))
+    labels[seed] = np.arange(1, keep.size + 1)  # the peak itself always belongs to the focus
+    where = np.nonzero(labels)
+    li = labels[where]
+    count = np.bincount(li, minlength=keep.size + 1)[1:]
     good = (count >= min_size) & (count <= max_size)
     lut = np.zeros(keep.size + 1, np.int32)
     lut[1:][good] = np.arange(1, int(good.sum()) + 1)
-    return lut[lab], keep[good]
+    labels[where] = lut[li]
+    return labels, keep[good]
 
 
 # ---------------------------------------------------------------- measurements
@@ -682,9 +881,22 @@ def cell_signal(raw: np.ndarray, cellmap: np.ndarray) -> np.ndarray:
     """Per cell 0..n the intensity of `raw` inside it above the background outside the cells (the median there; the
     1st percentile of the image when the cells fill it): the whole of the cell's signal, for the fraction in foci."""
     n = int(cellmap.max())
-    outside = raw[cellmap == 0]
-    b0 = float(np.median(outside)) if outside.size >= 100 else float(np.percentile(raw, 1))
-    return per_label(cellmap, raw.astype(np.float64, copy=False), n) - b0 * per_label(cellmap, None, n)
+    outside: list = []
+    sums: list = []
+
+    def strip(lo, hi, a, e):
+        r, c = raw[:, a:e], cellmap[:, a:e]
+        inside = c > 0
+        outside.append(r[~inside])
+        li = c[inside]
+        sums.append((np.bincount(li, weights=r[inside], minlength=n + 1), np.bincount(li, minlength=n + 1)))
+
+    _by_rows(raw.shape, 0, strip)
+    out = np.concatenate(outside)
+    b0 = float(np.median(out)) if out.size >= 100 else float(np.percentile(raw, 1))
+    total, count = sum(s for s, _ in sums), sum(k for _, k in sums)
+    total[0], count[0] = out.sum(dtype=np.float64), out.size
+    return total - b0 * count
 
 
 def per_label(labels: np.ndarray, values: np.ndarray | None, n: int) -> np.ndarray:

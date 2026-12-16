@@ -25,7 +25,7 @@ The nuclei channel, or the cell channel when one is set, is segmented:
   map.
 - **labels from file**: label images made elsewhere, with the name of the image.
 
-*Segment in* `2D` segments the maximum projection; the outlines hold for every slice. `3D` segments the
+*Segment in* `2D` segments the maximum projection, or the extended depth of focus (*Projection to segment*); the outlines hold for every slice. `3D` segments the
 stack: Cellpose in real 3D for stacks of 20 slices or more; on thinner stacks, and always with StarDist and
 InstanSeg, every slice is segmented and objects in neighboring slices are linked when they overlap by at
 least half of the smaller one ("2.5D").
@@ -78,7 +78,8 @@ the background. See [Foci detection](../guide/foci.md#the-multi-scale-method).
 
 With **spotiflow**, the network Spotiflow finds the spots and gives each a probability; spots above
 *Spotiflow probability* inside the cells are foci, and their extents are found as in step 5. A 2D Spotiflow
-model on a stack finds the spots in the maximum projection and takes the slice of the brightest value.
+model on a stack finds the spots in the maximum projection and takes the slice of the brightest value. The image goes
+to Spotiflow as it is; a filtered image is only made afterwards, for the extents.
 
 Each focus is measured: position, size, mean and peak intensity, and the intensity summed above the local
 background (the image without its foci: a gray-value opening with a window three focus diameters wide).
@@ -115,7 +116,7 @@ noise into small spikes. Where that happens depends on the image (more photons, 
 the fixed numbers above are a compromise. **Estimate** (next to *Iterations*) measures it for the image in
 the viewer, per foci channel:
 
-1. **A part of the image.** The 384 × 384 pixels (256 × 256 on the processor) of the prepared stack with the
+1. **A part of the image.** The 384 × 384 pixels (256 × 256 on the CPU processor) of the prepared stack with the
    most signal in the maximum projection, all slices, with the PSF of that channel.
 2. **Photons.** A camera image is counts = gain × photons + offset, with Poisson noise in the photons, so the
    variance of the noise grows in a straight line with the signal: variance = gain × (mean − offset). The
@@ -150,14 +151,16 @@ Foci Analyzer avoids doing the same work twice, but only when the result would b
   it depends on, so changing a foci setting repeats only the foci steps. When you zoom in on a large image
   after the whole image (or a larger part) was deconvolved, the part in view is cut from that deconvolution
   instead of deconvolving again. Inside the part it is the same; near its edges it is better, because the
-  light from just outside the part was deconvolved too.
+  light from just outside the part was deconvolved too. An image you come back to shows the result it had; only
+  what the settings changed since then is done again. These results take at most a fixed share of the memory of
+  the computer; the images seen longest ago go first.
 - **Per image in the results folder** (`.parts`), the tables are stored with a fingerprint: the version of
   Foci Analyzer, all settings, the size and change time of the image file, the cells removed by hand, and
   whether label images or images with overlays were asked for. A stopped analysis continues with the images
   whose fingerprint still fits; anything else is analyzed again.
 - **The nuclei or cells** (`.segmentation`) are stored with a fingerprint of the image, the segmentation
   settings, and the versions of the neural networks. An analysis with other foci settings uses them instead of
-  segmenting again, which is most of the time with a neural network on the processor.
+  segmenting again, which is most of the time with a neural network on the CPU processor.
 - **An analysis grows**: images analyzed with its settings are added to it; its tables are made from all its
   images. A new analysis (with other settings) moves the latest one to `previous analyses/<its name>`, with its
   settings and what the viewer needs to show it, so it can be opened, compared with, have its settings used

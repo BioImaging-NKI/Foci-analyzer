@@ -323,13 +323,35 @@ table.cc-vals td { padding: 1px 0; word-break: break-word; }
 #results-side select { width: 100%; }
 #results-main { flex: 1; min-width: 0; }
 #results-main .card { max-width: none; }
-/* the graphs: a grid of small ones; a click enlarges one over the whole width, with its settings */
-.graphs { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 12px; margin-bottom: 14px; }
+/* the graphs: small ones, and above them, always at the same place, the chosen one with its settings beside it */
+.graphs { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; margin-bottom: 12px; }
+#big-graph { margin-bottom: 12px; scroll-margin-top: 60px; }
+#big-graph > .card { margin: 0; }
+.gp-body { display: flex; gap: 14px; align-items: flex-start; }
+.gp-body .gp-plot { flex: 1; min-width: 0; }
+.gp-body .gp-controls { width: 270px; flex: none; margin: 4px 0 0; }
+.gp-body .gp-controls .gp-row > label:has(select) { display: flex; width: calc(100% - 36px); }
+.gp-body .gp-controls .gp-row select { flex: 1; min-width: 0; max-width: none; }
+.gp-body .gp-controls .gp-row label { white-space: normal; }
+@media (max-width: 1180px) { .gp-body { flex-direction: column-reverse; align-items: stretch; } .gp-body .gp-controls { width: auto; } .gp-body .gp-plot { flex: none; } }
+/* the table: only the rows in view are there */
+.rt-bar { margin-top: 4px; gap: 8px 12px; } .rt-count { margin-left: auto; }
+.rt-box { max-height: 440px; overflow: auto; margin-top: 10px; border: 1px solid var(--line); border-radius: 8px; }
+.rt-box:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+table.rt { table-layout: fixed; font-size: 13px; border-collapse: separate; border-spacing: 0; }
+table.rt th { position: sticky; top: 0; z-index: 1; background: var(--panel); padding: 0; vertical-align: bottom; }
+table.rt th button { width: 100%; border: 0; background: none; color: inherit; font: inherit; text-align: inherit; padding: 6px 8px; line-height: 1.25; border-radius: 0; }
+table.rt th button:hover, table.rt th[aria-sort$="ending"] { color: var(--text); }
+.rt-dir { color: var(--accent); }
+table.rt td { height: 26px; box-sizing: border-box; padding: 0 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; position: relative; }
+table.rt td .rt-open { position: absolute; right: 4px; top: 2px; opacity: 0; background: var(--panel); }
+table.rt tr:hover .rt-open, .rt-open:focus-visible { opacity: 1; }
 .graphs > .card { margin: 0; }
 .gp { padding: 8px 10px 6px; min-width: 0; display: flex; flex-direction: column; }
 .gp:not(.big) { cursor: zoom-in; }
 .gp:not(.big):hover { border-color: var(--accent); }
-.gp.big { grid-column: 1 / -1; padding: 12px 16px 10px; }
+.gp.on { cursor: default; border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.gp.big { padding: 12px 16px 10px; }
 .gp-head { display: flex; align-items: flex-start; gap: 6px; }
 .gp-title { flex: 1; min-width: 0; font-size: 13px; line-height: 1.3; }
 .gp.big .gp-title { font-size: 14px; }
@@ -338,8 +360,8 @@ button.gp-btn { padding: 1px 8px; font-size: 12px; line-height: 1.5; white-space
 button.gp-btn.on { background: var(--view-on); border-color: var(--view-on); color: #fff; }
 button.gp-x { color: var(--muted); }
 button.gp-x:hover { color: var(--danger); border-color: var(--danger); }
-.gp-plot { height: 230px; min-width: 0; }
-.gp.big .gp-plot { height: 470px; }
+.gp-plot { height: 170px; min-width: 0; }
+.gp.big .gp-plot { height: clamp(320px, calc(100vh - 540px), 560px); }  /* the small graphs below it stay in view */
 .gp-controls { display: flex; flex-direction: column; gap: 6px; margin: 8px 0 4px; padding: 8px 10px; border-radius: 8px; background: var(--bg); font-size: 13px; }
 .gp-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
 .gp-row > .muted:first-child { min-width: 52px; }

@@ -3,7 +3,7 @@
 The point spread function (PSF) follows from the optics: the vectorial (Richards-Wolf) model of an aberration-free
 objective, for widefield, or for a confocal microscope (excitation PSF × emission PSF seen through the pinhole).
 It is integrated over the camera pixel. Richardson-Lucy (deconvolution_core.py) runs on the graphics card in the
-models environment when there is one, else on the processor.
+models environment when there is one, else on the CPU processor.
 
 The choices below come from the benchmark in tools/decon_benchmark (simulated nuclei with texture, and real
 widefield and confocal stacks):
@@ -30,7 +30,7 @@ from . import models
 MODALITIES = ("widefield", "confocal")
 ITERATIONS = {("widefield", "projection"): 40, ("widefield", "3D"): 20,
               ("confocal", "projection"): 5, ("confocal", "3D"): 5}
-NUMPY_MAX_VOXELS = 2**25  # per tile on the processor (about 2 GB of memory in all)
+NUMPY_MAX_VOXELS = 2**25  # per tile on the CPU processor (about 2 GB of memory in all)
 
 
 @dataclass(frozen=True)
@@ -242,12 +242,12 @@ def _torch_python() -> str:
 
 def deconvolve(img: np.ndarray, kernel: np.ndarray, iterations: int, engine: str = "auto",
                stop=None, progress=None) -> tuple[np.ndarray, str]:
-    """The deconvolved image (Z, Y, X; float32) and where it ran ("graphics card (cuda)", "processor", ...).
+    """The deconvolved image (Z, Y, X; float32) and where it ran ("graphics card (cuda)", "CPU processor", ...).
 
     engine: "auto" (the models environment when it has PyTorch, else numpy), "torch" or "numpy". stop: asked
     during the computation; True stops it (stages.Canceled). progress(done, total, text): after every iteration. Cancel in the window also ends the models process:
-    that stops the computation on the graphics card, and is not a reason to start again on the processor. A crash
-    of that process is: PyTorch 2.15 for the processor sometimes crashes in its Fourier transform on Windows."""
+    that stops the computation on the graphics card, and is not a reason to start again on the CPU processor. A crash
+    of that process is: PyTorch 2.15 for the CPU processor sometimes crashes in its Fourier transform on Windows."""
     from .stages import Canceled
     img = np.asarray(img, np.float32)
     bg = background(img)
@@ -257,19 +257,19 @@ def deconvolve(img: np.ndarray, kernel: np.ndarray, iterations: int, engine: str
             out, info = models.worker(python=py).call("deconvolve", {"img": img, "psf": kernel},
                                                       {"iterations": int(iterations), "background": bg}, progress)
             dev = info.get("device", "")
-            where = {"cuda": "graphics card", "mps": "graphics chip"}.get(dev, "processor")
+            where = {"cuda": "graphics card", "mps": "graphics chip"}.get(dev, "CPU processor")
             return out["img"], f"{where} (PyTorch)"
         except ValueError as e:
             if (stop is not None and stop()) or "process stopped" in str(e):
                 raise Canceled("stopped") from None
             if engine == "torch":
                 raise
-            print(f"deconvolution in the models environment failed, now on the processor: {e}", file=sys.stderr)
+            print(f"deconvolution in the models environment failed, now on the CPU processor: {e}", file=sys.stderr)
     try:
         out = core.deconvolve(img, kernel, iterations, bg, core.NumpyBackend(), NUMPY_MAX_VOXELS, progress, stop)
     except core.Canceled:
         raise Canceled("stopped") from None
-    return out, "processor"
+    return out, "CPU processor"
 
 
 # ---------------------------------------------------------------- the number of iterations
@@ -306,7 +306,7 @@ def estimate_iterations(stack: np.ndarray, kernel: np.ndarray, stop=None, progre
         try:
             out, info = models.worker(python=py).call("best_iterations", {"img": part, "psf": kernel},
                                                       {"max_iterations": 200, "patience": 30}, progress)
-            where = {"cuda": "graphics card", "mps": "graphics chip"}.get(info.get("device", ""), "processor")
+            where = {"cuda": "graphics card", "mps": "graphics chip"}.get(info.get("device", ""), "CPU processor")
             curve = out["curve"]
             return {"best": int(info["best"]), "stopped_at": len(curve), "gain": info["gain"],
                     "offset": info["offset"], "photons": info["photons"], "where": f"{where} (PyTorch)",
@@ -316,7 +316,7 @@ def estimate_iterations(stack: np.ndarray, kernel: np.ndarray, stop=None, progre
                 raise Canceled("stopped") from None
             if "noise" in str(e) or "too few pixels" in str(e):
                 raise
-            print(f"the estimate in the models environment failed, now on the processor: {e}", file=sys.stderr)
+            print(f"the estimate in the models environment failed, now on the CPU processor: {e}", file=sys.stderr)
             part = part[:, :ESTIMATE_PART["numpy"], :ESTIMATE_PART["numpy"]]
     try:
         r = core.best_iterations(part, kernel, core.NumpyBackend(), 200, 30, stop=stop,
@@ -324,4 +324,4 @@ def estimate_iterations(stack: np.ndarray, kernel: np.ndarray, stop=None, progre
     except core.Canceled:
         raise Canceled("stopped") from None
     return {"best": r["best"], "stopped_at": len(r["curve"]), "gain": r["gain"], "offset": r["offset"],
-            "photons": r["photons"], "where": "processor", "part": [y0, x0, part.shape[1], part.shape[2]]}
+            "photons": r["photons"], "where": "CPU processor", "part": [y0, x0, part.shape[1], part.shape[2]]}

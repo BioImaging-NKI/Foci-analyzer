@@ -406,13 +406,13 @@ begin
   if HasGpu then
     Torch := 'PyTorch for the NVIDIA graphics card (' + GB(TorchSize) + ')'
   else
-    Torch := 'PyTorch for the processor (' + GB(TorchSize) + '; no NVIDIA graphics card found)';
+    Torch := 'PyTorch for the CPU processor (' + GB(TorchSize) + '; no NVIDIA graphics card found)';
 
   NetPage := CreateInputOptionPage(wpSelectTasks, 'Neural networks',
     'Which networks should be installed?',
     'Foci Analyzer works without them (threshold segmentation, watershed foci), but they find nuclei and foci ' +
     'better. Cellpose 3, InstanSeg, Spotiflow and Trackastra share one ' + Torch + '; Cellpose 4 has its own. ' +
-    'StarDist runs on the processor. Networks you leave unticked can be taken from a Python environment of your ' +
+    'StarDist runs on the CPU processor. Networks you leave unticked can be taken from a Python environment of your ' +
     'own on the next page, or added later.', False, False);
   NetPage.Add('StarDist: nuclei, fast and robust (recommended) - ' + GB(Sizes[0]));
   NetPage.Add('Cellpose 3: nuclei or whole cells, also in 3D - ' + GB(Sizes[1]) + ' + PyTorch');

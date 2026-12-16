@@ -17,7 +17,7 @@ def fixed_titles():
     html = (STATIC / "app.html").read_text(encoding="utf-8")
     for t in re.findall(r'title="([^"]*)"', html):
         yield "app.html", t
-    for name in ("app.js", "results.js", "viewer.js", "util.js"):
+    for name in ("app.js", "results.js", "viewer.js", "util.js", "table.js"):
         js = (STATIC / name).read_text(encoding="utf-8")
         for t in re.findall(r'title: "((?:[^"\\]|\\.)*)"', js):
             yield name, t
@@ -31,6 +31,6 @@ def test_hover_texts_are_short():
 
 
 def test_no_browser_boxes():
-    for name in ("app.js", "results.js", "viewer.js"):
+    for name in ("app.js", "results.js", "viewer.js", "table.js"):
         js = (STATIC / name).read_text(encoding="utf-8")
         assert not re.search(r"(?<![\w.])(alert|confirm|prompt)\(", js), f"{name}: use ask, choose or askText (util.js)"

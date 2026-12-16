@@ -586,7 +586,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--networks", help=f"comma-separated: {','.join(NETWORKS)}; 'all' or 'none'")
     p.add_argument("--own", action="append", default=[], metavar="NETWORK=PYTHON",
                    help="use this network from another environment (its python); may be repeated")
-    p.add_argument("--device", choices=["auto", "gpu", "cpu"], default="auto", help="PyTorch for the NVIDIA card or the processor")
+    p.add_argument("--device", choices=["auto", "gpu", "cpu"], default="auto", help="PyTorch for the NVIDIA card or the CPU processor")
     p.add_argument("--home", default=os.environ.get("FOCI_ANALYZER_HOME") or str(Path.home() / ".foci_analyzer"),
                    help="the user's Foci Analyzer folder (for program.json)")
     p.add_argument("--networks-only", action="store_true", help="only install the networks (the program is there already)")
@@ -721,7 +721,7 @@ def main(argv: list[str] | None = None) -> None:
 
     if torch_nets:
         where = ("the Apple graphics chip (MPS) where it can" if MAC else
-                 "the NVIDIA graphics card" if gpu else "the processor (no NVIDIA graphics card found)")
+                 "the NVIDIA graphics card" if gpu else "the CPU processor (no NVIDIA graphics card found)")
         next_step(f"PyTorch networks ({', '.join(torch_nets)}), running on {where}; this takes a while",
                   "PyTorch and " + ", ".join(n.capitalize() for n in torch_nets))
         torch_env(target / "models-env", [pkg for n in torch_nets for pkg in PACKAGES[n]], torch_nets)
@@ -732,7 +732,7 @@ def main(argv: list[str] | None = None) -> None:
 
     if "stardist" in wanted:
         gpu_tf = not WINDOWS and not MAC and nvidia() and args.device != "cpu"
-        next_step("StarDist (TensorFlow" + (", NVIDIA graphics card)" if gpu_tf else ", processor)"), "StarDist (TensorFlow)")
+        next_step("StarDist (TensorFlow" + (", NVIDIA graphics card)" if gpu_tf else ", CPU processor)"), "StarDist (TensorFlow)")
         senv = target / "stardist-env"
         venv(args.uv, senv, "3.11", env)
         tf = "tensorflow[and-cuda]==2.15.1" if gpu_tf else "tensorflow==2.15.1"

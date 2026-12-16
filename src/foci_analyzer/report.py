@@ -5,7 +5,7 @@ the window was given. It is kept across starts, so a report made after a restart
 it is cut back to its last half when it passes 1 MB.
 
 The report is one text file for whoever helps (a person, or an AI assistant): the version, the computer (system,
-processor, memory, graphics card and driver), the networks and what they run with, the settings, the kind of
+CPU processor, memory, graphics card and driver), the networks and what they run with, the settings, the kind of
 images, and the end of the log and of the logs of the network processes and the installation. The user's
 name is left out of paths; image and folder names are not in it (only how many images of which file type).
 """
@@ -269,7 +269,7 @@ def build(app, home: Path) -> str:
     add("")
     add("## Computer")
     add(f"- System: {platform.platform()} ({platform.machine()})")
-    add(f"- Processor: {processor()}, {os.cpu_count()} logical processors")
+    add(f"- CPU processor: {processor()}, {os.cpu_count()} logical processors")
     mem = memory_gb()
     add(f"- Memory: {mem} GB" if mem else "- Memory: unknown")
     try:

@@ -132,7 +132,7 @@
       <span id="zoom-wrap" class="muted" hidden title="Zoom: 100% shows one image pixel on one screen pixel">Zoom <span id="zoom"></span></span>
       <button id="fit" title="Show the whole image (key 0)">Fit <kbd>0</kbd></button>
       <button id="zoom100" title="One image pixel on one screen pixel, around the middle of the view">100%</button>
-      <span class="help" data-help="Wheel: zoom. Ctrl + wheel: Z slice. Alt + wheel: time frame. Drag: move. Click a cell: its numbers on the right. All keys: Keys at the top. The viewer loads large images in tiles at the resolution that is needed. View changes only what the viewer shows, never the analysis. Slice: one Z slice. Max projection: the brightest value over Z; a third choice appears when the foci are detected on another projection. Raw: the image as recorded. Deconvolved: the deconvolved foci channels. Filtered: the foci channels after the filter, the image the foci are found in, as a percentage of the threshold (100 = exactly at the threshold), with a contrast of their own; with deconvolution (Detect foci on image: deconvolved) it is the deconvolved image that is filtered. Gray in italics: not there yet, a click computes it; the key R skips it."></span>
+      <span class="help" data-help="Wheel: zoom. Ctrl + wheel: Z slice. Alt + wheel: time frame. Drag: move. Click a cell: its numbers on the right. All keys: Keys at the top. The viewer loads large images in tiles at the resolution that is needed. View changes only what the viewer shows, never the analysis. Slice: one Z slice. Max projection: the brightest value over Z; a third choice appears when the foci are detected on another projection. Raw: the image as recorded. Deconvolved: the deconvolved channels, of the foci and (with Deconvolve before segmenting) of the nuclei or cells. Filtered: the foci channels after the filter, the image the foci are found in, as a percentage of the threshold (100 = exactly at the threshold), with a contrast of their own; with deconvolution (Detect foci on image: deconvolved) it is the deconvolved image that is filtered. Gray in italics: not there yet, a click computes it; the key R skips it."></span>
       </div>
     </div>
     <div id="canvas-wrap">
@@ -224,11 +224,11 @@
     <section id="results-main">
       <div id="analyses" class="card" hidden></div>
       <div id="results-banner" class="banner" hidden></div>
+      <div id="big-graph"></div>
       <div id="graphs" class="graphs"></div>
       <div class="card" id="stats-card"></div>
+      <div class="card" id="table-card" hidden></div>
       <div class="card" id="tracking-card" hidden></div>
-      <div class="card" id="images-card"></div>
-      <div class="card" id="check-card"></div>
     </section>
   </div>
 </main>
@@ -245,13 +245,13 @@
   <section class="card">
     <h2>Program <span class="help" data-help="Settings of this computer, not of an analysis (they are not saved with the analysis settings)."></span></h2>
     <div class="row">
-      <label><input type="checkbox" id="opt-gpu"> Use the graphics card for the neural networks</label>
-      <span class="help" data-help="Off: the networks run on the processor, which is slower but leaves the graphics card free, or avoids problems with a graphics card that has too little memory."></span>
+      <label><input type="checkbox" id="opt-gpu"> Use the graphics card</label>
+      <span class="help" data-help="For the neural networks, the deconvolution and the filters of large stacks. Off: these run on the CPU processor, which is slower but leaves the graphics card free, or avoids problems with a graphics card that has too little memory."></span>
     </div>
     <div class="row">
       <label for="opt-workers">Images at a time (Analyze all images)</label>
       <input type="number" id="opt-workers" min="0" max="32" step="1" placeholder="auto" style="width:70px">
-      <span class="help" data-help="How many images are analyzed side by side. Empty (auto): half the processors (at most 6), or 3 when a neural network is used. Lower it when the computer runs out of memory on large images."></span>
+      <span class="help" data-help="How many images are analyzed side by side. Empty (auto): half the CPU processors (at most 6), or 3 when a neural network is used. Lower it when the computer runs out of memory on large images."></span>
       <button id="opt-apply">Apply</button>
     </div>
     <div class="row">
@@ -282,7 +282,7 @@
     <div id="upd-info" class="muted"></div>
   </section>
   <section class="card">
-    <h2>Problem report <span class="help" data-help="When something does not work: one text file with what is needed to find out why. It holds the version of Foci Analyzer, the computer (system, processor, memory, graphics card and its driver), the networks and the versions they run with, the settings, how many images of which file type, and the end of the program log (with the errors of the last days) and of the logs of the networks and the installation. Your name is left out of the paths, and image names are not in it; read it before you send it. Nothing is sent by itself."></span></h2>
+    <h2>Problem report <span class="help" data-help="When something does not work: one text file with what is needed to find out why. It holds the version of Foci Analyzer, the computer (system, CPU processor, memory, graphics card and its driver), the networks and the versions they run with, the settings, how many images of which file type, and the end of the program log (with the errors of the last days) and of the logs of the networks and the installation. Your name is left out of the paths, and image names are not in it; read it before you send it. Nothing is sent by itself."></span></h2>
     <p class="hint">Something does not work? Save a report and send it to whoever helps you, or attach it to an issue on GitHub. You can also give it to an AI assistant with what you did and what went wrong.</p>
     <div class="row">
       <button id="report-save">Save report…</button>

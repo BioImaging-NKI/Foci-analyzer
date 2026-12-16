@@ -47,14 +47,20 @@ class NumpyBackend:
     def full(self, shape, value):
         return np.full(shape, value, np.float32)
 
-    def rfftn(self, x, s):
-        return self.fft.rfftn(x, s=s, workers=self.threads)
+    def complex(self, a):
+        return np.ascontiguousarray(a).astype(np.complex64)
 
-    def irfftn(self, x, s):
-        return self.fft.irfftn(x, s=s, workers=self.threads).astype(np.float32, copy=False)
+    def matmul(self, a, b):
+        return a @ b
 
-    def conj(self, x):
-        return np.conj(x)
+    def rfft2(self, x, s):  # of every plane
+        return self.fft.rfft2(x, s=s, workers=self.threads)
+
+    def irfft2(self, x, s):
+        return self.fft.irfft2(x, s=s, workers=self.threads).astype(np.float32, copy=False)
+
+    def between(self, a, b, f):  # a + f (b - a)
+        return a + np.float32(f) * (b - a)
 
     def floor(self, x, value):
         return np.maximum(x, value)
@@ -89,14 +95,23 @@ class TorchBackend:
     def full(self, shape, value):
         return self.torch.full(shape, float(value), dtype=self.torch.float32, device=self.device)
 
-    def rfftn(self, x, s):
-        return self.torch.fft.rfftn(x, s=s)
+    def complex(self, a):
+        return self.torch.from_numpy(np.ascontiguousarray(a).astype(np.complex64)).to(self.device)
 
-    def irfftn(self, x, s):
-        return self.torch.fft.irfftn(x, s=s)
+    def matmul(self, a, b):  # both complex
+        if self.device != "mps":
+            return a @ b
+        # the Apple graphics chip multiplies real matrices only (in some versions of PyTorch)
+        return self.torch.complex(a.real @ b.real - a.imag @ b.imag, a.real @ b.imag + a.imag @ b.real)
 
-    def conj(self, x):
-        return self.torch.conj(x)
+    def rfft2(self, x, s):  # of every plane
+        return self.torch.fft.rfft2(x, s=s)
+
+    def irfft2(self, x, s):
+        return self.torch.fft.irfft2(x, s=s)
+
+    def between(self, a, b, f):  # a + f (b - a)
+        return self.torch.lerp(a, b, float(f))
 
     def floor(self, x, value):
         return self.torch.clamp_min(x, value)
@@ -111,59 +126,87 @@ class TorchBackend:
         return float((pred - y * self.torch.log(pred)).double().sum())
 
 
+class _Blur:
+    """The forward model of the deconvolution for an image of shape `N` (Z, Y, X) and a PSF of shape `P`: `conv`
+    blurs an object (the image and half the PSF around it, shape M) and gives what the camera sees of it (N);
+    `corr` is its transpose (N -> M).
+
+    Fourier transforms in XY, per plane, and only of the planes that hold something: of the M[0] planes of the object
+    the camera sees N[0]. In Z, where the sizes are small, the transforms are matrices: for 29 slices (an object of 85
+    planes) this is nearly twice as fast as transforms of the whole 3D block, with the same result."""
+
+    def __init__(self, N: tuple, psf: np.ndarray, xp):
+        P = psf.shape
+        self.xp, self.N = xp, N
+        self.hw = hw = tuple((p - 1) // 2 for p in P)
+        self.M = M = tuple(n + p - 1 for n, p in zip(N, P))  # the object domain
+        # the FFT size: the circular convolution may wrap, but not into the parts that are read (the image for the
+        # forward model, the domain for the update): that needs L >= M + hw - (the margin around the image) = M
+        self.S = S = tuple(fast_len(m) for m in M[1:])
+        Lz = M[0]
+        k = np.zeros((Lz, *S), np.float32)
+        k[tuple(slice(0, p) for p in P)] = psf / psf.sum()
+        k = np.roll(k, [-h for h in hw], axis=(0, 1, 2))  # the PSF center at index 0
+        f = np.exp(-2j * np.pi * np.outer(np.arange(Lz), np.arange(Lz)) / Lz)  # the transform in Z
+        obs = slice(hw[0], hw[0] + N[0])
+        self.f_dom, self.f_obs = xp.complex(f), xp.complex(f[:, obs])
+        self.i_dom, self.i_obs = xp.complex(f.conj().T / Lz), xp.complex(f.conj().T[obs] / Lz)
+        K = xp.rfft2(xp.array(k), S)
+        self.nk = K.shape[2]
+        K = xp.matmul(self.f_dom, K.reshape(Lz, -1))
+        # a PSF that is the same on both sides of its center (as all of ours) has a real transform: half the work
+        self.real = bool(np.allclose(psf, psf[::-1, ::-1, ::-1], rtol=1e-3, atol=1e-7 * float(psf.max())))
+        self.K = K.real + 0 if self.real else K
+
+    def _through(self, x, forward, back, K):
+        g = self.xp.matmul(forward, x.reshape(x.shape[0], -1))
+        g *= K
+        return self.xp.matmul(back, g).reshape(back.shape[0], self.S[0], self.nk)
+
+    def conv(self, x):
+        _, hy, hx = self.hw
+        out = self.xp.irfft2(self._through(self.xp.rfft2(x, self.S), self.f_dom, self.i_obs, self.K), self.S)
+        return out[:, hy:hy + self.N[1], hx:hx + self.N[2]]
+
+    def corr(self, r):
+        _, hy, hx = self.hw
+        q = self.xp.zeros((self.N[0], *self.S))
+        q[:, hy:hy + self.N[1], hx:hx + self.N[2]] = r
+        q = self.xp.rfft2(q, self.S)
+        out = self.xp.irfft2(self._through(q, self.f_obs, self.i_dom, self.K if self.real else self.K.conj()), self.S)
+        return out[:, :self.M[1], :self.M[2]]
+
+    def weights(self):
+        """1 / how much of every voxel of the object the camera sees; the outer margin is barely seen: kept bounded."""
+        w = self.corr(self.xp.full(self.N, 1.0))
+        return 1 / self.xp.floor(w, 1e-2 * self.xp.max(w))
+
+
 def _rl(y: np.ndarray, psf: np.ndarray, iterations: int, background: float, xp, stop=None, tick=None) -> np.ndarray:
     """Richardson-Lucy with SHB acceleration on one block; the estimate at the voxels of `y`. stop: asked every
     iteration; True ends the computation (Canceled).
 
     (A smaller object domain in Z, not reaching half the PSF beyond the stack, saves 15 to 30 % of the time but
     changes the result by 15 to 45 % per voxel, most in the first and last planes: not used.)"""
-    N, P = y.shape, psf.shape
-    hw = tuple((p - 1) // 2 for p in P)
-    M = tuple(n + p - 1 for n, p in zip(N, P))  # the object domain
-    # the FFT size: the circular convolution may wrap, but not into the parts that are read (the image for the
-    # forward model, the domain for the update): that needs L >= M + hw - (the margin around the image) = M
-    L = tuple(fast_len(m) for m in M)
-    k = np.zeros(L, np.float32)
-    k[tuple(slice(0, p) for p in P)] = psf / psf.sum()
-    k = np.roll(k, [-h for h in hw], axis=tuple(range(k.ndim)))  # the PSF center at index 0
-    K = xp.rfftn(xp.array(k), L)
-    del k
-    Kc = xp.conj(K)
-    dom = tuple(slice(0, m) for m in M)
-    obs = tuple(slice(h, h + n) for h, n in zip(hw, N))
-
-    def conv(x):
-        return xp.irfftn(xp.rfftn(x, L) * K, L)[dom]
-
-    def corr(x):
-        return xp.irfftn(xp.rfftn(x, L) * Kc, L)[dom]
-
+    if y.ndim == 2:
+        return _rl(y[None], psf[None], iterations, background, xp, stop, tick)[0]
+    blur = _Blur(y.shape, psf, xp)
+    W = blur.weights()
     yy = xp.array(y)
-    ones = xp.zeros(M)
-    ones[obs] = 1
-    W = corr(ones)
-    del ones
-    W = xp.floor(W, 1e-2 * xp.max(W))  # the outer margin is barely seen: keep its updates bounded
-    x = xp.full(M, max(xp.mean(yy) - background, 1e-3))
+    x = xp.full(blur.M, max(xp.mean(yy) - background, 1e-3))
     prev = x
-    r = xp.zeros(M)
     for it in range(1, int(iterations) + 1):
         if stop is not None and stop():
             raise Canceled("stopped")
-        if it > 1:
-            a = (it - 1) / (it + 2)
-            p = xp.floor(x + a * (x - prev), 1e-6)
-        else:
-            p = x
-        est = conv(p)[obs] + background
-        r[obs] = yy / xp.floor(est, 1e-6)
-        del est
+        p = xp.floor(xp.between(prev, x, 1 + (it - 1) / (it + 2)), 1e-6) if it > 1 else x
+        r = yy / xp.floor(blur.conv(p) + background, 1e-6)
         prev = x
-        x = p * corr(r) / W
-        del p
+        x = blur.corr(r) * p
+        x *= W
+        del p, r
         if tick is not None:
             tick(it)
-    return xp.to_numpy(x[obs])
+    return xp.to_numpy(x[tuple(slice(h, h + n) for h, n in zip(blur.hw, blur.N))])
 
 
 class Canceled(Exception):
@@ -218,45 +261,25 @@ def best_iterations(y: np.ndarray, psf: np.ndarray, xp, max_iterations: int = 20
     a_ph = rng.binomial(ph, fraction)
     ya, yb = xp.array(a_ph.astype(np.float32)), xp.array((ph - a_ph).astype(np.float32))
     del a_ph
-    N, P = ya.shape, psf.shape
-    hw = tuple((p - 1) // 2 for p in P)
-    M = tuple(n + p - 1 for n, p in zip(N, P))
-    L = tuple(fast_len(m) for m in M)
-    k = np.zeros(L, np.float32)
-    k[tuple(slice(0, p) for p in P)] = psf / psf.sum()
-    k = np.roll(k, [-h for h in hw], axis=tuple(range(k.ndim)))
-    K = xp.rfftn(xp.array(k), L)
-    del k
-    Kc = xp.conj(K)
-    dom = tuple(slice(0, m) for m in M)
-    obs = tuple(slice(h, h + n) for h, n in zip(hw, N))
-
-    def conv(x):
-        return xp.irfftn(xp.rfftn(x, L) * K, L)[dom]
-
-    def corr(x):
-        return xp.irfftn(xp.rfftn(x, L) * Kc, L)[dom]
-
-    ones = xp.zeros(M)
-    ones[obs] = 1
-    W = corr(ones)
-    W = xp.floor(W, 1e-2 * xp.max(W))
-    del ones
+    if ya.ndim == 2:
+        ya, yb, psf = ya[None], yb[None], psf[None]
+    blur = _Blur(tuple(ya.shape), psf, xp)
+    W = blur.weights()
     bg = 1e-3  # the offset is already removed: no background in photons
     scale = (1 - fraction) / fraction
-    x = xp.full(M, max(xp.mean(ya), 1e-3))
+    x = xp.full(blur.M, max(xp.mean(ya), 1e-3))
     prev = x
-    r = xp.zeros(M)
     curve, best = [], 0
     for it in range(1, int(max_iterations) + 1):
         if stop is not None and stop():
             raise Canceled("stopped")
-        p = xp.floor(x + (it - 1) / (it + 2) * (x - prev), 1e-6) if it > 1 else x
-        r[obs] = ya / xp.floor(conv(p)[obs] + bg, 1e-6)
+        p = xp.floor(xp.between(prev, x, 1 + (it - 1) / (it + 2)), 1e-6) if it > 1 else x
+        r = ya / xp.floor(blur.conv(p) + bg, 1e-6)
         prev = x
-        x = p * corr(r) / W
-        del p
-        curve.append(xp.poisson_nll(xp.floor((conv(x)[obs] + bg) * scale, 1e-6), yb))
+        x = blur.corr(r) * p
+        x *= W
+        del p, r
+        curve.append(xp.poisson_nll(xp.floor((blur.conv(x) + bg) * scale, 1e-6), yb))
         if curve[-1] <= curve[best - 1] or best == 0:
             best = it
         if tick is not None:
@@ -267,7 +290,9 @@ def best_iterations(y: np.ndarray, psf: np.ndarray, xp, max_iterations: int = 20
 
 
 def domain_voxels(shape: tuple[int, ...], psf_shape: tuple[int, ...]) -> int:
-    return int(np.prod([fast_len(n + p - 1) for n, p in zip(shape, psf_shape)]))
+    """The size of the block that is transformed for a part of this shape (in Z as it is, in XY a fast FFT size)."""
+    n = [a + b - 1 for a, b in zip(shape, psf_shape)]
+    return int(np.prod([*n[:-2], *(fast_len(m) for m in n[-2:])]))
 
 
 def deconvolve(img: np.ndarray, psf: np.ndarray, iterations: int, background: float, xp,
@@ -292,11 +317,13 @@ def deconvolve(img: np.ndarray, psf: np.ndarray, iterations: int, background: fl
         return _rl(img, psf, iterations, background, xp, stop,
                    progress and (lambda it: progress(it, iterations, f"iteration {it} of {iterations}")))
     out = np.empty_like(img)
-    ys, xs = list(range(0, H, t)), list(range(0, Wd, t))
+    ny, nx = -(-H // t), -(-Wd // t)  # parts of the same size (not a thin one at the end)
+    ty, tx = -(-H // ny), -(-Wd // nx)
+    ys, xs = list(range(0, H, ty)), list(range(0, Wd, tx))
     done, parts = 0, len(ys) * len(xs)
     for y0 in ys:
         for x0 in xs:
-            y1, x1 = min(H, y0 + t), min(Wd, x0 + t)
+            y1, x1 = min(H, y0 + ty), min(Wd, x0 + tx)
             a0, a1 = max(0, y0 - my), min(H, y1 + my)
             b0, b1 = max(0, x0 - mx), min(Wd, x1 + mx)
             est = _rl(img[..., a0:a1, b0:b1], psf, iterations, background, xp, stop,
