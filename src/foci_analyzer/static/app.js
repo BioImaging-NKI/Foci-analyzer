@@ -619,6 +619,7 @@ function valueText(f, v) {
   if (f.type === "bool") return v ? "on" : "off";
   if (f.zero && v === 0) return f.zero;
   if (v === "") return "(empty)";
+  if (f.names && f.names[v]) return f.names[v];
   return `${v}${f.unit ? ` ${f.unit}` : ""}`;
 }
 function changeMarks(fields, group, sectionKey, index) {
@@ -775,7 +776,7 @@ function control(f, group, sectionKey, index) {
   if (f.type === "bool") input = el("input", { id, type: "checkbox", checked: v, onchange: (e) => set(e.target.checked) });
   else if (f.type === "choice") {
     input = el("select", { id, onchange: (e) => set(e.target.value) },
-      f.choices.map((c) => el("option", { value: c, textContent: c, disabled: lock3d && c !== "3D" })));
+      f.choices.map((c) => el("option", { value: c, textContent: f.names?.[c] || c, disabled: lock3d && c !== "3D" })));
     input.value = v;
   }
   else if (f.type === "str") input = el("input", { id, type: "text", value: v, onchange: (e) => set(e.target.value) });
@@ -1411,7 +1412,7 @@ function previewInfo() {
     return;
   }
   // the remarks of a foci channel ("channel 2: …", "channel 2 deconvolved: …") go with that channel
-  const perChannel = {}, general = [];
+  const perChannel = {}, general = p.segmented_on ? [p.segmented_on] : [];
   for (const r of p.remarks) {
     const m = r.match(/^channel (\d+)( deconvolved)?: (.*)$/s);
     if (!m || !p.channels.some((ch) => ch.channel === +m[1])) { general.push(r); continue; }
@@ -2082,7 +2083,7 @@ const KEYS = [
   { group: "View", keys: ["1", "2", "3", "4", "5", "6", "7", "8", "9"], show: ["1", "…", "9"], what: "channel on / off",
     act: (k) => { const c = V.ch[+k - 1]; if (c) { c.on = !c.on; renderChannels(); syncLayers(); } } },
   { group: "View", keys: ["r"], show: ["R"], what: "raw, deconvolved or filtered image", act: () => nextFiltered() },
-  { group: "View", keys: ["p"], show: ["P"], what: "slice, max projection or EDF (a stack)", act: () => nextMode() },
+  { group: "View", keys: ["p"], show: ["P"], what: "slice, max projection or EDF projection (a stack)", act: () => nextMode() },
   { group: "Time and slices", keys: ["arrowleft", "arrowright"], show: ["←", "→"], what: "previous / next frame", free: true, when: hasFrames, act: (k) => setT(V.t + (k === "arrowleft" ? -1 : 1)) },
   { group: "Time and slices", keys: ["[", "]"], show: ["[", "]"], what: "previous / next frame (a slice when there is no time-lapse)",
     act: (k) => { const d = k === "[" ? -1 : 1; if (hasFrames()) setT(V.t + d); else stepZ(d); } },

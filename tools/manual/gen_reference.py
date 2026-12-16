@@ -57,7 +57,7 @@ def render() -> str:
                 default = f"{f['zero']} (0)"
             text = f["help"] or ""
             if f["choices"]:
-                text += " Choices: " + ", ".join(f"`{c}`" for c in f["choices"]) + "."
+                text += " Choices: " + ", ".join(f"`{f['names'][c]}` (in a settings file `{c}`)" if c in (f["names"] or {}) else f"`{c}`" for c in f["choices"]) + "."
             if f["min"] is not None or f["max"] is not None:
                 lo = "" if f["min"] is None else _value(f["min"])
                 hi = "" if f["max"] is None else _value(f["max"])

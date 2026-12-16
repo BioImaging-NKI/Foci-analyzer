@@ -27,16 +27,20 @@ Some things to know:
 - **Segment in** `3D` with **Detect foci in** a projection does not fit together (a focus on a projection
   has no slice); with 3D cells, the projections are grayed out and foci are detected in 3D.
 - **Projection to segment** (Nuclei / cells, Advanced; for stacks with *Segment in* `2D`): the nuclei or cells
-  are found on the `max projection` of the stack (the default), or on the `extended depth of focus`, where every
+  are found on the `max projection` of the stack, or on the `EDF projection` (extended depth of focus), where every
   pixel comes from the slice where the image is sharpest. The latter leaves out most of the haze of a widefield
-  stack, so nuclei close together are easier to tell apart. With the extended depth of focus, *Deconvolve before
+  stack, so nuclei close together are easier to tell apart. `automatic` (the default) takes the EDF projection for a
+  widefield stack and the max projection for a confocal one, per image, as the file says which microscope it was. It
+  also takes the max projection when the file does not say it, when the image was deconvolved already (seen from the
+  name of the file or series: *decon*, *cmle*, *Huygens* and the like), and when *Deconvolve before segmenting* is on.
+  *Image info* says which projection was used, and why. With the `EDF projection` chosen, *Deconvolve before
   segmenting* is grayed out and not used: it adds nothing (on two widefield stacks of DAPI it gave about the same
   nuclei, 3 to 7 % smaller).
 - **Deconvolve before segmenting** (Nuclei / cells, Advanced; off by default): the nuclei or cell channel of a
   stack is deconvolved before the nuclei or cells are found, with 5 iterations: more brings out the texture
   inside the nuclei, which makes their outlines worse. **Deconvolved** in the viewer shows the result. In a
   widefield stack the haze around the nuclei is then gone, so the outlines fit more tightly and nuclei close
-  together are told apart better. It works with the `max projection` and with *Segment in* `3D`. Check a few images with and without it.
+  together are told apart better. It works with the `max projection` (also that of `automatic`) and with *Segment in* `3D`. Check a few images with and without it.
   The optics come from the file, or from *Microscope*, *Numerical aperture* and *Immersion* under
   Foci, Advanced, Deconvolution (shown when *Deconvolve the foci channels* is on). Only the outlines change:
   the intensities are measured in the raw image. The deconvolution is kept like that of the foci channels, so

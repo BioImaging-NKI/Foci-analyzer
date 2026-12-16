@@ -171,6 +171,7 @@ class FrameResult:
     sigs: dict = field(default_factory=dict)
     # channels that only have images to look at: the nuclei or cell channel deconvolved (Deconvolve before segmenting)
     views: list[ChannelResult] = field(default_factory=list)
+    segmented_on: str = ""  # the projection the nuclei or cells were found in, for Image info
     asked: str = ""  # the settings it was made with, and whether only the visible part was asked (server.App.frame)
     boxed: bool = False
 
@@ -371,7 +372,7 @@ def _projection(cache: StageCache, key: str, stack: np.ndarray, how: str, what: 
     if how != "extended depth of focus" or stack.shape[0] == 1:
         return an.project(stack, how)
     return cache.run("project", {"how": how, "of": what}, (key,), lambda: an.project(stack, how, cache.report),
-                     f"Extended depth of focus of {what}", step)[1]
+                     f"EDF projection of {what}", step)[1]
 
 
 def _nothing_found(channel: int, method: str) -> ChannelResult:
@@ -450,6 +451,35 @@ def _cut_filtered(larger: tuple, rows: slice, cols: slice, stack: np.ndarray, ds
 # nuclei, which breaks up the outlines (in DAPI widefield stacks of 63x clearly at 10, hardly at 5); with fewer (3) the
 # image is still smoother than the raw one
 CELL_ITERATIONS = {"widefield": 5, "confocal": 5}
+
+
+def auto_projection(s: Settings, info: ImageInfo) -> tuple[str, str]:
+    """What Projection to segment: automatic is for this image, and why."""
+    modality = s.foci_general.microscope if s.foci_general.microscope != "from file" else (info.optics or {}).get("modality")
+    if s.segmentation.deconvolve:
+        return "max projection", "Deconvolve before segmenting is on"
+    if info.deconvolved:
+        return "max projection", "deconvolved already, by its name"
+    if modality == "widefield":
+        return "extended depth of focus", "a widefield stack"
+    return "max projection", "a confocal stack" if modality == "confocal" else "the file does not say which microscope"
+
+
+def for_image(s: Settings, info: ImageInfo) -> Settings:
+    """The settings with the automatic projection to segment filled in for this image."""
+    if s.segmentation.projection != "automatic":
+        return s
+    how = auto_projection(s, info)[0] if info.slices > 1 else "max projection"
+    return replace(s, segmentation=replace(s.segmentation, projection=how))
+
+
+def _segmented_on(asked: Settings, s: Settings, info: ImageInfo, what: str) -> str:
+    """For Image info: the projection the nuclei or cells were found in ("": not in one)."""
+    seg = s.segmentation
+    if info.slices <= 1 or seg.dimension != "2D" or seg.method == "labels from file" or not (s.image.cell_channel or s.image.nuclei_channel):
+        return ""
+    why = f" (automatic: {auto_projection(asked, info)[1]})" if asked.segmentation.projection == "automatic" else ""
+    return f"{what} segmented on the {'EDF' if seg.projection == 'extended depth of focus' else 'max'} projection{why}"
 
 
 def deconvolves_cells(s: Settings) -> bool:
@@ -572,6 +602,7 @@ def analyze_frame(cache: StageCache, image_key: str, data: np.ndarray, info: Ima
     as a deconvolution of a larger part found them (by decon_id, cut to this part), used instead of deconvolving. around: larger parts analyzed before (their
     image_key, and the rows and columns of this part in them): the filtered images are cut from them when they are still in the
     cache, instead of filtering again after zooming in."""
+    asked, s = s, for_image(s, info)
     remarks: list[str] = []
     found: dict = {}
     views: list[ChannelResult] = []
@@ -642,7 +673,8 @@ def analyze_frame(cache: StageCache, image_key: str, data: np.ndarray, info: Ima
                                   f"Measuring the {what}", (3, steps))
         cells = cells[cells["area"] > 0].reset_index(drop=True)
         return FrameResult(k_seg, cal, s.image.xy_binning, border, labels, [], cells, pd.DataFrame(), remarks,
-                           seg_key=k_seg, decon=found, views=views, found=found_labels)
+                           seg_key=k_seg, decon=found, views=views, found=found_labels,
+                           segmented_on=_segmented_on(asked, s, info, what))
 
     for fc in s.foci:
         if fc.channel > data.shape[0]:
@@ -839,7 +871,8 @@ def analyze_frame(cache: StageCache, image_key: str, data: np.ndarray, info: Ima
     if only_candidates:
         empty = pd.DataFrame()
         return FrameResult("", cal, s.image.xy_binning, border, labels, channels, empty, empty, remarks,
-                           grown=grown, grown_by=out, decon=found, seg_key=k_seg, views=views, found=found_labels)
+                           grown=grown, grown_by=out, decon=found, seg_key=k_seg, views=views, found=found_labels,
+                       segmented_on=_segmented_on(asked, s, info, what))
 
     pairs = [c.channel for c in channels] if s.colocalization.enabled else []
     _, base = cache.run("cells", {"pairs": pairs, "dim": general.dimension}, (k_seg,),
@@ -853,7 +886,8 @@ def analyze_frame(cache: StageCache, image_key: str, data: np.ndarray, info: Ima
                                    tuple(keys), tables, "Making the tables", (steps, steps))
     remarks = remarks + saturation_notes(foci, data.dtype)
     return FrameResult(key, cal, s.image.xy_binning, border, labels, channels, cells, foci, remarks,
-                       grown=grown, grown_by=out, decon=found, seg_key=k_seg, views=views, found=found_labels)
+                       grown=grown, grown_by=out, decon=found, seg_key=k_seg, views=views, found=found_labels,
+                       segmented_on=_segmented_on(asked, s, info, what))
 
 
 def saturation_notes(foci: pd.DataFrame, dtype) -> list[str]:

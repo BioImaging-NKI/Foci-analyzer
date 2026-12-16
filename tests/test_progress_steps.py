@@ -28,7 +28,7 @@ def test_a_single_image_waits_visibly_for_the_viewer(tmp_path, monkeypatch):
 
     from foci_analyzer import batch, config, pipeline
     lock, said = threading.Lock(), []
-    info = type("I", (), {"frames": 1})()
+    info = type("I", (), {"frames": 1, "slices": 1})()
     monkeypatch.setattr(batch, "read_image", lambda path, series: (np.zeros((1, 1, 1, 8, 8)), info))
 
     def frame(*a, **k):

@@ -25,7 +25,7 @@ The nuclei channel, or the cell channel when one is set, is segmented:
   map.
 - **labels from file**: label images made elsewhere, with the name of the image.
 
-*Segment in* `2D` segments the maximum projection, or the extended depth of focus (*Projection to segment*); the outlines hold for every slice. `3D` segments the
+*Segment in* `2D` segments the maximum projection, or the EDF projection (extended depth of focus; by default for widefield stacks: *Projection to segment*); the outlines hold for every slice. `3D` segments the
 stack: Cellpose in real 3D for stacks of 20 slices or more; on thinner stacks, and always with StarDist and
 InstanSeg, every slice is segmented and objects in neighboring slices are linked when they overlap by at
 least half of the smaller one ("2.5D").

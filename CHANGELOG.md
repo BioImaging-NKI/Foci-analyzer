@@ -14,11 +14,17 @@ Every entry says whether results change.
   filters again with multi-scale. They are now under Advanced, and the smallest is 3 µm by default (was 4): **more small
   objects are kept** with the default settings.
 - **Deconvolve before segmenting** takes 5 iterations (was 3). **The outlines change** when this is on.
-- **Deconvolve before segmenting** is grayed out and not used when the *Projection to segment* is the extended depth of focus,
+- **Deconvolve before segmenting** is grayed out and not used when the *Projection to segment* is the EDF projection,
   which already leaves out most of the haze: together they only made the outlines 3 to 7 % smaller. **The outlines change**
   when both were on.
 - **Deconvolve the foci channels** is no longer under Advanced. Results do not change.
-- **EDF** is always in View, next to Slice and Max projection. Results do not change.
+- **EDF projection** is always in View, next to Slice and Max projection, and is the name everywhere now (it was *EDF* or
+  *extended depth of focus*; settings files keep the old name). Results do not change.
+- **Projection to segment** has a new choice, *automatic*, which is the default: nuclei or cells in 2D are found on the EDF
+  projection of a widefield stack and on the max projection of a confocal one, of an image that was deconvolved already (by its
+  name), or when the file does not say which microscope it was. Image info says which one was used. **The outlines of widefield
+  stacks change** with the default settings; settings saved before keep their own choice (the max projection when they are
+  older than 2.0.0b26).
 - **Multi-scale**: the noise is measured on slightly more points. Results can change in the last digits.
 - **The slider of the threshold is logarithmic and goes much further**: to 200, or 10,000 when the foci channels are
   deconvolved; up to 100,000 can be typed. Bright foci in a deconvolved image reach thousands of times the noise, so

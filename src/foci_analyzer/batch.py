@@ -251,6 +251,7 @@ def analyze_image(entry: ImageEntry, s: config.Settings, compute_lock: threading
     cache = StageCache(keep=24)
     step("reading the image", 0.0, cache)  # then the stage being computed is shown (cache.now)
     data, info = read_image(entry.path, entry.series)
+    s = pipeline.for_image(s, info)  # the automatic projection filled in
     step("", 0.0)
     tracked = info.frames > 1 and s.timelapse.tracking != "off"
     share = 0.85 if tracked else 1.0  # of the time: the frames; the rest: tracking

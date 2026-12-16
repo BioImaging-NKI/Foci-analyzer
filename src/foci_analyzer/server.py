@@ -970,7 +970,7 @@ class App:
         if not 0 <= c < im.info.channels:
             raise ApiError("outside the image")
         if z == "edf" and not im.has(t, c, z):  # takes a few seconds for a large stack
-            with self._showing(f"Extended depth of focus of channel {c + 1}") as progress:
+            with self._showing(f"EDF projection of channel {c + 1}") as progress:
                 return self._crop(im.plane(t, c, z, level, progress), q)
         return self._crop(im.plane(t, c, z, level), q)
 
@@ -986,6 +986,7 @@ class App:
             raise ApiError("outside the image")
         with self.lock:
             settings = self.settings
+        asked, settings = settings, pipeline.for_image(settings, im.info)  # the automatic projection filled in
         data, key, offset = im.data[t], f"{image_id}|{t}", (0, 0)
         x0, y0, x1, y1 = 0, 0, im.info.width, im.info.height
         if box:
@@ -1018,7 +1019,7 @@ class App:
             data, key, offset = data[:, :, y0:y1, x0:x1], f"{key}|{x0},{y0},{x1},{y1}", (x0, y0)
         try:
             with self.compute_lock:
-                r = pipeline.analyze_frame(self.cache, key, data, im.info, settings, only_candidates, segment_only,
+                r = pipeline.analyze_frame(self.cache, key, data, im.info, asked, only_candidates, segment_only,
                                            known, deconvolve_only, decons, by, self._larger_parts(dec_key, key, x0, y0, x1, y1, settings))
         except ValueError as e:
             raise ApiError("stopped" if self.cache.canceled else str(e)) from e
@@ -1029,7 +1030,7 @@ class App:
                 self._parts.popitem(last=False)
         r.offset = offset
         r.sigs = pipeline.view_signatures(settings)
-        r.asked, r.boxed = self._asked_with(settings), bool(box) and not whole  # all of it was visible: not a part
+        r.asked, r.boxed = self._asked_with(asked), bool(box) and not whole  # all of it was visible: not a part
         if known is None and not deconvolve_only:
             with self.lock:
                 self._segs[seg_key + (x0, y0)] = (r.found, r.border, r.binning, "")
@@ -1521,7 +1522,7 @@ class App:
             r = export.load_store(export.store_path(self.results.folder or meta.get("folder", ""), image_id), t, cells, foci)
         except (OSError, ValueError, KeyError):
             return None
-        r.sigs = pipeline.view_signatures(self.settings)
+        r.sigs = pipeline.view_signatures(pipeline.for_image(self.settings, self.image(image_id).info))
         return curation.apply(r, curation.points(self.removed_table(), image_id, t))
 
     def preview(self, body: dict) -> dict:
@@ -1590,7 +1591,7 @@ class App:
         cells = len(r.cells) if "cell" in r.cells else int(r.labels.max())
         return {"key": r.key, "seg_key": f"{r.seg_key or r.key}|{r.offset}", "cells": cells, "channels": channels, "views": views, "removed": r.removed,
                 "outside": 0 if self.settings.foci_general.whole_image else self.settings.foci_general.outside_distance,
-                "remarks": r.remarks, "pixel_size": r.cal.pixel_size, "binning": r.binning, "border": r.border,
+                "remarks": r.remarks, "segmented_on": r.segmented_on, "pixel_size": r.cal.pixel_size, "binning": r.binning, "border": r.border,
                 "table": _columns(r.cells), "coloc": coloc, "dimension": self.settings.foci_general.dimension, "offset": list(r.offset),
                 "stored": stored, "segment_only": not r.channels and "focus" not in r.foci,
                 "deconvolve_only": r.key.endswith("|deconvolved"),
@@ -1830,7 +1831,7 @@ class App:
             if kind == "deconvolved" and z == "edf" and not self._flat(r, kind, q):  # takes a few seconds for a large stack
                 stack = (base or r).look(int(q.get("ch") or 0), kind).deconvolved_stack
                 if stack is not None:
-                    with self._showing(f"Extended depth of focus of channel {q.get('ch')}, deconvolved") as progress:
+                    with self._showing(f"EDF projection of channel {q.get('ch')}, deconvolved") as progress:
                         an.edf_once(stack, progress)
             small = self._small(r, kind, q, z)
             if base is not None:  # a part: with the cells or images of the whole frame around it

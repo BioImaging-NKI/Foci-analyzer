@@ -1,5 +1,7 @@
 """Deconvolve before segmenting (Nuclei / cells): the nuclei channel deconvolved before segmenting, and the extended depth of
 focus without a halo or a dark ring around the nuclei."""
+from dataclasses import replace
+
 import numpy as np
 from scipy import ndimage as ndi
 
@@ -98,3 +100,35 @@ def test_not_for_the_extended_depth_of_focus():
     assert pipeline.deconvolves_cells(s)
     s.segmentation.dimension, s.segmentation.projection = "2D", "max projection"
     assert pipeline.deconvolves_cells(s)
+
+
+def test_automatic_projection():
+    """The EDF projection for a widefield stack that was not deconvolved, else the max projection."""
+    data, info, _ = synthetic()
+    edf, top = "extended depth of focus", "max projection"
+    s = config.Settings()
+    assert s.segmentation.projection == "automatic" and not s.segmentation.deconvolve
+
+    def chosen(s=s, **of):
+        return pipeline.for_image(s, replace(info, **of)).segmentation.projection
+    wide, confocal = {"modality": "widefield"}, {"modality": "confocal"}
+    assert chosen(optics=wide) == edf and chosen(optics=confocal) == chosen(optics=None) == top
+    assert chosen(optics=wide, slices=1) == top
+    for name in ("x_decon.tif", "Deconvolved 3.tif", "a_cmle.ics", "cell_R3D_D3D.dv", "Series 3_Lng", "Huygens-1.h5"):
+        assert chosen(optics=wide, name=name) == top, name
+    for name in ("second.tif", "along.czi", "lngs.tif", "cell_R3D.dv"):
+        assert chosen(optics=wide, name=name) == edf, name
+    assert chosen(optics=wide, path="C:/decon/raw.czi", name="raw") == edf  # the folder says nothing
+    on = config.from_dict({"segmentation": {"method": "stardist", "projection": "automatic", "deconvolve": True}})
+    assert chosen(on, optics=wide) == top and pipeline.deconvolves_cells(pipeline.for_image(on, replace(info, optics=wide)))
+    here = config.from_dict({"foci_general": {"microscope": "widefield"}})
+    assert chosen(here, optics=None) == edf  # chosen in the settings
+    assert config.from_dict({"segmentation": {"method": "stardist"}}).segmentation.projection == top  # an older file
+
+    s = settings()
+    s.segmentation.projection = "automatic"
+    r = pipeline.analyze_frame(StageCache(), "k", data, replace(info, optics=wide), s, segment_only=True)
+    assert r.segmented_on == "nuclei segmented on the EDF projection (automatic: a widefield stack)"
+    s.segmentation.projection = edf
+    same = pipeline.analyze_frame(StageCache(), "k", data, info, s, segment_only=True)
+    assert np.array_equal(r.labels, same.labels) and same.segmented_on == "nuclei segmented on the EDF projection"

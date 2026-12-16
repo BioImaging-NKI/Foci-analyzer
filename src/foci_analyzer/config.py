@@ -18,7 +18,8 @@ def opt(default: Any, label: str, help: str = "", *, advanced: bool = False, cho
         min: float | None = None, max: float | None = None, step: float | None = None, unit: str = "",
         slider: bool = False, when: dict | None = None, off_when: dict | None = None, off_note: str = "", catalog: bool = False,
         range_of: str | None = None, zero: str | None = None, group: str | None = None, link: str | None = None,
-        slider_max: tuple[float, float] | None = None, log: bool = False, stack: bool = False):
+        slider_max: tuple[float, float] | None = None, log: bool = False, stack: bool = False,
+        names: dict | None = None):
     """A setting with what the window needs to show it. `help` is the context help (the ? in the form).
 
     `when` names settings of the same group and the values for which this one is shown; `off_when` those for
@@ -31,13 +32,16 @@ def opt(default: Any, label: str, help: str = "", *, advanced: bool = False, cho
     `link`: a web page with more about the setting, linked from its help. `slider_max`: where the slider ends, without
     and with deconvolution of the foci channels, when that is before `max` (which can be typed). `log`: the slider
     is logarithmic (every step the same percentage). `stack`: for stacks only (not shown while the image in the
-    viewer is a single plane).
+    viewer is a single plane). `names`: choices that the window shows under another name than the settings file has.
     """
     meta = {"label": label, "help": help, "advanced": advanced, "choices": choices, "min": min, "max": max,
             "step": step, "unit": unit, "slider": slider, "when": when, "off_when": off_when, "off_note": off_note,
             "catalog": catalog, "range_of": range_of, "zero": zero, "group": group, "link": link,
-            "slider_max": slider_max, "log": log, "stack": stack}
+            "slider_max": slider_max, "log": log, "stack": stack, "names": names}
     return field(default=default, metadata=meta)
+
+
+EDF_NAME = {"extended depth of focus": "EDF projection"}
 
 
 @dataclass
@@ -78,25 +82,27 @@ class SegmentationSettings:
                               "Empty (no limit, 0): no upper limit.", advanced=True, min=0, unit="µm", zero="no limit")
     exclude_on_edges: bool = opt(True, "Remove objects on the image edge", "A nucleus that is cut by the image "
                                  "edge has an incomplete foci count.", advanced=True)
-    projection: str = opt("max projection", "Projection to segment", "For stacks segmented in 2D: the image the nuclei "
-                          "or cells are found in. max projection: the brightest value over Z. extended depth of "
-                          "focus: every place from the slice where it is sharpest, so without most of the haze of a "
-                          "widefield stack; try it when blurred light around the nuclei ends up inside the outlines. "
-                          "Deconvolve before segmenting is then not used: it adds nothing to it. Only the "
-                          "outlines change: all intensities are measured in the raw image.",
-                          choices=["max projection", "extended depth of focus"], advanced=True, when={"dimension": ["2D"]},
-                          stack=True)
+    projection: str = opt("automatic", "Projection to segment", "For stacks segmented in 2D: the image the nuclei "
+                          "or cells are found in. max projection: the brightest value over Z. EDF projection (extended "
+                          "depth of focus): every place from the slice where it is sharpest, so without most of the haze "
+                          "of a widefield stack. automatic: the EDF projection for a widefield stack, the max projection "
+                          "for a confocal one, for an image that was deconvolved already (decon, cmle, Huygens, ... in the "
+                          "name of the file or series), when the file does not say which microscope it was (choose it under "
+                          "Foci, Advanced, Microscope), and with Deconvolve before segmenting on. Image info says which "
+                          "one was used. Only the outlines change: all intensities are measured in the raw image.",
+                          choices=["automatic", "max projection", "extended depth of focus"], advanced=True,
+                          when={"dimension": ["2D"]}, stack=True, names=EDF_NAME)
     deconvolve: bool = opt(False, "Deconvolve before segmenting", "The nuclei or cell channel is deconvolved before the nuclei "
                            "or cells are found (Richardson-Lucy with 5 iterations, few enough to keep the nuclei smooth; with "
                            "the optics of the file, or as set under Foci, Advanced, Deconvolution). It takes away "
                            "the haze around the nuclei of a widefield stack, so the outlines fit more tightly and "
                            "nuclei close together are told apart better. Only for stacks; mainly for widefield. "
                            "Only the outlines change: all intensities are measured in the raw image. View: Deconvolved "
-                           "shows the result. Not with Projection to segment: extended depth of focus, which already "
-                           "leaves out most of the haze.", stack=True, advanced=True,
+                           "shows the result. Not with Projection to segment: EDF projection, which already leaves "
+                           "out most of the haze.", stack=True, advanced=True,
                            off_when={"dimension": ["2D"], "projection": ["extended depth of focus"]},
-                           off_note="Not used: the extended depth of focus already leaves out the haze. Set 'Projection to "
-                                    "segment' to max projection to deconvolve.")
+                           off_note="Not used: the EDF projection already leaves out the haze. Set 'Projection to "
+                                    "segment' to automatic or max projection to deconvolve.")
     model: str = opt("", "Model", "The pretrained model of the network, or a model of your own (the last choice). "
                      "Cellpose 3 and Cellpose 4 models run in environments of their own; models of a network that is "
                      "not installed are grayed out (install it on the Preferences page).", catalog=True,
@@ -139,7 +145,7 @@ class FociGeneralSettings:
     dimension: str = opt("3D", "Detect foci in", "For stacks. 3D detects foci in the stack with filters that "
                          "work in X, Y and Z. A projection detects them in one plane, which is often more "
                          "reliable for thin samples and few slices. Ignored for 2D images.",
-                         choices=["3D", "max projection", "extended depth of focus", "sum projection"])
+                         choices=["3D", "max projection", "extended depth of focus", "sum projection"], names=EDF_NAME)
     outside_distance: float = opt(0.0, "Cell border shift", "Moves the border within which foci count for a "
                                   "nucleus or cell. Positive: foci up to this distance outside it still count. "
                                   "Negative: the border moves inwards, so foci near the edge are left out. 0: the "
@@ -362,6 +368,9 @@ def from_dict(data: dict) -> Settings:
     fg = data.get("foci_general")
     if isinstance(fg, dict) and "whole_image" not in fg and fg.get("outside_distance", 0) == -1:
         data = {**data, "foci_general": {**fg, "outside_distance": 0.0, "whole_image": True}}  # before 0.2: -1 meant this
+    seg = data.get("segmentation")
+    if isinstance(seg, dict) and "method" in seg and "projection" not in seg:  # before 2.0.0b26: always this one
+        data = {**data, "segmentation": {**seg, "projection": "max projection"}}
     for f in fields(Settings):
         if f.name not in data:
             continue

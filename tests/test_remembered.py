@@ -84,6 +84,7 @@ def test_the_deconvolved_nuclei_can_be_seen(foci_too):
 def test_projection_to_segment():
     data, info, _ = synthetic()
     s = settings()
+    s.segmentation.projection = "max projection"
     old = pipeline.segmentation_key(s)
     assert "projection" not in old  # segmentations kept by earlier versions stay valid
     cache = StageCache()

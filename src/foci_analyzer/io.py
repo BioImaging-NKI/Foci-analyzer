@@ -7,6 +7,7 @@ Nikon ND2 (every position is an image) and DeltaVision DV. Other microscope form
 
 from __future__ import annotations
 
+import re
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -29,6 +30,9 @@ _MICRON = {"micron", "microns", "um", "µm", "μm", "\\u00b5m"}
 _AXES = "TCZYX"
 
 
+_DECONVOLVED = re.compile(r"decon|huygens|(?<![a-z])(?:[cqg]mle|d3d|lightning|lng)(?![a-z])", re.IGNORECASE)
+
+
 @dataclass
 class ImageInfo:
     path: str
@@ -49,6 +53,12 @@ class ImageInfo:
 
     def to_dict(self) -> dict:
         return asdict(self)
+
+    @property
+    def deconvolved(self) -> bool:
+        """The name of the file or of the series says that the image was deconvolved (files hardly ever say it inside):
+        decon(volved), the methods of Huygens (cmle, qmle, gmle), DeltaVision's _D3D, Leica's Lightning (Lng)."""
+        return bool(_DECONVOLVED.search(f"{Path(self.path).name} {self.name}"))
 
 
 def _to_tczyx(arr: np.ndarray, axes: str) -> np.ndarray:

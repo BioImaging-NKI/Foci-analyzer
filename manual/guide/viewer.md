@@ -14,7 +14,7 @@ resolution that the zoom needs.
 - **Ctrl** + wheel: the next or previous Z slice; **Alt** + wheel: the next or previous time frame. In a
   time-lapse of single planes both step through the frames, in a stack without frames both through the slices.
 - The buttons after **View** change only what the viewer shows, not the analysis.
-- **Slice**, **Max projection** and **EDF** (++p++ switches): one Z slice, the brightest value over Z, or the extended
+- **Slice**, **Max projection** and **EDF projection** (++p++ switches): one Z slice, the brightest value over Z, or the extended
   depth of focus (every place from the slice where it is sharpest). A stack opens
   on its middle slice. When the foci are detected on a projection, the viewer shows that projection after
   **Analysis preview**; for the sum projection a fourth button shows it. Making the extended depth of

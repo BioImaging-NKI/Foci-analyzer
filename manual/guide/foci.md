@@ -203,7 +203,7 @@ focus* removes large bright blobs (debris, nucleoli, whole bright cells) that ar
 
 - `3D`: foci are found in the stack, with filters in X, Y and Z. Every focus has a slice, and foci above
   each other are kept apart.
-- `max projection`, `sum projection`, `extended depth of focus` (every pixel from the slice where it is
+- `max projection`, `sum projection`, `EDF projection` (extended depth of focus: every pixel from the slice where it is
   sharpest): foci are found in one plane. Often more reliable for thin samples and few slices; faster. Where
   there is no detail (the background, the haze around a nucleus in a widefield stack), the extended depth of
   focus takes the slice of the detail nearby, so it shows no bright halo or dark ring around the nuclei. The
