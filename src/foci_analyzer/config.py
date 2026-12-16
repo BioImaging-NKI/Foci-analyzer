@@ -16,7 +16,7 @@ import tomli_w
 
 def opt(default: Any, label: str, help: str = "", *, advanced: bool = False, choices: list[str] | None = None,
         min: float | None = None, max: float | None = None, step: float | None = None, unit: str = "",
-        slider: bool = False, when: dict | None = None, off_when: dict | None = None, catalog: bool = False,
+        slider: bool = False, when: dict | None = None, off_when: dict | None = None, off_note: str = "", catalog: bool = False,
         range_of: str | None = None, zero: str | None = None, group: str | None = None, link: str | None = None,
         slider_max: tuple[float, float] | None = None, log: bool = False, stack: bool = False):
     """A setting with what the window needs to show it. `help` is the context help (the ? in the form).
@@ -34,7 +34,7 @@ def opt(default: Any, label: str, help: str = "", *, advanced: bool = False, cho
     viewer is a single plane).
     """
     meta = {"label": label, "help": help, "advanced": advanced, "choices": choices, "min": min, "max": max,
-            "step": step, "unit": unit, "slider": slider, "when": when, "off_when": off_when,
+            "step": step, "unit": unit, "slider": slider, "when": when, "off_when": off_when, "off_note": off_note,
             "catalog": catalog, "range_of": range_of, "zero": zero, "group": group, "link": link,
             "slider_max": slider_max, "log": log, "stack": stack}
     return field(default=default, metadata=meta)
@@ -78,7 +78,11 @@ class SegmentationSettings:
                            "the haze around the nuclei of a widefield stack, so the outlines fit more tightly and "
                            "nuclei close together are told apart better. Only for stacks; mainly for widefield. "
                            "Only the outlines change: all intensities are measured in the raw image. View: Deconvolved "
-                           "shows the result.", stack=True)
+                           "shows the result. Not with Projection to segment: extended depth of focus, which already "
+                           "leaves out most of the haze.", stack=True,
+                           off_when={"dimension": ["2D"], "projection": ["extended depth of focus"]},
+                           off_note="Not used: the extended depth of focus already leaves out the haze. Set 'Projection to "
+                                    "segment' (Advanced) to max projection to deconvolve.")
     min_diameter: float = opt(3.0, "Smallest diameter", "Objects with a smaller diameter (of a circle with "
                               "the same area) are removed.", advanced=True, min=0, unit="µm")
     max_diameter: float = opt(50.0, "Largest diameter", "Objects with a larger diameter are removed. "
@@ -89,7 +93,7 @@ class SegmentationSettings:
                           "or cells are found in. max projection: the brightest value over Z. extended depth of "
                           "focus: every place from the slice where it is sharpest, so without most of the haze of a "
                           "widefield stack; try it when blurred light around the nuclei ends up inside the outlines. "
-                          "With Deconvolve before segmenting the projection is made of the deconvolved stack. Only the "
+                          "Deconvolve before segmenting is then not used: it adds nothing to it. Only the "
                           "outlines change: all intensities are measured in the raw image.",
                           choices=["max projection", "extended depth of focus"], advanced=True, when={"dimension": ["2D"]},
                           stack=True)

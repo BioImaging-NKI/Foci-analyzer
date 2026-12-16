@@ -4,7 +4,7 @@ import numpy as np
 from scipy import ndimage as ndi
 
 from foci_analyzer import analysis as an
-from foci_analyzer import batch, pipeline
+from foci_analyzer import batch, config, pipeline
 from foci_analyzer.stages import StageCache
 from test_analysis import settings, synthetic
 
@@ -86,3 +86,15 @@ def test_edf_has_no_halo_and_no_dark_ring():
     assert abs(e[inside].mean() - stack[4][inside].mean()) < 0.05 * stack[4][inside].mean()  # the sharp slice
     assert e[halo].mean() < e[far].mean() + 30  # no bright halo
     assert e[edge].mean() > e[far].mean() - 30  # no dark ring
+
+
+def test_not_for_the_extended_depth_of_focus():
+    s = config.Settings()
+    s.segmentation.projection = "extended depth of focus"
+    off = pipeline.segmentation_key(s)
+    s.segmentation.deconvolve = True
+    assert not pipeline.deconvolves_cells(s) and pipeline.segmentation_key(s) == off  # nothing is segmented again
+    s.segmentation.dimension = "3D"  # no projection: used
+    assert pipeline.deconvolves_cells(s)
+    s.segmentation.dimension, s.segmentation.projection = "2D", "max projection"
+    assert pipeline.deconvolves_cells(s)

@@ -754,6 +754,7 @@ function modelControl(f, group, id, sectionKey, index) {
 const LOG_STEPS = 500;
 const logPlace = (v, lo, hi) => Math.round(LOG_STEPS * Math.log(Math.min(hi, Math.max(lo, v)) / lo) / Math.log(hi / lo));
 const logValue = (p, lo, hi) => { const v = lo * (hi / lo) ** (p / LOG_STEPS); return v < 100 ? Math.round(v * 10) / 10 : +v.toPrecision(3); };
+const isOff = (f, group) => !!f?.off_when && Object.entries(f.off_when).every(([k, values]) => values.includes(group[k]));
 function control(f, group, sectionKey, index) {
   const marks = changeMarks([f], group, sectionKey, index);
   const set = (v, delay) => {
@@ -770,7 +771,7 @@ function control(f, group, sectionKey, index) {
   const number = (e) => { const n = f.type === "int" ? parseInt(e.target.value, 10) : parseFloat(e.target.value); return Number.isFinite(n) ? n : null; };
   let input, range = null;
   // shown, but not used with the current choices (for example the border shift when foci count in the whole image)
-  const off = !!f.off_when && Object.entries(f.off_when).every(([k, values]) => values.includes(group[k]));
+  const off = isOff(f, group);
   if (f.type === "bool") input = el("input", { id, type: "checkbox", checked: v, onchange: (e) => set(e.target.checked) });
   else if (f.type === "choice") {
     input = el("select", { id, onchange: (e) => set(e.target.value) },
@@ -803,6 +804,7 @@ function control(f, group, sectionKey, index) {
     el("div", { class: "control" }, input, f.unit ? el("span", { class: "unit", textContent: f.unit }) : null,
       iters ? el("button", { class: "small-btn", textContent: "Estimate", title: "Estimate the number of iterations from the image in the viewer (see the ? of Iterations)", onclick: estimateIterations }) : null), range,
     lock3d ? el("div", { class: "sub", textContent: "The cells are segmented in 3D, so the foci are detected in 3D too. Set 'Segment in' to 2D to use a projection." }) : null,
+    off && v && f.off_note ? el("div", { class: "sub", textContent: f.off_note }) : null,
     iters && iterEstimate && iterEstimate.value === v ? el("div", { class: "sub", textContent: iterEstimate.text }) : null);
 }
 // Two settings that are the ends of one range (`range_of` in config.py), for example the smallest and largest foci
@@ -1893,11 +1895,16 @@ function filteredOf(c) {
 // the channels with images to show: the foci channels, and the nuclei or cell channel when it is deconvolved
 function shownChannels() { const p = V.preview; return p ? [...(p.channels || []), ...(p.views || [])] : []; }
 // the settings ask for deconvolved images: of the foci channels, or of the nuclei or cells
-function deconAsked() { return !!(S.settings.foci_general?.deconvolve || S.settings.segmentation?.deconvolve); }
+function deconAsked() { return !!(S.settings.foci_general?.deconvolve || cellsDecon()); }
+// Deconvolve before segmenting is on, and used: not for the extended depth of focus
+function cellsDecon() {
+  const g = S.settings.segmentation, f = S.schema.find((x) => x.key === "segmentation")?.fields.find((x) => x.key === "deconvolve");
+  return !!g?.deconvolve && !isOff(f, g);
+}
 // the nuclei or cells should be deconvolved but are not there yet (the cells came from an earlier analysis)
 function cellsToCome() {
   const im = S.settings.image, there = shownChannels().filter((x) => x.deconvolved).map((x) => x.channel);
-  return !!S.settings.segmentation?.deconvolve && [im.nuclei_channel, im.cell_channel].some((c) => c && V.info && c <= V.info.channels && !there.includes(c))
+  return cellsDecon() && [im.nuclei_channel, im.cell_channel].some((c) => c && V.info && c <= V.info.channels && !there.includes(c))
     && !(V.preview?.remarks || []).some((r) => r.includes("not deconvolved before segmenting"));
 }
 // The brightest value shown in the deconvolved or filtered image (values: of the bright spots there, sorted) so

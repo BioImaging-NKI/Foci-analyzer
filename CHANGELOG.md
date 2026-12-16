@@ -10,6 +10,9 @@ Every entry says whether results change.
   filters again with multi-scale. They are now under Advanced, and the smallest is 3 µm by default (was 4): **more small
   objects are kept** with the default settings.
 - **Deconvolve before segmenting** takes 5 iterations (was 3). **The outlines change** when this is on.
+- **Deconvolve before segmenting** is grayed out and not used when the *Projection to segment* is the extended depth of focus,
+  which already leaves out most of the haze: together they only made the outlines 3 to 7 % smaller. **The outlines change**
+  when both were on.
 - **Deconvolve the foci channels** and **Deconvolve before segmenting** are no longer under Advanced. Results do not change.
 - **EDF** is always in View, next to Slice and Max projection. Results do not change.
 - **Multi-scale**: the noise is measured on slightly more points. Results can change in the last digits.

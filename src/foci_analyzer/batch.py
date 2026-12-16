@@ -581,7 +581,7 @@ def run(images: list[ImageEntry], s: config.Settings, folder: str, results: Resu
         # (deconvolution too: it runs in the model process, on the graphics card; and the multi-scale filters, which are
         # much faster there)
         networks = s.segmentation.method in ("cellpose", "stardist", "instanseg") or any(
-            f.method == "spotiflow" for f in s.foci) or s.foci_general.deconvolve or s.segmentation.deconvolve or (
+            f.method == "spotiflow" for f in s.foci) or s.foci_general.deconvolve or pipeline.deconvolves_cells(s) or (
             any(f.method == "multi-scale" for f in s.foci) and bool(gpu.python()))
         workers = min(len(todo), WORKERS or (3 if networks else min(max(1, (os.cpu_count() or 2) // 2), 6)))
 

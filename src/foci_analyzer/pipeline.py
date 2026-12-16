@@ -214,7 +214,7 @@ def view_signatures(s: Settings) -> dict:
                                fc.iterations) if g["deconvolve"] else ""
         filt[fc.channel] = sig(dec[fc.channel], cells, g["dimension"], g["z_elongation"], g["detect_on"],
                                {k: getattr(fc, k) for k in ("method", "size", "size_max", "filter", "threshold_scope")})
-    if s.segmentation.deconvolve:
+    if deconvolves_cells(s):
         for ch in cell_channels(s):
             dec[ch] = dec.get(ch) or sig(prepare_key(s.image), {k: g[k] for k in DECON_GENERAL if k != "iterations"}, ch, "cells")
     return {"cells": cells, "deconvolved": dec, "filtered": filt}
@@ -325,7 +325,7 @@ def wanted_deconvolutions(info: ImageInfo, s: Settings) -> list[tuple[str, int, 
     px = (info.pixel_size or 1.0) * s.image.xy_binning
     cal = an.Calibration(px, info.z_spacing or px, info.unit)  # as _prepare gives
     wanted = [(fc.channel, True, fc) for fc in s.foci] if general.deconvolve else []
-    if s.segmentation.deconvolve:
+    if deconvolves_cells(s):
         wanted += [(ch, False, SimpleNamespace(channel=ch, emission=0.0)) for ch in cell_channels(s)]
     out: dict[str, tuple[str, int, bool]] = {}
     for ch, foci, fc in wanted:
@@ -347,7 +347,7 @@ def kept_deconvolutions(data: np.ndarray, info: ImageInfo, s: Settings, look_onl
     channels). A part in the viewer is then cut from them instead of being deconvolved again. look_only: only whether
     they are kept (True or None), without reading them. only: those of these decon_ids that are kept, however many."""
     general = s.foci_general
-    if not general.deconvolve and not s.segmentation.deconvolve:
+    if not general.deconvolve and not deconvolves_cells(s):
         return None
     if only is None and any(fc.channel > data.shape[0] for fc in s.foci if general.deconvolve):
         return None
@@ -428,13 +428,20 @@ def _decon_stage(cache: StageCache, k_prep: str, data: np.ndarray, cal: an.Calib
 CELL_ITERATIONS = {"widefield": 5, "confocal": 5}
 
 
+def deconvolves_cells(s: Settings) -> bool:
+    """Deconvolve before segmenting is on, and used: not for the extended depth of focus (off_when in config.py), which
+    leaves out the haze already; of a deconvolved stack it gave the same nuclei, a little smaller."""
+    return bool(used(s.segmentation).get("deconvolve"))
+
+
 def segmentation_key(s: Settings) -> dict:
     """What the nuclei or cells depend on in Nuclei / cells (the settings the method uses), and with Deconvolve
     before segmenting the optics of the deconvolution (Foci, Advanced, Deconvolution)."""
     out = used(s.segmentation)
+    out["deconvolve"] = deconvolves_cells(s)  # on but not used is the same as off
     if out.get("projection") == "max projection":  # as it was before there was a choice
         del out["projection"]
-    if s.segmentation.deconvolve:
+    if deconvolves_cells(s):
         g = s.foci_general
         out["optics"] = [g.microscope, g.numerical_aperture, g.immersion]
         out["iterations"] = CELL_ITERATIONS  # another number in a later version: segmented again
@@ -542,7 +549,7 @@ def analyze_frame(cache: StageCache, image_key: str, data: np.ndarray, info: Ima
     remarks: list[str] = []
     found: dict = {}
     views: list[ChannelResult] = []
-    cells_too = s.segmentation.deconvolve
+    cells_too = deconvolves_cells(s)
     problems = channel_problems(data.shape[0], s, cells=not deconvolve_only or cells_too, foci=not segment_only)
     if problems:
         raise ValueError("; ".join(problems))
