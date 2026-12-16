@@ -99,6 +99,7 @@ def test_spotiflow_gets_the_image_without_a_filter_first(monkeypatch):
     from foci_analyzer import models
     data, info, _ = synthetic()
     s = settings()
+    s.foci = s.foci[:1]  # the other channel is filtered, at the same time
     s.foci[0].method = "spotiflow"
     order = []
     real = an.spot_filter
