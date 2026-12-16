@@ -169,9 +169,10 @@ def edges(lab: np.ndarray) -> np.ndarray:
     return e & (lab > 0)
 
 
-def render_rgb(planes: list[np.ndarray], display: list[dict], overlays: list[dict]) -> np.ndarray:
+def render_rgb(planes: list[np.ndarray], display: list[dict], overlays: list[dict], opacity: float = 1.0) -> np.ndarray:
     """An RGB picture (uint8) as the viewer shows it: channels added in their colors with their contrast,
-    then overlays: {"labels", "color": (r, g, b), "fill": 0..1, "outline": True, "halo": False}."""
+    then overlays: {"labels", "color": (r, g, b), "fill": 0..1, "outline": True, "halo": False}. opacity: of all
+    the overlays together."""
     h, w = planes[0].shape
     rgb = np.zeros((h, w, 3), np.float32)
     for plane, d in zip(planes, display, strict=True):
@@ -181,6 +182,7 @@ def render_rgb(planes: list[np.ndarray], display: list[dict], overlays: list[dic
         v = np.clip((plane.astype(np.float32) - lo) / max(hi - lo, 1.0), 0, 1)
         rgb += v[..., None] * (np.asarray(d["color"], np.float32) / 255)
     rgb = np.clip(rgb, 0, 1)
+    plain = rgb.copy() if overlays and opacity < 1 else None
     for o in overlays:
         lab, color = o["labels"], np.asarray(o["color"], np.float32) / 255
         if o.get("fill"):
@@ -192,6 +194,8 @@ def render_rgb(planes: list[np.ndarray], display: list[dict], overlays: list[dic
                 halo = ndi.binary_dilation(e, iterations=1) & ~e
                 rgb[halo] = 0
             rgb[e] = color
+    if plain is not None:
+        rgb = plain + (rgb - plain) * max(0.0, opacity)
     return (rgb * 255 + 0.5).astype(np.uint8)
 
 

@@ -1208,7 +1208,7 @@ function layersFor(z, ahead) {
         size: (S.settings.foci.find((f) => f.channel === ch.channel)?.size || 0) / (V.info.pixel_size || 1) });
     });
     if ((V.preview.coloc || []).length) {  // the colocalization map, on top
-      const on = $("show-coloc").checked;
+      const on = colocOutlines();
       const line = on && !(smooth && polysThere("coloc", "", z));
       key = `l|coloc|${z}|${k}`;
       const prev = slot("coloc", key), url = region("/api/overlay?kind=coloc");
@@ -1229,6 +1229,8 @@ function layersFor(z, ahead) {
 }
 // the cells of the whole frame shown around an analyzed part are numbered from here (server.App.AROUND)
 const AROUND = 1e6;
+// the outlines of colocalizing foci: with the foci outlines only, and when colocalizing means overlapping
+function colocOutlines() { return $("show-coloc").checked && $("show-foci").checked && V.preview?.coloc_method === "overlap"; }
 // outlines as polygons, asked once per plane; until they are there the previous ones stay
 function polysKey(kind, extra, z) {
   // the outlines of the cells follow the segmentation only; the rest (foci, reach) every analysis
@@ -1275,12 +1277,12 @@ function syncShapes() {
       sh.push({ polys: polys("foci", `&ch=${ch.channel}`), stroke: hex(col), width: 1.2, halo: 1.4, fill: rgba(col, 0.35),
         on: $("show-foci").checked && V.fociOn[ch.channel] !== false });
     });
-    if ((p.coloc || []).length) sh.push({ polys: polys("coloc"), stroke: "#fff", width: 1, halo: 1.6, on: $("show-coloc").checked });
+    if ((p.coloc || []).length) sh.push({ polys: polys("coloc"), stroke: "#fff", width: 1, halo: 1.6, on: colocOutlines() });
   }
   if (removed.size) sh.push({ polys: cells, only: removed, stroke: "#ff3b3b", width: 2, halo: 1, on: true });
   if (V.sel) sh.push({ polys: cells, only: new Set([V.sel]), stroke: "#ffd400", width: 2.6, halo: 1.6, on: true });
   if (V.multi.size) sh.push({ polys: cells, only: new Set(V.multi.keys()), stroke: "#ffd400", width: 2.6, halo: 1.6, on: true });
-  viewer.shapes = sh;
+  viewer.shapes = sh; viewer.colocRings = $("show-coloc").checked;
   // in a tracked time-lapse the number of a cell is its track, so it stays the same from frame to frame
   const tr = hasTracks() ? new Map(p.table.cell.map((c, i) => [c, p.table.track[i]])) : null;
   viewer.numbers = { on: $("show-numbers").checked, polys: cells, removed,
@@ -1466,7 +1468,7 @@ function previewInfo() {
       el("b", { textContent: `${c.with} of ${c.n} (${Math.round(100 * c.with / c.n)} %)` }),
       c.chance !== null ? el("div", { class: "sub", textContent: `by chance about ${Math.round(100 * c.chance)} %` }) : null)),
     el("div", { class: "sub", textContent: coloc.length
-      ? "Map (key O): white outline with a black edge = colocalizing focus; filled in the mix of both colors (when zoomed in) = where foci of two channels overlap."
+      ? "Colocalization (key O), zoomed in: a white ring marks a colocalizing focus." + (p.coloc_method === "overlap" ? " With Foci outlines (key F) also a white outline, and the mix of both colors where foci of two channels overlap." : "")
       : "Switched off (see the settings on the left)." })));
   if ((p.removed || []).length) lines.push(el("div", { class: "sub", style: "margin-left:0", textContent: `${p.removed.length} ${p.removed.length === 1 ? "cell" : "cells"} removed by hand (red outline), not counted` }));
   if (general.length) lines.push(el("ul", { class: "info-notes" }, general.map((r) => el("li", { textContent: r }))));
@@ -1832,7 +1834,7 @@ $("image-select").onchange = (e) => openImage(e.target.value);
 $("analyze-now").onclick = () => runPreview();
 $("segment-now").onclick = () => runPreview(true);
 segmentLabel();
-for (const id of ["show-cells", "show-foci", "show-markers", "show-coloc"]) $(id).onchange = syncLayers;
+for (const id of ["show-cells", "show-markers", "show-coloc"]) $(id).onchange = syncLayers;
 // ---- tracks of a time-lapse (from the analysis in the results folder): lines from center to center over time
 // another image: no tracks until its analysis is there (they stay while a frame of the same image loads)
 function noTracks() { viewer.tracks = null; $("tracks-wrap").hidden = true; }
@@ -1901,7 +1903,7 @@ function syncTails() {
 for (const which of ["back", "ahead"]) $(`tail-${which}`).oninput = (e) => {
   store(`fa.tail-${which}`, +e.target.value >= +e.target.max ? ALL : +e.target.value); syncTracks();
 };
-for (const id of ["show-numbers", "smooth"]) {
+for (const id of ["show-foci", "show-numbers", "smooth"]) {  /* off at first; kept for the next time */
   $(id).checked = store(`fa.${id}`) === true;
   $(id).onchange = (e) => { store(`fa.${id}`, e.target.checked); syncLayers(); };
 }
@@ -1918,6 +1920,11 @@ function ringSize(v) {
 }
 $("ring-size").value = store("fa.ring-size") ?? 0; ringSize(+$("ring-size").value);
 $("ring-size").oninput = (e) => { store("fa.ring-size", +e.target.value); ringSize(+e.target.value); };
+function overlayAlpha(v) {
+  viewer.opacity = v / 100; $("overlay-alpha-val").textContent = `${v} %`; viewer.requestDraw();
+}
+$("overlay-alpha").value = store("fa.overlay-alpha") ?? 100; overlayAlpha(+$("overlay-alpha").value);
+$("overlay-alpha").oninput = (e) => { store("fa.overlay-alpha", +e.target.value); overlayAlpha(+e.target.value); };
 $("live").checked = store("fa.live") !== false;
 $("live").onchange = (e) => store("fa.live", e.target.checked);
 
@@ -2375,11 +2382,13 @@ $("save-view").onclick = () => {
   const name = `${S.images.find((im) => im.id === V.id)?.name || "view"}_view`;
   return saved("the view", () => api("/api/export/view", { png: viewer.snapshot(), name }), $("save-view"));
 };
+// the foci in pictures made by the server: always as outlines, so also when the viewer shows only their markers
+const fociShown = () => $("show-foci").checked || $("show-markers").checked;
 // what the viewer shows, for the pictures made by the server: the outlines that are on, the channels in their contrast
 function shownOverlays() {
   const p = V.preview;
-  return p ? { cells: $("show-cells").checked, coloc: $("show-coloc").checked && (p.coloc || []).length > 0,
-    foci: $("show-foci").checked ? p.channels.map((c) => c.channel).filter((c) => V.fociOn[c] !== false) : [] } : {};
+  return p ? { cells: $("show-cells").checked, coloc: $("show-coloc").checked && (p.coloc || []).length > 0 && p.coloc_method === "overlap" && fociShown(),
+    opacity: viewer.opacity, foci: fociShown() ? p.channels.map((c) => c.channel).filter((c) => V.fociOn[c] !== false) : [] } : {};
 }
 const displayForServer = () => V.ch.map((c) => ({ on: c.on, lo: c.lo, hi: c.hi, color: c.color.map((v) => Math.round(255 * v)) }));
 $("save-rgb").onclick = () => {
@@ -2861,8 +2870,8 @@ initResults({
   // of an image that is not open: how the viewer would show it on opening (its color choice, the contrast kept)
   look: () => ({ mode: colorMode(), picked: store("fa.colors") || {}, kept: store("fa.display") || null }),
   // the overlays as chosen in the viewer (also without a preview)
-  overlays: () => ({ cells: $("show-cells").checked, smooth: $("smooth").checked, coloc: $("show-coloc").checked,
-    foci: $("show-foci").checked ? [...Array(16).keys()].map((c) => c + 1).filter((c) => V.fociOn[c] !== false) : [] }),
+  overlays: () => ({ cells: $("show-cells").checked, smooth: $("smooth").checked, coloc: $("show-coloc").checked && fociShown(),
+    foci: fociShown() ? [...Array(16).keys()].map((c) => c + 1).filter((c) => V.fociOn[c] !== false) : [] }),
   // the projection or slice the viewer shows (the slice only of that image)
   view: (id) => ({ mode: V.mode === "slice" ? "slice" : "mip", z: V.id === id && V.mode === "slice" ? V.z : null }),
   // its settings: the viewer shows what that run found in the image

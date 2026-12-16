@@ -399,6 +399,25 @@ def test_figure_panels(tmp_path, monkeypatch):
     assert [export.nice_length(w) for w in (25.6, 100, 7)] == [5.0, 20.0, 2.0]
 
 
+def test_opacity_of_the_overlays_in_pictures():
+    from foci_analyzer import export
+    plane, lab = np.full((20, 20), 100, np.uint16), np.zeros((20, 20), np.int32)
+    lab[5:15, 5:15] = 1
+    show, over = [{"lo": 0, "hi": 200, "color": (0, 0, 255)}], [{"labels": lab, "color": (255, 255, 255), "halo": True, "fill": 0.35}]
+    none, full, half = (export.render_rgb([plane], show, o, a).astype(int) for o, a in (([], 1.0), (over, 1.0), (over, 0.5)))
+    assert abs(half - (none + full) / 2).max() <= 1 and (full != none).any()
+
+
+def test_the_viewer_hears_the_colocalization_method_of_the_analysis_shown(tmp_path, monkeypatch):
+    app, image = _app_with_image(tmp_path, monkeypatch)
+    s = config.to_dict(settings())
+    s["colocalization"]["method"] = "centroid distance"
+    assert app.preview({"path": image, "settings": s})["coloc_method"] == "centroid distance"
+    s["colocalization"]["method"] = "overlap"
+    app.set_settings(s)  # changed, not analyzed again: the foci shown still colocalize by their distance
+    assert app._payload(app.last_result(image, 0), False)["coloc_method"] == "centroid distance"
+
+
 def test_earlier_runs_are_kept_and_can_be_opened(tmp_path, monkeypatch):
     import threading
     app, image = _app_with_image(tmp_path, monkeypatch)

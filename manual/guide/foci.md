@@ -70,8 +70,8 @@ keep only the clear foci. The foci markers in the viewer follow the slider at on
 </figure>
 </div>
 
-Foci channel 2 of the example; a ring around a marker means that the focus colocalizes with a focus of
-another channel.
+Foci channel 2 of the example; a white ring around a marker (with **Colocalization** on) means that the focus colocalizes
+with a focus of another channel.
 
 ### Estimate
 

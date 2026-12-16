@@ -4,6 +4,9 @@ Every entry says whether results change.
 
 ## Not released yet
 
+- Overlays of the viewer: **Foci outlines** is off at first (its last state is remembered). **Colocalization** now also switches
+  the white rings around colocalizing foci, and shows their white outlines only with Foci outlines on and *overlap* as the
+  Method. New slider **Opacity** for all overlays, also used in saved pictures. Results do not change.
 - **Estimate uses at least 10 nuclei**, when the image has them. Zoomed in on one or a few nuclei it often gave a threshold in
   the noise (3 to 5 instead of hundreds, with thousands of false foci). It now uses all nuclei of the image when they are known,
   and otherwise a larger area around the view. In an image with only a few nuclei it accepts a handful of foci, and says it when

@@ -1629,10 +1629,12 @@ class App:
             for c in channels:
                 c["foci"] = int((r.foci["channel"] == c["channel"]).sum())
         cells = len(r.cells) if "cell" in r.cells else int(r.labels.max())
+        # of this analysis, also when the setting was changed since
+        method = json.loads(r.asked)["colocalization"]["method"] if r.asked else self.settings.colocalization.method
         return {"key": r.key, "seg_key": f"{r.seg_key or r.key}|{r.offset}", "cells": cells, "channels": channels, "views": views, "removed": r.removed,
                 "outside": 0 if self.settings.foci_general.whole_image else self.settings.foci_general.outside_distance,
                 "remarks": r.remarks, "segmented_on": r.segmented_on, "pixel_size": r.cal.pixel_size, "binning": r.binning, "border": r.border,
-                "table": _columns(r.cells), "coloc": coloc, "dimension": self.settings.foci_general.dimension, "offset": list(r.offset),
+                "table": _columns(r.cells), "coloc": coloc, "coloc_method": method, "dimension": self.settings.foci_general.dimension, "offset": list(r.offset),
                 "stored": stored, "segment_only": not r.channels and "focus" not in r.foci,
                 "deconvolve_only": r.key.endswith("|deconvolved"),
                 "part": [r.offset[0], r.offset[1], r.labels.shape[2] * r.binning + 2 * r.border,
@@ -2462,7 +2464,8 @@ class App:
             foci = export.full_plane(stored, ch.labels, z, H, W)[crop]
             overlays.append({"labels": np.where(mine, foci, 0), "fill": 0.35, "halo": True,
                              "color": export.foci_color(display[ch.channel - 1].get("color") or (255, 255, 255))})
-        if o.get("coloc") and len(stored.channels) > 1:
+        method = (((self.results.meta or {}).get("settings") or {}).get("colocalization") or {}).get("method", "overlap")
+        if o.get("coloc") and len(stored.channels) > 1 and method == "overlap":  # as in the viewer
             try:
                 lab = self._overlay_labels(stored, "coloc", {})
                 overlays.append({"labels": np.where(mine, export.full_plane(stored, lab, z, H, W)[crop], 0),
@@ -2687,6 +2690,13 @@ class App:
             overlays.append({"labels": export.full_plane(r, lab, zi, H, W), "color": (255, 255, 255), "halo": True})
         return overlays
 
+    @staticmethod
+    def _opacity(body: dict) -> float:
+        try:
+            return min(1.0, max(0.0, float((body.get("overlays") or {}).get("opacity", 1))))
+        except (TypeError, ValueError):
+            return 1.0
+
     def save_figure(self, body: dict) -> dict:
         """A figure panel of what the viewer shows: the image, the deconvolved foci channels (when deconvolved),
         and the image with the outlines and foci; side by side, each with a scale bar, as PNG and as SVG (whose
@@ -2736,7 +2746,7 @@ class App:
             if overlays:
                 for o in overlays:
                     o["labels"] = o["labels"][crop]
-                panels.append(("Cells and foci", export.render_rgb([p[crop] for p in planes], display, overlays)))
+                panels.append(("Cells and foci", export.render_rgb([p[crop] for p in planes], display, overlays, self._opacity(body))))
         png, svg = export.figure(panels, im.info.pixel_size if im.info.unit == "µm" else None)
         e = self.entry(image_id)
         name = export.safe_name(f"{e.name}" + (f"_t{t + 1}" if im.info.frames > 1 else "")
@@ -2757,7 +2767,7 @@ class App:
         planes = [im.plane(t, c, z, 0) for c in range(im.info.channels)]
         r = self.last_result(image_id, t)
         overlays = self._overlays(r, body.get("overlays") or {}, display, z, im.info.height, im.info.width)
-        rgb = export.render_rgb(planes, display, overlays)
+        rgb = export.render_rgb(planes, display, overlays, self._opacity(body))
         name = export.safe_name(f"{self.entry(image_id).name}" + (f"_t{t + 1}" if im.info.frames > 1 else "")
                                 + ("" if z is None else f"_{z}" if isinstance(z, str) else f"_z{z + 1}"))
         path = self._free(self.output_folder("pictures"), name, ".tif")

@@ -85,16 +85,15 @@ choice.
   line shows the border within which foci count for a cell: outside the outline when the shift is positive,
   inside it when it is negative. Every cell has its own dashed line: where grown cells meet, the line between
   them is the border, and a focus counts for the cell on its side (the nearest cell).
-- **Foci outlines** (++f++): the detected foci, lightly filled, in a lighter tint of the color of their
+- **Foci outlines** (++f++; off at first): the detected foci, lightly filled, in a lighter tint of the color of their
   channel, with a thin dark edge: a focus lies on the brightest signal of its own channel, which shows in the
   full channel color, and the lighter tint stands out from it. Per channel they can be switched off.
 - **Foci markers** (++m++): a dot on every focus, in the same lighter tint. The dots follow the threshold slider at once; the outlines
-  when the analysis has been repeated. When zoomed in, a white ring with a black edge marks a focus that
-  colocalizes with a focus of another channel.
+  when the analysis has been repeated.
 - **Rings instead of dots** (++d++): the foci markers as a ring around every focus, so the focus itself stays visible
   and small or faint foci are easier to spot. At 100 % a ring is about three times as wide as the *Foci size*; the
   **Ring size** slider makes the rings smaller (down to 50 %) or larger (up to 400 %). This changes only the picture,
-  not the foci. A colocalizing focus has the white ring around its colored one. Both choices are remembered.
+  not the foci. Both choices are remembered.
 - **Numbers** (++n++): the number of every cell, as in the tables. In a tracked time-lapse shown from the
   results folder it is the number of its track, so a cell keeps its number from frame to frame (a cell that
   is not in a track has no number). When zoomed out so far that more than one in ten numbers in view would
@@ -118,9 +117,12 @@ choice.
   background, so stepping or playing through it shows their outlines without waiting. With very many objects
   in one plane (more than about 120,000, for example foci in a projection of a large stack) that plane keeps the
   outlines along the pixels, and the status bar says so.
-- **Colocalization** (++o++): colocalizing foci get a white outline with a black edge; where foci of two
-  channels lie on top of each other is filled in the mix of their colors (green and red give yellow, as in a
-  merged image). That fill appears from a zoom of 150%: further out it would hide the foci.
+- **Colocalization** (++o++): from a zoom of 150%, a white ring with a black edge around the marker of every focus that
+  colocalizes with a focus of another channel. With **Foci outlines** also on, and *overlap* as the *Method* of the
+  colocalization, these foci get a white outline with a black edge as well, and where foci of two channels lie on top of each
+  other is filled in the mix of their colors (green and red give yellow, as in a merged image; also from 150%).
+- **Opacity**: how strongly the outlines, markers, numbers and tracks cover the image, from 10 to 100 %. The selected cell
+  and the cells removed by hand stay as they are. It is remembered, and saved pictures use it too.
 - **Color cells by**: fills every cell with a color for one of its numbers (for example the number of
   foci), from dark blue (lowest) to yellow (highest). The numbers are grouped: *Cell* (area, mean intensity
   per channel; for cells segmented in 3D also the volume, and the area is that in the projection), *Foci in channel N* (number of foci, their total and mean intensity and size), and
@@ -178,7 +180,7 @@ The **Save images** section writes into the results folder:
 
 - **View**: a PNG of the viewer as you see it (folder `pictures`).
 - **Full image**: the shown slice or projection at full resolution, with the channels and overlays as
-  shown, as an RGB TIFF (folder `pictures`).
+  shown, as an RGB TIFF (folder `pictures`). The foci are drawn as outlines, also when the viewer shows only their markers.
 - **For Fiji**: the whole image (all channels, slices and frames) as a TIFF that opens in Fiji with the
   outlines of the cells and foci as overlay (folder `images`). It is saved in a `.zip`, about four times
   smaller; Fiji opens the `.zip` directly.

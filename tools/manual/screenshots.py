@@ -142,6 +142,7 @@ def main(want_prefixes: list[str]) -> None:
 
             # zoomed in on one nucleus: numbers, smooth outlines, a selected and a removed cell
             page.check("#show-numbers")
+            page.check("#show-foci")
             page.check("#smooth")
             page.wait_for_timeout(1500)
             # the largest nucleus is selected; its nearest neighbor is removed (and put back afterwards)
@@ -179,7 +180,6 @@ def main(want_prefixes: list[str]) -> None:
                 page.uncheck("#ch0")
                 page.uncheck("#ch2")
                 page.uncheck("#show-foci")  # the markers only
-                page.uncheck("#show-coloc")
                 page.locator("#foci-toggles input").nth(1).uncheck()
                 page.evaluate("""() => { const W = FA.V.info.width / 2, H = FA.V.info.height / 2;
                   const p = [...FA.viewer.numbers.polys].sort((a, b) => Math.hypot(a.cx - W, a.cy - H) - Math.hypot(b.cx - W, b.cy - H))[0];
@@ -204,7 +204,6 @@ def main(want_prefixes: list[str]) -> None:
                 page.check("#ch0")
                 page.check("#ch2")
                 page.check("#show-foci")
-                page.check("#show-coloc")
                 page.locator("#foci-toggles input").nth(1).check()
 
             # Analyze all images, then the Results page

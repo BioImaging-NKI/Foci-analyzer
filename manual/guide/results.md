@@ -63,8 +63,8 @@ The card under the settings on the left shows the selected cell as the analysis 
   in the same colors (also *Foci Analyzer* or *the image's* colors, and colors picked by hand) and, when the
   viewer shows the same image, with the same contrast and channels on or off, otherwise with the contrast the
   viewer would start with. The overlays follow the viewer as well: **Cells** off leaves out the neighbors,
-  **Foci** and the foci channels switched off leave out those foci, **Colocalization** outlines the foci that
-  colocalize, and **Smooth outlines** draws smooth lines. The picture comes from the results folder
+  **Foci outlines** and **Foci markers** both off, or a foci channel switched off, leaves out those foci (they are always
+  drawn as outlines here), **Colocalization** outlines the foci that colocalize (with *overlap* as the method), and **Smooth outlines** draws smooth lines. The picture comes from the results folder
   of the analysis shown (its folder `.viewer`), so it shows that analysis even when the current settings
   differ; the image itself must be in the experiment.
 - of a stack: **Max** shows the max projection, **Slice** one slice; the slider, **↑** and **↓**, or the

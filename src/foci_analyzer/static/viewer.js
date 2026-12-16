@@ -99,7 +99,8 @@ export class Viewer {
   constructor(canvas, top, fetchTile) {
     this.canvas = canvas; this.top = top; this.fetchTile = fetchTile;
     this.W = 0; this.H = 0; this.view = { s: 1, tx: 0, ty: 0 };
-    this.rings = false; this.ringSize = 1; this.layers = []; this.markers = []; this.shapes = []; this.numbers = null; this.zslice = null; this.box = null; this.pixelSize = null; this.unit = "µm";
+    this.rings = false; this.ringSize = 1; this.colocRings = true; this.opacity = 1;  // of the overlays, not of the selected and removed cells
+    this.layers = []; this.markers = []; this.shapes = []; this.numbers = null; this.zslice = null; this.box = null; this.pixelSize = null; this.unit = "µm";
     this.onclick = null; this.onview = null;
     this.tiles = new Map(); this.queue = []; this.busy = 0; this.wanted = new Set(); this.frame = 0; this.dirty = false;
     this.prefetch = null; this.range = null; this.unfetchable = new Set();  // see _ahead
@@ -320,7 +321,7 @@ export class Viewer {
           gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.uniform1f(pr.u.alpha, layer.alpha ?? 0.6);
           gl.uniform2fv(pr.u.vrange, layer.range || [0, 1]); gl.uniform1f(pr.u.cat, layer.cat ? 1 : 0);
         }
-        else { gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.uniform4fv(pr.u.color, layer.color); gl.uniform1f(pr.u.fill, layer.fill || 0); gl.uniform1f(pr.u.even, layer.even ? 1 : 0); }
+        else { gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); const c = layer.color; gl.uniform4f(pr.u.color, c[0], c[1], c[2], c[3] * this.opacity); gl.uniform1f(pr.u.fill, layer.fill || 0); gl.uniform1f(pr.u.even, layer.even ? 1 : 0); }
         this._tile(layer, layer.key, this.maxLevel, 0, 0);  // the coarsest level is always kept as a stand-in
         for (let ty_ = y0; ty_ <= y1; ty_++) for (let tx_ = x0; tx_ <= x1; tx_++) {
           const tw = Math.min(TILE, lw - tx_ * TILE), th = Math.min(TILE, lh - ty_ * TILE);
@@ -448,8 +449,22 @@ export class Viewer {
     ctx.lineCap = "butt";
   }
   _top(dpr, cw, ch) {
-    const ctx = this.top.getContext("2d"); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, cw, ch);
+    const screen = this.top.getContext("2d"); screen.setTransform(dpr, 0, 0, dpr, 0, 0); screen.clearRect(0, 0, cw, ch);
     if (!this.W) return;
+    // overlays that are partly transparent are drawn on a canvas of their own first and put on the screen as a whole:
+    // else the dark edges would show through the lines on top of them
+    let ctx = screen;
+    const soft = (on) => {
+      if (this.opacity >= 1) return;
+      if (on) {
+        const c = this.softCanvas || (this.softCanvas = document.createElement("canvas"));
+        if (c.width !== this.top.width || c.height !== this.top.height) { c.width = this.top.width; c.height = this.top.height; }
+        ctx = c.getContext("2d"); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, cw, ch); ctx.lineJoin = "round";
+      } else {
+        screen.save(); screen.setTransform(1, 0, 0, 1, 0, 0); screen.globalAlpha = this.opacity;
+        screen.drawImage(this.softCanvas, 0, 0); screen.restore(); ctx = screen;
+      }
+    };
     const { s, tx, ty } = this.view;
     // outlines as polygons (smooth outlines, the selected and the removed cells, the distance outside cells)
     const vx0 = -tx / s, vy0 = -ty / s, vx1 = (cw - tx) / s, vy1 = (ch - ty) / s;
@@ -459,9 +474,10 @@ export class Viewer {
       for (let i = 2; i < p.length; i += 2) path.lineTo(tx + p[i] * s, ty + p[i + 1] * s);
       path.closePath();
     };
-    ctx.lineJoin = "round";
-    for (const sh of this.shapes) {
+    ctx.lineJoin = "round"; soft(true); let all = true;
+    for (const sh of [...this.shapes.filter((q) => !q.only), ...this.shapes.filter((q) => q.only)]) {
       if (!sh.on || !sh.polys) continue;
+      if (sh.only && all) { ctx.setLineDash([]); soft(false); all = false; }  // the selected and removed cells: as they are
       if (s <= 1 && !sh.only) {  // zoomed out: most outlines are in view; one path in image pixels, made once per zoom level
         const path = this._overview(sh.polys, s);
         ctx.setTransform(dpr * s, 0, 0, dpr * s, dpr * tx, dpr * ty);
@@ -484,7 +500,8 @@ export class Viewer {
       if (sh.halo) { ctx.strokeStyle = "#000"; ctx.lineWidth = sh.width + sh.halo; ctx.stroke(path); }
       ctx.strokeStyle = sh.stroke; ctx.lineWidth = sh.width; ctx.stroke(path);
     }
-    ctx.setLineDash([]);
+    ctx.setLineDash([]); if (all) soft(false);
+    soft(true);
     this._tracks(ctx, tx, ty, s);  // under the numbers
     // the number of every cell that is large enough on the screen
     const nb = this.numbers;
@@ -522,12 +539,13 @@ export class Viewer {
         if (x < -far || y < -far || x > cw + far || y > ch + far) continue;
         if (++shown > 60000) break;
         ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, 6.2832);
-        if (p[o + 5] === 2 && s >= 1.5) { /* only when zoomed in: at a distance the rings would hide the image */ rings.moveTo(x + r + gap, y); rings.arc(x, y, r + gap, 0, 6.2832); }  // colocalizes
+        if (this.colocRings && p[o + 5] === 2 && s >= 1.5) { /* only when zoomed in: at a distance the rings would hide the image */ rings.moveTo(x + r + gap, y); rings.arc(x, y, r + gap, 0, 6.2832); }  // colocalizes
       }
       ctx.strokeStyle = "rgba(0,0,0,.7)"; ctx.lineWidth = this.rings ? 3.6 : 1.5; ctx.stroke();  /* a dark edge: the dots have the color of their channel */
       if (this.rings) { ctx.strokeStyle = m.color; ctx.lineWidth = 2; ctx.stroke(); } else ctx.fill();
       ctx.strokeStyle = "#000"; ctx.lineWidth = this.rings ? 3.4 : 2.4; ctx.stroke(rings); ctx.strokeStyle = "#fff"; ctx.lineWidth = this.rings ? 1.8 : 1; ctx.stroke(rings);
     }
+    soft(false);
     if (this.box) {  // the analyzed part of a large image
       const [bx, by, bw, bh] = this.box;
       ctx.strokeStyle = "rgba(255,255,255,.7)"; ctx.lineWidth = 1; ctx.setLineDash([6, 4]);

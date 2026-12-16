@@ -15,7 +15,7 @@ all of them under **Keys** at the top of the Analyze page.
 | ++d++ | Foci markers as dots or rings |
 | ++n++ | Numbers |
 | ++e++ | Smooth outlines |
-| ++o++ | Colocalization map |
+| ++o++ | Colocalization |
 | ++p++ | Slice, Max projection, EDF projection (and Sum, when the foci are detected on it) |
 | ++r++ | Raw, Deconvolved or Filtered image of the foci channels: only those that are there (never computes one) |
 | ++arrow-down++ ++arrow-up++ | previous and next slice (not while a slider has the focus) |
