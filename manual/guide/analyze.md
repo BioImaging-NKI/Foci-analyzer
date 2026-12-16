@@ -32,7 +32,7 @@ Some things to know:
   stack, so nuclei close together are easier to tell apart. With the extended depth of focus, *Deconvolve before
   segmenting* is grayed out and not used: it adds nothing (on two widefield stacks of DAPI it gave about the same
   nuclei, 3 to 7 % smaller).
-- **Deconvolve before segmenting** (Nuclei / cells; off by default): the nuclei or cell channel of a
+- **Deconvolve before segmenting** (Nuclei / cells, Advanced; off by default): the nuclei or cell channel of a
   stack is deconvolved before the nuclei or cells are found, with 5 iterations: more brings out the texture
   inside the nuclei, which makes their outlines worse. **Deconvolved** in the viewer shows the result. In a
   widefield stack the haze around the nuclei is then gone, so the outlines fit more tightly and nuclei close

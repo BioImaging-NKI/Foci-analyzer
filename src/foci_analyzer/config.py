@@ -72,17 +72,6 @@ class SegmentationSettings:
                          "stacks of 20 slices or more; StarDist, InstanSeg and Cellpose on thinner stacks "
                          "segment every slice and link the slices where objects overlap (\"2.5D\"); "
                          "threshold works in 3D directly.", choices=["2D", "3D"])
-    deconvolve: bool = opt(False, "Deconvolve before segmenting", "The nuclei or cell channel is deconvolved before the nuclei "
-                           "or cells are found (Richardson-Lucy with 5 iterations, few enough to keep the nuclei smooth; with "
-                           "the optics of the file, or as set under Foci, Advanced, Deconvolution). It takes away "
-                           "the haze around the nuclei of a widefield stack, so the outlines fit more tightly and "
-                           "nuclei close together are told apart better. Only for stacks; mainly for widefield. "
-                           "Only the outlines change: all intensities are measured in the raw image. View: Deconvolved "
-                           "shows the result. Not with Projection to segment: extended depth of focus, which already "
-                           "leaves out most of the haze.", stack=True,
-                           off_when={"dimension": ["2D"], "projection": ["extended depth of focus"]},
-                           off_note="Not used: the extended depth of focus already leaves out the haze. Set 'Projection to "
-                                    "segment' (Advanced) to max projection to deconvolve.")
     min_diameter: float = opt(3.0, "Smallest diameter", "Objects with a smaller diameter (of a circle with "
                               "the same area) are removed.", advanced=True, min=0, unit="µm")
     max_diameter: float = opt(50.0, "Largest diameter", "Objects with a larger diameter are removed. "
@@ -97,6 +86,17 @@ class SegmentationSettings:
                           "outlines change: all intensities are measured in the raw image.",
                           choices=["max projection", "extended depth of focus"], advanced=True, when={"dimension": ["2D"]},
                           stack=True)
+    deconvolve: bool = opt(False, "Deconvolve before segmenting", "The nuclei or cell channel is deconvolved before the nuclei "
+                           "or cells are found (Richardson-Lucy with 5 iterations, few enough to keep the nuclei smooth; with "
+                           "the optics of the file, or as set under Foci, Advanced, Deconvolution). It takes away "
+                           "the haze around the nuclei of a widefield stack, so the outlines fit more tightly and "
+                           "nuclei close together are told apart better. Only for stacks; mainly for widefield. "
+                           "Only the outlines change: all intensities are measured in the raw image. View: Deconvolved "
+                           "shows the result. Not with Projection to segment: extended depth of focus, which already "
+                           "leaves out most of the haze.", stack=True, advanced=True,
+                           off_when={"dimension": ["2D"], "projection": ["extended depth of focus"]},
+                           off_note="Not used: the extended depth of focus already leaves out the haze. Set 'Projection to "
+                                    "segment' to max projection to deconvolve.")
     model: str = opt("", "Model", "The pretrained model of the network, or a model of your own (the last choice). "
                      "Cellpose 3 and Cellpose 4 models run in environments of their own; models of a network that is "
                      "not installed are grayed out (install it on the Preferences page).", catalog=True,

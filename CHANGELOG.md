@@ -17,7 +17,7 @@ Every entry says whether results change.
 - **Deconvolve before segmenting** is grayed out and not used when the *Projection to segment* is the extended depth of focus,
   which already leaves out most of the haze: together they only made the outlines 3 to 7 % smaller. **The outlines change**
   when both were on.
-- **Deconvolve the foci channels** and **Deconvolve before segmenting** are no longer under Advanced. Results do not change.
+- **Deconvolve the foci channels** is no longer under Advanced. Results do not change.
 - **EDF** is always in View, next to Slice and Max projection. Results do not change.
 - **Multi-scale**: the noise is measured on slightly more points. Results can change in the last digits.
 - **The slider of the threshold is logarithmic and goes much further**: to 200, or 10,000 when the foci channels are
