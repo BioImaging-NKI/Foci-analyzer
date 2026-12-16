@@ -4,6 +4,12 @@ Every entry says whether results change.
 
 ## Not released yet
 
+- Fixed: **the foci of Analysis preview sometimes did not appear**, only the nuclei. With Live on, a setting changed (or an
+  image opened) just before or during the analysis could start a repeat that segmented the nuclei only, when that was the
+  last thing done for that image, and it took the place of the foci. The tables and Analyze all images were not affected.
+- **Going to another image never starts an analysis.** In 2.0.0b26 it did when Live was on and the image had been looked at
+  before with other settings, or when Analysis preview was waiting for its turn. Now the image shows what was found before,
+  and Image info says when that was with other settings. Results do not change.
 - **Nothing is deconvolved twice any more**: after Segment nuclei, every other zoom (also with Estimate) deconvolved the foci
   channels of the visible part again. Results do not change.
 - **Nothing is filtered again after zooming in**: Analysis preview (or Estimate, or Live) on a smaller part of what was just

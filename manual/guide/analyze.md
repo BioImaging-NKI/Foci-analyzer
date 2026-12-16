@@ -107,6 +107,10 @@ again, when it was segmented only). An image (or a frame of a time-lapse) that i
 current settings is never analyzed again: the viewer shows what **Analyze all images** found, also when you
 go to another frame, and also when you set the settings back to those of that analysis.
 
+Going to another image never starts an analysis, also with **Live** on. An image you looked at before shows what was
+found then; when the settings have changed since, *Image info* says so, and **Analysis preview** (++a++) analyzes it
+with the current ones.
+
 **Visible part only** appears for images wider or higher than 1024 pixels, right of **Analysis preview**: the
 preview then segments, deconvolves and analyzes only the part that is visible in the viewer (a dashed frame;
 at least 512 × 512 pixels), which is much faster. Every image opens with it on when it has 6 megapixels or more

@@ -423,6 +423,11 @@ def test_earlier_runs_are_kept_and_can_be_opened(tmp_path, monkeypatch):
     assert r["settings"] == config.to_dict(first)
     shown = app.stored(image, 0)
     assert shown is not None and sum(len(ch.kept) for ch in shown.channels) == 18
+    from foci_analyzer import export
+    store = export.store_path(app.results.folder, image)
+    store.rename(store.with_suffix(".aside"))
+    assert app.stored(image, 0) is None  # the tables have the image, its outlines are gone: not shown, no error
+    store.with_suffix(".aside").rename(store)
     import json
     meta = json.loads(app.results_json())["meta"]
     assert meta["current"] and not meta["run"]["last"]

@@ -1522,6 +1522,8 @@ class App:
             r = export.load_store(export.store_path(self.results.folder or meta.get("folder", ""), image_id), t, cells, foci)
         except (OSError, ValueError, KeyError):
             return None
+        if r is None:  # the tables have this image, its labels and candidates are not in the folder
+            return None
         r.sigs = pipeline.view_signatures(pipeline.for_image(self.settings, self.image(image_id).info))
         return curation.apply(r, curation.points(self.removed_table(), image_id, t))
 

@@ -598,10 +598,11 @@ function adoptSettings(server) {
 }
 function settingsChanged(delay = 300, full = false) {
   clearTimeout(changeTimer); checkSettings(); settingsBefore = null;
+  const opened = V.load;  // another image opened within the delay is not analyzed
   changeTimer = setTimeout(async () => {
     updateChannelColors(); renderOverlays(); syncMode(); segmentLabel();
     // the preview request also saves the settings; Live repeats what was done last (segmenting only, or all)
-    if (V.id && V.preview && $("live").checked) {
+    if (V.id && opened === V.load && (V.preview || ofShown(previewNow)) && $("live").checked) {
       if (await loadStored(true)) { refreshAnalyzed(); return; }  // back at the settings of the analysis in the results folder
       return runPreview(full ? false : lastKind());
     }
@@ -1083,19 +1084,21 @@ async function showResult(r, id, t, shown) {
   return true;
 }
 // What was found in this image (and frame) before: in the viewer, in this session; else by Analyze all images, with
-// the current settings. Analyzed in the viewer with other settings than now: analyzed again when Live is on (what does
-// not depend on the changed settings is kept), of the same part; without Live it is shown as it was.
-async function loadKnown(load = V.load) {
-  const id = V.id, t = V.t, here = () => id === V.id && t === V.t && load === V.load && !V.preview;
+// the current settings. Found in the viewer with other settings than now: shown as it was, and Image info says so.
+// Opening an image never starts an analysis; going to another time frame does, with Live on (setT).
+async function loadKnown(load = null) {  // load: an image was opened; null: another time frame
+  const id = V.id, t = V.t, opened = V.load, here = () => id === V.id && t === V.t && opened === V.load && !V.preview;
   let r = null;
   try { r = await (await api("/api/preview", { path: id, t, settings: S.settings, remembered: true })).json(); } catch { /* nothing to show */ }
   if (!here()) return true;
+  if (ofShown(previewNow)) return true;  // Analysis preview was pressed meanwhile: its result comes
   const old = r && r.remembered && !r.stored && !(r.deconvolve_only && !deconAsked()) ? r : null;
   if (!old || !old.current) {
     if (await loadStored()) return true;
     if (!old || !here()) return false;
-    if ($("live").checked) { runPreview(old.deconvolve_only ? "deconvolve" : old.segment_only, old.part); return true; }
+    if (load === null && $("live").checked) { runPreview(old.deconvolve_only ? "deconvolve" : old.segment_only, old.part); return true; }
   }
+  old.outdated = !old.current;
   if (!await showResult(old, id, t, null)) return true;
   const s = seenBefore(id, t);
   followDetection(old);
@@ -1297,12 +1300,17 @@ function visiblePart() {
 }
 
 // ---- preview: the analysis of the shown image with the current settings
-let previewBusy = false, previewAgain = null;
+let previewBusy = false, previewNow = null, previewAgain = null;  // the analysis that runs and the one after it: { id, t, segment, part }
+const ofShown = (job) => !!job && job.id === V.id && job.t === V.t;
 function segmentLabel() {  // the button names what is segmented
   if (S.settings && S.settings.image) $("segment-label").textContent = S.settings.image.cell_channel ? "Segment cells" : "Segment nuclei";
 }
-// what was done last for the shown image, to repeat (Live): all (false), the cells only (true), or "deconvolve"
-function lastKind() { return V.preview?.deconvolve_only ? "deconvolve" : !!V.preview?.segment_only; }
+// what was asked last for the shown image, to repeat (Live): all (false), the cells only (true), or "deconvolve".
+// What is still running counts too: else a repeat of the nuclei only would take the place of the foci it finds.
+function lastKind() {
+  for (const job of [previewAgain, previewNow]) if (ofShown(job) && !(job.segment === "deconvolve" && V.preview)) return job.segment;
+  return V.preview?.deconvolve_only ? "deconvolve" : !!V.preview?.segment_only;
+}
 // segment: false analyzes, true finds the cells only, "deconvolve" only deconvolves the foci channels (to look at)
 // part: the part of the image (x0, y0, x1, y1; null: all of it), default the visible part with Visible part only on
 async function runPreview(segment = false, part = undefined) {
@@ -1310,9 +1318,9 @@ async function runPreview(segment = false, part = undefined) {
   checkSettings();
   const button = segment === true ? $("segment-now") : segment === "deconvolve" ? null : $("analyze-now");
   if (button && button.disabled) { status(button.title, true); return; }  // settings that cannot work
-  if (previewBusy) { previewAgain = [segment, part]; return; }
+  if (previewBusy) { previewAgain = { id: V.id, t: V.t, segment, part }; return; }
   const decon = segment === "deconvolve";
-  previewBusy = true;
+  previewBusy = true; previewNow = { id: V.id, t: V.t, segment, part };
   status(decon ? "Deconvolving the shown image…" : segment ? "Segmenting the shown image…" : "Analyzing the shown image…", false, -1, true);
   const id = V.id, t = V.t, start = performance.now();
   let best = 0;  // stages of several channels run side by side: the bar only moves forward
@@ -1349,9 +1357,10 @@ async function runPreview(segment = false, part = undefined) {
     if (e.message === "stopped") { previewAgain = null; status("Stopped"); } else status(e.message, true);
   }
   clearInterval(watch);
-  previewBusy = false;
+  previewBusy = false; previewNow = null;
   refreshAnalyzed();
-  if (previewAgain !== null) { const again = previewAgain; previewAgain = null; runPreview(...again); }
+  const again = previewAgain; previewAgain = null;
+  if (ofShown(again)) runPreview(again.segment, again.part);  // not when another image was opened meanwhile
 }
 // Tiles that take long to make (the extended depth of focus of a large stack): the status bar says what is being made,
 // and afterwards what it said before.
@@ -1414,6 +1423,7 @@ function previewInfo() {
   }
   // the remarks of a foci channel ("channel 2: …", "channel 2 deconvolved: …") go with that channel
   const perChannel = {}, general = p.segmented_on ? [p.segmented_on] : [];
+  if (p.outdated) general.unshift("found with other settings than now: press Analysis preview (A) for the current ones");
   for (const r of p.remarks) {
     const m = r.match(/^channel (\d+)( deconvolved)?: (.*)$/s);
     if (!m || !p.channels.some((ch) => ch.channel === +m[1])) { general.push(r); continue; }
@@ -2345,7 +2355,7 @@ $("load-settings").onclick = async () => {
     S.settings = r.settings; renderSettings(); updateChannelColors();
     status(`Settings loaded from ${r.path}`);
     segmentLabel();
-    if (V.id && V.preview && $("live").checked) runPreview(lastKind());
+    if (V.id && (V.preview || ofShown(previewNow)) && $("live").checked) runPreview(lastKind());
   } catch (e) { status(e.message, true); }
 };
 $("save-settings").onclick = () => saved("the settings", () => api("/api/settings/save", { settings: S.settings }));
