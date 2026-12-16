@@ -101,3 +101,73 @@ def test_kept_cells_and_the_whole_frame_around_a_part(tmp_path, monkeypatch):
     raw, w, h = app2.overlay({"path": image, "kind": "foci", "ch": "2", "z": "mip"})
     foci = np.frombuffer(raw, "<u2").reshape(h, w)
     assert foci[:120, :150].any() and not foci[140:, 170:].any()  # the foci only in the part: they follow the change
+
+
+def _app(tmp_path, monkeypatch, log):
+    """The program with a deconvolution and a network that only say that they ran."""
+    from foci_analyzer import analysis as an
+    from foci_analyzer import deconvolution, models
+    from foci_analyzer.server import App
+    monkeypatch.setenv("FOCI_ANALYZER_HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(deconvolution, "deconvolve",
+                        lambda img, *a, **k: (log.append("deconvolve"), (img.astype(np.float32) * 2, "here"))[1])
+    monkeypatch.setattr(models, "segment", lambda img, second, cal, *a: (log.append("network"), an.segment_threshold(img, cal, 1.0))[1])
+    app = App()
+    app.warm = False
+    app.set_conditions([{"name": "c", "folders": [str(_image(tmp_path))], "pattern": "*", "recursive": False}], str(tmp_path / "out"))
+    s = settings()
+    s.segmentation.method, s.segmentation.deconvolve = "stardist", True
+    s.foci_general.deconvolve, s.foci_general.microscope = True, "widefield"
+    return app, app.images[0].id, config.to_dict(s)
+
+
+def test_zooming_in_never_deconvolves_again(tmp_path, monkeypatch):
+    """The nuclei were deconvolved alone (Segment nuclei): the foci channels deconvolved after that were not remembered,
+    so every other zoom, and every Estimate there, deconvolved them again."""
+    log = []
+    app, image, s = _app(tmp_path, monkeypatch, log)
+    part, inside = [10, 10, 290, 240], [30, 30, 250, 200]
+    app.preview({"path": image, "settings": s, "box": part, "segment": True})
+    assert log == ["deconvolve", "network"]  # the nuclei only
+    app.preview({"path": image, "settings": s, "box": part})
+    assert log == ["deconvolve", "network", "deconvolve", "deconvolve"]
+    log.clear()
+    app.preview({"path": image, "settings": s, "box": inside})
+    s["foci"][0]["size"] = 0.4  # as Estimate does
+    app.preview({"path": image, "settings": s, "box": [40, 40, 240, 190]})
+    app.preview({"path": image, "settings": s, "box": part})
+    assert log == []
+
+
+def test_the_size_of_the_nuclei_only_chooses(tmp_path, monkeypatch):
+    log = []
+    app, image, s = _app(tmp_path, monkeypatch, log)
+    s["foci"][0]["method"] = "multi-scale"
+    n = app.preview({"path": image, "settings": s})["cells"]
+    for key, value in (("min_diameter", 1.5), ("max_diameter", 40.0), ("exclude_on_edges", True)):
+        log.clear()
+        app.cache.computed.clear()
+        was, s["segmentation"][key] = s["segmentation"][key], value
+        app.preview({"path": image, "settings": s})
+        assert log == [] and "filter" not in app.cache.computed and "segment" not in app.cache.computed
+        s["segmentation"][key] = was
+    s["segmentation"]["min_diameter"] = 500.0  # none left, and all of them back
+    assert app.preview({"path": image, "settings": s})["cells"] == 0
+    s["segmentation"]["min_diameter"] = 3.0
+    assert app.preview({"path": image, "settings": s})["cells"] == n > 0
+    assert log == []
+
+
+def test_segmentations_kept_by_an_earlier_version_are_found(tmp_path, monkeypatch):
+    from foci_analyzer import batch
+    log = []
+    app, image, s = _app(tmp_path, monkeypatch, log)
+    app.preview({"path": image, "settings": s})
+    entry, now = app.entry(image), config.from_dict(s)
+    labels = app.last[(image, 0)].labels
+    folder = tmp_path / "older"
+    batch.save_segmentation(folder, image, batch.segmentation_fingerprint(entry, now, "b26"), [labels], [[]])
+    found = batch.find_segmentation(folder, entry, now)
+    assert np.array_equal(found[0][0], labels) and found[2] == pipeline.chosen_by(now)
+    now.segmentation.min_diameter = 2.0  # the smaller ones are not in there
+    assert batch.find_segmentation(folder, entry, now) is None

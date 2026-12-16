@@ -165,7 +165,7 @@ class App:
         self.lock = threading.Lock()
         self.compute_lock = threading.Lock()  # one analysis at a time
         self.store = ImageStore()
-        self.cache = StageCache(keep=40)
+        self.cache = StageCache(keep=150)
         self.settings = config.Settings()
         self.conditions: list[experiment.Condition] = []
         self.images: list[experiment.ImageEntry] = []
@@ -994,28 +994,30 @@ class App:
             x0, y0, x1, y1 = max(0, x0), max(0, y0), min(im.info.width, x1), min(im.info.height, y1)
             if x1 - x0 < 32 or y1 - y0 < 32:
                 raise ApiError("the visible part of the image is too small to analyze")
-        seg_key = (image_id, t, json.dumps(pipeline.segmentation_key(settings) | asdict(settings.image), sort_keys=True,
+        seg_key = (image_id, t, json.dumps(pipeline.finding_key(settings) | asdict(settings.image), sort_keys=True,
                                            default=str))
-        known, (x0, y0) = self._known_cells(seg_key, x0, y0, x1, y1, im.info, settings)
+        known, (x0, y0), by = self._known_cells(seg_key, x0, y0, x1, y1, im.info, settings)
         if known is None and not deconvolve_only and self._kept_cells(image_id, t, seg_key, im.info, settings):
-            known, (x0, y0) = self._known_cells(seg_key, x0, y0, x1, y1, im.info, settings)
+            known, (x0, y0), by = self._known_cells(seg_key, x0, y0, x1, y1, im.info, settings)
         dec_key = (image_id, t, json.dumps(config.prepare_key(settings.image), sort_keys=True, default=str))
-        decons, (x0, y0) = self._known_decon(dec_key, x0, y0, x1, y1, settings, moveable=known is None)
-        if decons is None and (x0, y0, x1, y1) != (0, 0, im.info.width, im.info.height):
+        wanted = {did for did, _, foci in pipeline.wanted_deconvolutions(im.info, settings) if not (foci and segment_only)}
+        decons, (x0, y0) = self._known_decon(dec_key, wanted, x0, y0, x1, y1, settings, moveable=known is None)
+        missing = wanted - set(decons)
+        if missing and (x0, y0, x1, y1) != (0, 0, im.info.width, im.info.height):
             # a part: cut from the whole frame as an analysis deconvolved it (kept on disk), not deconvolved again
             with self._showing("Looking for the deconvolved image kept from before"):
-                kept = pipeline.kept_deconvolutions(data, im.info, settings)
+                kept = pipeline.kept_deconvolutions(data, im.info, settings, only=missing)
             if kept:
-                with self.lock:
-                    self._decs[dec_key + (0, 0)] = kept
-                decons, (x0, y0) = self._known_decon(dec_key, x0, y0, x1, y1, settings, moveable=known is None)
+                self._remember_decon(dec_key, *kept, 0, 0)
+                decons, (x0, y0) = self._known_decon(dec_key, wanted, x0, y0, x1, y1, settings,
+                                                     moveable=known is None and not decons)
         whole = (x0, y0, x1, y1) == (0, 0, im.info.width, im.info.height)
         if not whole:
             data, key, offset = data[:, :, y0:y1, x0:x1], f"{key}|{x0},{y0},{x1},{y1}", (x0, y0)
         try:
             with self.compute_lock:
                 r = pipeline.analyze_frame(self.cache, key, data, im.info, settings, only_candidates, segment_only,
-                                           known, deconvolve_only, decons)
+                                           known, deconvolve_only, decons, by)
         except ValueError as e:
             raise ApiError("stopped" if self.cache.canceled else str(e)) from e
         r.offset = offset
@@ -1023,14 +1025,12 @@ class App:
         r.asked, r.boxed = self._asked_with(settings), bool(box) and not whole  # all of it was visible: not a part
         if known is None and not deconvolve_only:
             with self.lock:
-                self._segs[seg_key + (x0, y0)] = (r.labels, r.border, r.binning)
+                self._segs[seg_key + (x0, y0)] = (r.found, r.border, r.binning, "")
                 self._trim(self._segs, 24, 0.05)
             if whole:
                 self._keep_cells(image_id, settings, r, im.info)
-        if r.decon and not decons:  # deconvolved here: parts inside this one take it from here
-            with self.lock:
-                self._decs[dec_key + (x0, y0)] = (r.decon, r.border)
-                self._trim(self._decs, 12, 0.2)
+        # deconvolved here: parts inside this one take it from here
+        self._remember_decon(dec_key, {did: d for did, d in r.decon.items() if did not in decons}, r.border, x0, y0)
         if deconvolve_only:  # cells and foci that are shown (with these settings, of this part) stay
             with self.lock:
                 have = self.last.get((image_id, t))
@@ -1058,7 +1058,8 @@ class App:
         (its `.segmentation`), made known like a segmentation of the whole frame: changing a foci setting of an
         image analyzed before does not segment again. True when found."""
         folder = self.results_folder()
-        if not folder or (seg_key + (0, 0)) in self._segs:
+        have = self._segs.get(seg_key + (0, 0))
+        if not folder or (have and have[3] in ("", pipeline.chosen_by(s))):
             return False
         try:
             found = batch.find_segmentation(folder, self.entry(image_id), s)
@@ -1071,7 +1072,7 @@ class App:
         if lab.ndim != 3 or lab.shape[1:] != ((info.height - 2 * b) // n, (info.width - 2 * b) // n):
             return False
         with self.lock:
-            self._segs[seg_key + (0, 0)] = (lab, b, n)
+            self._segs[seg_key + (0, 0)] = (lab, b, n, found[2])
             self._trim(self._segs, 24, 0.05)
         return True
 
@@ -1092,7 +1093,7 @@ class App:
 
         def go():
             try:
-                batch.save_segmentation(folder, image_id, fp, [r.labels], [notes])
+                batch.save_segmentation(folder, image_id, fp, [r.found], [notes])
             except OSError:
                 pass  # only a help
         threading.Thread(target=go, daemon=True, name="keep-cells").start()
@@ -1201,16 +1202,18 @@ class App:
         return None
 
     def _known_cells(self, seg_key: tuple, x0: int, y0: int, x1: int, y1: int, info, s) -> tuple:
-        """The cells of the part (x0, y0, x1, y1) cut from a part segmented before with the same settings, and the
-        corner of the part, moved left and up by less than the binning so that the pixels line up; or None and
-        the corner unchanged."""
+        """The cells of the part (x0, y0, x1, y1) cut from a part segmented before with the same settings, the
+        corner of the part, moved left and up by less than the binning so that the pixels line up, and the sizes they
+        were chosen by ("": all objects found); or None and the corner unchanged."""
         with self.lock:
             found = [(k[-2:], v) for k, v in self._segs.items() if k[:-2] == seg_key]
-        for (sx, sy), (lab, sb, _) in reversed(found):
+        for (sx, sy), (lab, sb, _, by) in reversed(found):
+            if by and by != pipeline.chosen_by(s):  # kept by an earlier version, for other sizes
+                continue
             at = self._inside(sx, sy, sb, lab.shape[1:], x0, y0, x1, y1, s)
             if at:
-                return lab[:, at[0], at[1]].copy(), at[2]
-        return None, (x0, y0)
+                return lab[:, at[0], at[1]].copy(), at[2], by
+        return None, (x0, y0), ""
 
     def kept_views(self, q: dict) -> dict:
         """Whether the deconvolved foci channels of this frame are kept on disk (key R then includes Deconvolved:
@@ -1226,21 +1229,32 @@ class App:
             s = self.settings
         return {"deconvolved": bool(pipeline.kept_deconvolutions(im.data[t], im.info, s, look_only=True))}
 
-    def _known_decon(self, dec_key: tuple, x0: int, y0: int, x1: int, y1: int, s, moveable: bool) -> tuple:
-        """The deconvolved foci channels of the part (x0, y0, x1, y1) cut from a part deconvolved before (the
-        whole image, or a larger part), and the corner of the part (moved only when `moveable`: the cells may
-        have fixed it already); or None and the corner unchanged. Cut from a larger part, the deconvolution is
-        even better than of the part itself: no edge of the part to deconvolve at."""
+    def _remember_decon(self, dec_key: tuple, stacks: dict, border: int, x0: int, y0: int) -> None:
+        """Deconvolved channels (by decon_id) of the part with this corner, each kept by itself: the nuclei and the foci
+        channels are not always deconvolved together."""
         with self.lock:
-            found = [(k[-2:], v) for k, v in self._decs.items() if k[:-2] == dec_key]
-        for (sx, sy), (stacks, sb) in reversed(found):
-            shape = next(iter(stacks.values()))[0].shape[1:]
-            at = self._inside(sx, sy, sb, shape, x0, y0, x1, y1, s)
+            for did, (stack, where) in stacks.items():
+                key = (*dec_key, did, x0, y0)
+                self._decs[key] = (stack, where, border)
+                self._decs.move_to_end(key)
+            self._trim(self._decs, 24, 0.2)
+
+    def _known_decon(self, dec_key: tuple, wanted: set, x0: int, y0: int, x1: int, y1: int, s, moveable: bool) -> tuple:
+        """Those of the wanted deconvolved channels (by decon_id) that are there for the part (x0, y0, x1, y1), cut from
+        a part deconvolved before (the whole image, or a larger part), and the corner of the part (moved only when
+        `moveable`: the cells may have fixed it already). Cut from a larger part, the deconvolution is even better than
+        of the part itself: no edge of the part to deconvolve at."""
+        with self.lock:
+            found = [(k, v) for k, v in self._decs.items() if k[:-3] == dec_key and k[-3] in wanted]
+        out: dict = {}
+        for (*_, did, sx, sy), (stack, where, sb) in reversed(found):
+            at = None if did in out else self._inside(sx, sy, sb, stack.shape[1:], x0, y0, x1, y1, s)
             if at and (moveable or at[2] == (x0, y0)):
                 # the whole of it, or a copy of the part (so that the whole can go)
-                whole = all(p.stop - p.start == n for p, n in zip(at[:2], shape))
-                return {d: (st if whole else st[:, at[0], at[1]].copy(), where) for d, (st, where) in stacks.items()}, at[2]
-        return None, (x0, y0)
+                whole = all(p.stop - p.start == n for p, n in zip(at[:2], stack.shape[1:]))
+                out[did] = (stack if whole else stack[:, at[0], at[1]].copy(), where)
+                (x0, y0), moveable = at[2], False  # the other channels on the same pixels
+        return out, (x0, y0)
 
     def shown(self, image_id: str, t: int) -> pipeline.FrameResult:
         """The last finished analysis of this frame: overlays never start an analysis themselves."""

@@ -554,8 +554,41 @@ def multiscale_filter(img: np.ndarray, sizes: list[float], cal: Calibration, z_e
     size). Per voxel the size with the highest response in XY, the full response at that size, the index of the
     size and the roundness there; and the noise (robust SD inside the cells) of the full response per size, for
     the image and, with `per_cell`, per cell (index 0: the image value). Only the running maximum is kept."""
-    inside = cells > 0
-    n = int(cells.max())
+    step = sample_step(img.shape, cells, len(sizes))
+    F, scale, roundness, samples, per = multiscale_response(img, sizes, cal, z_elongation, step, cells if per_cell else None)
+    return F, scale, roundness, *multiscale_noise(samples, step, cells, per)
+
+
+def sample_step(shape: tuple[int, int, int], cells: np.ndarray, sizes: int) -> int:
+    """The noise of the image is found from every how-many-th column: so that about a million voxels or more lie inside
+    the cells, and about 100 million are kept for all sizes together. A power of two: a few cells more or less leave it
+    as it is (then nothing is filtered again)."""
+    size = int(np.prod(shape))
+    count = int(np.count_nonzero(cells)) * (shape[0] if cells.shape[0] == 1 else 1) or size
+    step = max(1, count // 1_000_000, size * sizes // 100_000_000)
+    return min(2 ** int(np.log2(step)), max(1, shape[2] // 8))
+
+
+def multiscale_noise(samples: np.ndarray, step: int, cells: np.ndarray, per: np.ndarray | None):
+    """The noise per size: of the image (from the samples inside the cells; from all when there are none), and per cell
+    (sizes × cells; per: as multiscale_response found it, else the value of the image for all)."""
+    inside = match_z(cells, samples.shape[1])[:, :, ::step] > 0
+    some = inside.any()
+    whole = np.asarray([robust_sd(s[inside] if some else s.ravel()) for s in samples], np.float32)
+    out = np.repeat(whole[:, None], int(cells.max()) + 1, 1)
+    if per is not None:
+        there = np.isfinite(per) & (per > 0)
+        there[:, 0] = False  # index 0: the value of the image
+        out[there] = per[there]
+    return whole, out
+
+
+def multiscale_response(img: np.ndarray, sizes: list[float], cal: Calibration, z_elongation: float, step: int,
+                        cells: np.ndarray | None = None):
+    """The filter part of multiscale_filter, which does not need the cells: response, size index, roundness, and the
+    response at every size in every step-th column (sizes, Z, Y, X / step), from which multiscale_noise takes the noise.
+    cells: also the noise per cell (sizes × cells; None without)."""
+    n = 0 if cells is None else int(cells.max())
     sz = sigma_px(sizes[0], cal, img.shape[0], z_elongation)[0]
     sigmas = [(sz, *sigma_px(size, cal, img.shape[0], z_elongation)[1:]) for size in sizes]
     bins = []
@@ -567,31 +600,20 @@ def multiscale_filter(img: np.ndarray, sizes: list[float], cal: Calibration, z_e
         while sigma[1] / (2 * b) >= 2 and img.shape[1] // (2 * b) >= 16 and img.shape[2] // (2 * b) >= 16:
             b *= 2
         bins.append(b)
-    # the noise of the image: from about a million voxels, inside the cells when there are any
-    count = int(np.count_nonzero(inside))
-    step = max(1, (count or img.size) // 1_000_000)
-    step = step if step <= img.shape[2] // 8 else 1
-    if not count:
-        inside = None
-    made = gpu.run("multiscale", {"img": img, "cells": cells if count else None},
-                   {"sigmas": [[float(x) for x in s] for s in sigmas], "bins": bins, "cells": n if per_cell else 0, "step": step},
+    made = gpu.run("multiscale", {"img": img, "cells": cells if n else None},
+                   {"sigmas": [[float(x) for x in s] for s in sigmas], "bins": bins, "cells": n, "step": step},
                    start=img.size > 5 * gpu.MIN_VOXELS)
     if made:
-        whole = [robust_sd(made[f"sample{k}"]) for k in range(len(sizes))]
-        per = np.repeat(np.asarray(whole, np.float32)[:, None], n + 1, 1)
-        if "per_cell" in made:
-            there = np.isfinite(made["per_cell"]) & (made["per_cell"] > 0)
-            there[:, 0] = False  # index 0: the value of the image
-            per[there] = made["per_cell"][there]
-        return made["response"], made["scale"], made["roundness"], np.asarray(whole, np.float32), per
+        return made["response"], made["scale"], made["roundness"], made["samples"], made.get("per_cell")
     img = img.astype(np.float32, copy=False)
     best = np.full(img.shape, -np.inf, np.float32)  # the XY response that chooses the size
     response = np.zeros(img.shape, np.float32)
     scale = np.zeros(img.shape, np.uint8)
     roundness = np.zeros(img.shape, np.float32)
-    F = np.empty(img.shape, np.float32) if per_cell else None  # per cell: the whole response, for the noise per cell
-    objs = ndi.find_objects(cells) if per_cell and n else []
-    noise_image, noise_cell = [], []
+    F = np.empty(img.shape, np.float32) if n else None  # per cell: the whole response, for the noise per cell
+    objs = ndi.find_objects(cells) if n else []
+    samples = np.empty((len(sizes), *img[:, :, ::step].shape), np.float32)
+    noise_cell = np.full((len(sizes), n + 1), np.nan, np.float32)
     binned = {}
     for k, (sigma, b) in enumerate(zip(sigmas, bins, strict=True)):
         small = None
@@ -600,9 +622,7 @@ def multiscale_filter(img: np.ndarray, sizes: list[float], cal: Calibration, z_e
                 binned[b] = _bin_xy(img, b)
             small = _log_and_roundness(binned[b], (sigma[0], sigma[1] / b, sigma[2] / b))
 
-        samples = []
-
-        def strip(a, e, sigma=sigma, k=k, samples=samples, b=b, small=small):  # one strip of rows a..e
+        def strip(a, e, sigma=sigma, k=k, b=b, small=small):  # one strip of rows a..e
             if small is None:  # with a margin wide enough for the filter
                 m = int(np.ceil(4 * sigma[1])) + 2
                 lo, hi = max(0, a - m), min(img.shape[1], e + m)
@@ -612,8 +632,7 @@ def multiscale_filter(img: np.ndarray, sizes: list[float], cal: Calibration, z_e
                 f, xy, rnd = (_enlarge(x, b, a, e, img.shape[2]) for x in small)
             if F is not None:
                 F[:, a:e] = f
-            some = f[:, :, ::step]
-            samples.append(some.ravel() if inside is None else some[inside[:, a:e, ::step]])
+            samples[k][:, a:e] = f[:, :, ::step]
             up = xy > best[:, a:e]
             best[:, a:e][up] = xy[up]
             response[:, a:e][up] = f[up]
@@ -627,14 +646,10 @@ def multiscale_filter(img: np.ndarray, sizes: list[float], cal: Calibration, z_e
         edges = np.unique(np.linspace(0, rows, parts + 1).astype(int) // b * b)
         edges[-1] = rows
         list(_strips.map(lambda ab: strip(*ab), pairwise(edges)))
-        whole = robust_sd(np.concatenate(samples))
-        per = np.full(n + 1, whole, np.float32)
         for i, sl in enumerate(objs, start=1):
             if sl is not None:
-                per[i] = robust_sd(F[sl][cells[sl] == i])
-        noise_image.append(whole)
-        noise_cell.append(per)
-    return response, scale, roundness, np.asarray(noise_image, np.float32), np.stack(noise_cell)
+                noise_cell[k, i] = robust_sd(F[sl][cells[sl] == i])
+    return response, scale, roundness, samples, noise_cell if n else None
 
 
 def suppress_nearby(pos: np.ndarray, height: np.ndarray, radius: np.ndarray, z_scale: float) -> np.ndarray:

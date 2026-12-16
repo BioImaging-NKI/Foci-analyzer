@@ -840,7 +840,7 @@ function rangeControl(f, g, group, sectionKey, index) {
 function fieldsOf(section, group, index) {
   const shown = section.fields.filter((f) => (!f.when || Object.entries(f.when).every(([k, values]) => values.includes(group[k])))
     && !(f.stack && V.info && V.info.slices === 1)  /* a choice for stacks only */
-    && (f.group !== "Deconvolution" || f.key === "deconvolve" || S.settings.foci_general?.deconvolve));  // e.g. the emission of a foci channel
+    && (f.group !== "Deconvolution" || S.settings.foci_general?.deconvolve));  // e.g. the emission of a foci channel
   const upper = (f) => shown.find((g) => g.range_of === f.key);  // f is the lower end of a range that is shown
   const one = (f) => (upper(f) ? rangeControl(f, upper(f), group, section.key, index) : control(f, group, section.key, index));
   const basic = shown.filter((f) => !f.advanced && !f.range_of), adv = shown.filter((f) => f.advanced && !f.range_of);
@@ -854,8 +854,7 @@ function fieldsOf(section, group, index) {
     ...adv.filter((f) => (f.group || "") === g).map(one)]);
   return [...basic.map(one),
     adv.length ? el("details", { class: "advanced", open: !!open, ontoggle: (e) => store(`fa.adv.${section.key}`, e.target.open) },
-      // a closed Advanced still tells that the foci channels are deconvolved
-      el("summary", { textContent: section.key === "foci_general" && group.deconvolve ? "Advanced · deconvolution on" : "Advanced" }),
+      el("summary", { textContent: "Advanced" }),
       advanced) : null];
 }
 // The number of deconvolution iterations, estimated on a part of the shown image (the image is not deconvolved)
@@ -956,10 +955,9 @@ const viewer = new Viewer($("canvas"), $("markers"), (url) => api(url));
 const V = { colorBy: "", id: "", info: null, mode: "mip", z: 0, t: 0, ch: [], preview: null, cand: [], load: 0, slots: {}, fociOn: {}, lastDim: "",
   polys: {}, polysPrev: {}, sel: 0, selPt: null, multi: new Map(), vr: [0, 1] };
 const rgba = (c, a) => `rgba(${c.map((v) => Math.round(v * 255)).join(",")},${a})`;
-// the projection the foci are detected on, when it is not the max projection: [name in a request, name on the button]
-const DET = { "extended depth of focus": ["edf", "EDF"], "sum projection": ["sum", "Sum"] };
-// the one the View buttons offer: of the foci, else of the nuclei or cells (Projection to segment)
-const detView = () => { const g = S.settings.segmentation; return DET[S.settings.foci_general?.dimension] || (g?.dimension === "2D" ? DET[g.projection] : undefined); };
+// the view of the projection the foci are detected on, when it is not the max projection ("mip")
+const DET = { "extended depth of focus": "edf", "sum projection": "sum" };
+const sumView = () => DET[S.settings.foci_general?.dimension] === "sum";  // offered only when the foci are detected on it
 const NUCLEI = [0, 0.5, 1], CELLS = [1, 0.5, 0], OTHER = [[0, 1, 0], [1, 0, 1], [1, 1, 0], [0, 1, 1], [1, 1, 1]];
 // the foci of a channel are drawn in a lighter tint of the color of that channel, with a dark edge
 const fociColor = (channel) => tint(V.ch[channel - 1] ? V.ch[channel - 1].color : channelColor(channel - 1));
@@ -1128,8 +1126,7 @@ async function loadStored(replace = false) {  // replace: also when an analysis 
 function syncLayers() {
   saveDisplay();
   if (!V.info) { viewer.layers = []; viewer.markers = []; viewer.prefetch = null; viewer.requestDraw(); return; }
-  const det = detView();
-  const z = V.mode === "slice" ? V.z : V.mode === "det" && det ? det[0] : "mip";
+  const z = shownZ();
   viewer.markers = [];
   const layers = layersFor(z, false);
   // when the viewer has loaded what is on screen: the slices next to this one, nearest first, so that going a
@@ -1320,7 +1317,7 @@ async function runPreview(segment = false, part = undefined) {
     if (id === V.id && t === V.t) {
       V.preview = r; V.cand = cand;
       // foci found on a projection: show that projection (once, so a later choice of the user stays)
-      if (V.info.slices > 1 && r.dimension !== "3D" && r.dimension !== V.lastDim) V.mode = DET[r.dimension] ? "det" : "mip";
+      if (V.info.slices > 1 && r.dimension !== "3D" && r.dimension !== V.lastDim) V.mode = DET[r.dimension] || "mip";
       V.lastDim = r.dimension;
       followDetection(r);
       if (V.wantView) { const w = V.wantView; V.wantView = null; if (canShow(w)) setFiltered(w); }
@@ -1706,9 +1703,9 @@ document.addEventListener("keydown", (e) => {
 
 function syncMode() {
   checkSettings();  // the channels of the image in the viewer
-  const i = V.info, stack = !!i && i.slices > 1, det = S.settings.foci_general && detView();
-  if (V.mode === "det" && !det) V.mode = "mip";
-  const b = $("mode").querySelector("[data-mode=det]"); b.hidden = !det; b.textContent = det ? det[1] : "";
+  const i = V.info, stack = !!i && i.slices > 1;
+  if (V.mode === "sum" && !sumView()) V.mode = "mip";
+  $("mode").querySelector("[data-mode=sum]").hidden = !sumView();
   for (const m of $("mode").children) m.classList.toggle("on", m.dataset.mode === V.mode);
   // the Z slider keeps its place in a projection (only dimmed), so the bar and the image do not jump
   $("mode-wrap").hidden = !stack; $("z-wrap").hidden = !stack;
@@ -1723,7 +1720,7 @@ function syncMode() {
 const VIEW_TIPS = {
   filtered: ["The foci channels after the filter, as a percentage of the threshold (100 = at the threshold)",
     "Not there yet: a click analyzes the shown image"],
-  deconvolved: ["The deconvolved channels: of the foci (Deconvolve under Foci, Advanced), and of the nuclei or cells (Deconvolve before segmenting under Nuclei / cells, Advanced)",
+  deconvolved: ["The deconvolved channels: of the foci (Deconvolve the foci channels, under Foci), and of the nuclei or cells (Deconvolve before segmenting)",
     "Not there yet: a click deconvolves the shown image, without finding cells or foci"],
 };
 function syncViewButtons() {
@@ -1742,7 +1739,7 @@ function filteredOn() {
 }
 function setMode(mode) { if (!V.info || V.info.slices === 1) return; V.mode = mode; syncMode(); syncLayers(); }
 function nextMode() {
-  const order = ["slice", "mip", ...(detView() ? ["det"] : [])];
+  const order = ["slice", "mip", "edf", ...(sumView() ? ["sum"] : [])];
   setMode(order[(order.indexOf(V.mode) + 1) % order.length]);
 }
 function stepZ(d) {  // the slice keys: they also leave a projection, otherwise nothing would be seen
@@ -1977,7 +1974,7 @@ function setFiltered(mode, clicked = false) {  // clicked: on the button (which 
   if (mode && (!canShow(mode) || (clicked && mode === "deconvolved" && cellsToCome()))) {
     const fs = S.settings.foci || [];
     if (mode === "deconvolved" && !deconAsked()) {
-      status("No deconvolved image: switch on Deconvolve the foci channels (Foci, Advanced) or Deconvolve before segmenting (Nuclei / cells, Advanced)", true);
+      status("No deconvolved image: switch on Deconvolve the foci channels (Foci) or Deconvolve before segmenting (Nuclei / cells)", true);
     } else if (mode === "deconvolved" && V.preview && !V.preview.segment_only && noDecon(V.preview)) {
       status(`No deconvolved image: ${noDecon(V.preview).replace(/^.*?(no deconvolution|before segmenting): /, "")}`, true);
     } else if (mode === "filtered" && fs.length && fs.every((f) => f.method === "spotiflow")) {
@@ -2064,7 +2061,7 @@ const KEYS = [
   { group: "View", keys: ["1", "2", "3", "4", "5", "6", "7", "8", "9"], show: ["1", "…", "9"], what: "channel on / off",
     act: (k) => { const c = V.ch[+k - 1]; if (c) { c.on = !c.on; renderChannels(); syncLayers(); } } },
   { group: "View", keys: ["r"], show: ["R"], what: "raw, deconvolved or filtered image", act: () => nextFiltered() },
-  { group: "View", keys: ["p"], show: ["P"], what: "slice or projection (a stack)", act: () => nextMode() },
+  { group: "View", keys: ["p"], show: ["P"], what: "slice, max projection or EDF (a stack)", act: () => nextMode() },
   { group: "Time and slices", keys: ["arrowleft", "arrowright"], show: ["←", "→"], what: "previous / next frame", free: true, when: hasFrames, act: (k) => setT(V.t + (k === "arrowleft" ? -1 : 1)) },
   { group: "Time and slices", keys: ["[", "]"], show: ["[", "]"], what: "previous / next frame (a slice when there is no time-lapse)",
     act: (k) => { const d = k === "[" ? -1 : 1; if (hasFrames()) setT(V.t + d); else stepZ(d); } },
@@ -2315,10 +2312,7 @@ $("load-settings").onclick = async () => {
   } catch (e) { status(e.message, true); }
 };
 $("save-settings").onclick = () => saved("the settings", () => api("/api/settings/save", { settings: S.settings }));
-function shownZ() {
-  const det = detView();
-  return V.mode === "slice" ? V.z : V.mode === "det" && det ? det[0] : "mip";
-}
+function shownZ() { return V.mode === "slice" ? V.z : V.mode; }
 $("save-view").onclick = () => {
   if (!V.info) return status("Choose an image first", true);
   const name = `${S.images.find((im) => im.id === V.id)?.name || "view"}_view`;

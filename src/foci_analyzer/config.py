@@ -72,10 +72,17 @@ class SegmentationSettings:
                          "stacks of 20 slices or more; StarDist, InstanSeg and Cellpose on thinner stacks "
                          "segment every slice and link the slices where objects overlap (\"2.5D\"); "
                          "threshold works in 3D directly.", choices=["2D", "3D"])
-    min_diameter: float = opt(4.0, "Smallest diameter", "Objects with a smaller diameter (of a circle with "
-                              "the same area) are removed.", min=0, unit="µm")
+    deconvolve: bool = opt(False, "Deconvolve before segmenting", "The nuclei or cell channel is deconvolved before the nuclei "
+                           "or cells are found (Richardson-Lucy with 3 iterations, few enough to keep the nuclei smooth; with "
+                           "the optics of the file, or as set under Foci, Advanced, Deconvolution). It takes away "
+                           "the haze around the nuclei of a widefield stack, so the outlines fit more tightly and "
+                           "nuclei close together are told apart better. Only for stacks; mainly for widefield. "
+                           "Only the outlines change: all intensities are measured in the raw image. View: Deconvolved "
+                           "shows the result.", stack=True)
+    min_diameter: float = opt(3.0, "Smallest diameter", "Objects with a smaller diameter (of a circle with "
+                              "the same area) are removed.", advanced=True, min=0, unit="µm")
     max_diameter: float = opt(50.0, "Largest diameter", "Objects with a larger diameter are removed. "
-                              "Empty (no limit, 0): no upper limit.", min=0, unit="µm", zero="no limit")
+                              "Empty (no limit, 0): no upper limit.", advanced=True, min=0, unit="µm", zero="no limit")
     exclude_on_edges: bool = opt(True, "Remove objects on the image edge", "A nucleus that is cut by the image "
                                  "edge has an incomplete foci count.", advanced=True)
     projection: str = opt("max projection", "Projection to segment", "For stacks segmented in 2D: the image the nuclei "
@@ -86,13 +93,6 @@ class SegmentationSettings:
                           "outlines change: all intensities are measured in the raw image.",
                           choices=["max projection", "extended depth of focus"], advanced=True, when={"dimension": ["2D"]},
                           stack=True)
-    deconvolve: bool = opt(False, "Deconvolve before segmenting", "The nuclei or cell channel is deconvolved before the nuclei "
-                           "or cells are found (Richardson-Lucy with 3 iterations, few enough to keep the nuclei smooth; with "
-                           "the optics of the file, or as set under Foci, Advanced, Deconvolution). It takes away "
-                           "the haze around the nuclei of a widefield stack, so the outlines fit more tightly and "
-                           "nuclei close together are told apart better. Only for stacks; mainly for widefield. "
-                           "Only the outlines change: all intensities are measured in the raw image. View: Deconvolved "
-                           "shows the result.", advanced=True, stack=True)
     model: str = opt("", "Model", "The pretrained model of the network, or a model of your own (the last choice). "
                      "Cellpose 3 and Cellpose 4 models run in environments of their own; models of a network that is "
                      "not installed are grayed out (install it on the Preferences page).", catalog=True,
@@ -157,7 +157,7 @@ class FociGeneralSettings:
                            "Runs on the graphics "
                            "card when the neural networks are installed, else on the CPU processor (about a minute "
                            "per channel). Off by default: it helps most for widefield stacks with a projection, "
-                           "much less for confocal images.", advanced=True, group="Deconvolution")
+                           "much less for confocal images.", stack=True)
     microscope: str = opt("from file", "Microscope", "The kind of microscope, for the PSF. 'from file': as the "
                           "file says (CZI, LIF and OME-TIFF files do; plain TIFF files do not). A spinning disk "
                           "counts as confocal.", choices=["from file", "widefield", "confocal"],

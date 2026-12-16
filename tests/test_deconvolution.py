@@ -347,9 +347,9 @@ def test_part_inside_a_deconvolved_part_is_cut_out():
     app = object.__new__(App)
     app.lock, app._decs = threading.Lock(), OrderedDict()
     key = ("img", 0, "settings")
-    app._decs[key + (0, 0)] = (whole.decon, whole.border)
+    app._remember_decon(key, whole.decon, whole.border, 0, 0)
     x0, y0, x1, y1 = 11, 21, 101, 91
-    cut, corner = app._known_decon(key, x0, y0, x1, y1, s, moveable=True)
+    cut, corner = app._known_decon(key, set(whole.decon), x0, y0, x1, y1, s, moveable=True)
     assert corner == (11, 21) and whole.border == 0 and cut.keys() == whole.decon.keys()
     for d, (stack, _) in cut.items():
         assert np.array_equal(stack, whole.decon[d][0][:, y0:y1, x0:x1])
@@ -357,8 +357,8 @@ def test_part_inside_a_deconvolved_part_is_cut_out():
     r = pipeline.analyze_frame(cache, "k|part", data[:, :, y0:y1, x0:x1], info, s, deconvolved=cut)
     for d, (stack, _) in r.decon.items():
         assert np.array_equal(stack, cut[d][0])  # taken, not deconvolved again
-    assert app._known_decon(key, 0, 0, 400, 400, s, moveable=True)[0] is None  # larger: deconvolve again
-    assert app._known_decon(("img", 0, "other"), x0, y0, x1, y1, s, moveable=True)[0] is None
+    assert app._known_decon(key, set(whole.decon), 0, 0, 400, 400, s, moveable=True)[0] == {}  # larger: deconvolve again
+    assert app._known_decon(("img", 0, "other"), set(whole.decon), x0, y0, x1, y1, s, moveable=True)[0] == {}
 
 
 def _camera_stack(photons_peak=400.0, gain=2.0, offset=100.0, seed=1):
@@ -531,8 +531,8 @@ def test_part_after_an_analysis_is_cut_from_the_kept_deconvolution(tmp_path, mon
     app = object.__new__(App)
     app.lock, app._decs = threading.Lock(), OrderedDict()
     key = ("img", 0, "settings")
-    app._decs[key + (0, 0)] = kept
-    cut, corner = app._known_decon(key, 11, 21, 101, 91, s, moveable=True)
+    app._remember_decon(key, *kept, 0, 0)
+    cut, corner = app._known_decon(key, set(whole.decon), 11, 21, 101, 91, s, moveable=True)
     assert corner == (11, 21)
     r = pipeline.analyze_frame(StageCache(), "k|part", data[:, :, 21:91, 11:101], info, s, deconvolved=cut)
     assert r.decon.keys() == whole.decon.keys()

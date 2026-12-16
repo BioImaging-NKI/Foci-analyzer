@@ -248,12 +248,11 @@ def _group_median(v, lab, start, count):
 
 
 def multiscale_filter(img: np.ndarray, sigmas: list, bins: list, cells: np.ndarray | None, n: int, step: int, device, report=None):
-    """analysis.multiscale_filter: response, scale, roundness, and per size the sample of the response the noise of
-    the image is found from; with n > 0 also the noise per cell. step: the sample takes every step-th column, inside
-    the cells when there are any."""
-    Z, _, X = img.shape
+    """analysis.multiscale_response: response, scale, roundness, and the response at every size in every step-th column;
+    with n > 0 also the noise per cell."""
+    Z, Y, X = img.shape
     response, scale, roundness = new(img.shape, np.float32), new(img.shape, np.uint8), new(img.shape, np.float32)
-    samples, inner = [[] for _ in sigmas], [[] for _ in sigmas]
+    samples, inner = new((len(sigmas), Z, Y, -(-X // step)), np.float32), [[] for _ in sigmas]
     labs = []
     most = max(bins)
     margin = max(int(np.ceil(4 * s[1])) + 2 for s in sigmas)
@@ -274,8 +273,7 @@ def multiscale_filter(img: np.ndarray, sigmas: list, bins: list, cells: np.ndarr
                             _log_and_roundness(binned[b], (sigma[0], sigma[1] / b, sigma[2] / b)))
             else:
                 f, xy, r = (y[:, a - lo:e - lo] for y in _log_and_roundness(x, sigma))
-            some = f[:, :, ::step]
-            samples[k].append((some.reshape(-1) if c is None else some[c[:, :, ::step] > 0]).cpu().numpy())
+            samples[k][:, a:e] = f[:, :, ::step].cpu().numpy()
             if n:
                 inner[k].append(f[c > 0])
             if best is None:
@@ -305,9 +303,7 @@ def multiscale_filter(img: np.ndarray, sigmas: list, bins: list, cells: np.ndarr
             sd = med.clone()
             sd[there] = 1.4826 * _group_median((v - med[lab]).abs(), lab, start[there], count[there])
             per.append(sd.cpu().numpy())
-    out = {"response": response, "scale": scale, "roundness": roundness}
-    for k, s in enumerate(samples):
-        out[f"sample{k}"] = np.concatenate(s)
+    out = {"response": response, "scale": scale, "roundness": roundness, "samples": samples}
     if n:
         out["per_cell"] = np.stack(per)  # not a number: a cell that is not there
     return out

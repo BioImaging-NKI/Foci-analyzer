@@ -79,12 +79,12 @@ def test_part_inside_a_segmented_part_is_cut_out():
     r = pipeline.analyze_frame(StageCache(), "k", data, info, s)
     app = fake_app()
     key = ("img", 0, "settings")
-    app._segs[key + (0, 0)] = (r.labels, r.border, r.binning)
-    lab, (x0, y0) = app._known_cells(key, 11, 21, 151, 121, info, s)  # an odd corner: moved to an even one
+    app._segs[key + (0, 0)] = (r.found, r.border, r.binning, "")
+    lab, (x0, y0), _ = app._known_cells(key, 11, 21, 151, 121, info, s)  # an odd corner: moved to an even one
     assert (x0, y0) == (10, 20)
     assert lab.shape[1:] == ((121 - 20) // 2, (151 - 10) // 2)
-    assert np.array_equal(lab, r.labels[:, 10:10 + lab.shape[1], 5:5 + lab.shape[2]])
-    none, corner = app._known_cells(key, 100, 100, 400, 300, info, s)  # not inside: segment again
+    assert np.array_equal(lab, r.found[:, 10:10 + lab.shape[1], 5:5 + lab.shape[2]])
+    none, corner, _ = app._known_cells(key, 100, 100, 400, 300, info, s)  # not inside: segment again
     assert none is None and corner == (100, 100)
     assert app._known_cells(("img", 0, "other settings"), 11, 21, 151, 121, info, s)[0] is None
 

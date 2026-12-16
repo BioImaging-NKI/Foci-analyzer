@@ -127,25 +127,28 @@ def part_fingerprint(entry: ImageEntry, s: config.Settings, removed: pd.DataFram
     return _fingerprint(config.to_dict(s), _file(entry), mine, bool(labels), images or False)
 
 
-def segmentation_fingerprint(entry: ImageEntry, s: config.Settings, before_b19: bool = False) -> str | None:
+def segmentation_fingerprint(entry: ImageEntry, s: config.Settings, made: str = "") -> str | None:
     """What the nuclei or cells of an image depend on (None: not kept, as labels from files are read anyway): the
-    settings of Image and of the chosen method. before_b19: as made up to 2.0.0b18, with all settings of
-    Nuclei / cells (those of other methods too), so that segmentations kept then are still found."""
+    settings of Image and of the chosen method, not the sizes to keep (all objects found are kept). made: as an earlier
+    version made it, so that segmentations kept then are still found: "b26" (up to 2.0.0b26, with the sizes) or "b18"
+    (up to 2.0.0b18, with all settings of Nuclei / cells, those of other methods too)."""
     if s.segmentation.method == "labels from file" or not (s.image.cell_channel or s.image.nuclei_channel):
         return None
-    seg = config.to_dict(s)["segmentation"] if before_b19 else pipeline.segmentation_key(s)
+    seg = (config.to_dict(s)["segmentation"] if made == "b18" else pipeline.segmentation_key(s) if made == "b26"
+           else {"all sizes": pipeline.finding_key(s)})
     return _fingerprint(config.to_dict(s)["image"], seg, _file(entry), _network(s))
 
 
-def find_segmentation(folder: str | Path, entry: ImageEntry, s: config.Settings) -> tuple[list, list] | None:
-    """The kept nuclei or cells of an image (labels per frame, notes per frame) that fit these settings, or None."""
+def find_segmentation(folder: str | Path, entry: ImageEntry, s: config.Settings) -> tuple[list, list, str] | None:
+    """The kept nuclei or cells of an image that fit these settings, or None: labels per frame, notes per frame, and ""
+    when these are all objects found, else (kept by an earlier version) the sizes they were chosen by."""
     if not folder:
         return None
-    for old in (False, True):
-        fp = segmentation_fingerprint(entry, s, old)
+    for made in ("", "b26", "b18"):
+        fp = segmentation_fingerprint(entry, s, made)
         found = load_segmentation(folder, entry.id, fp) if fp else None
         if found:
-            return found
+            return *found, pipeline.chosen_by(s) if made else ""
     return None
 
 
@@ -259,6 +262,7 @@ def analyze_image(entry: ImageEntry, s: config.Settings, compute_lock: threading
     known = find_segmentation(folder, entry, s) if seg_print else None
     if known and len(known[0]) != info.frames:
         known = None
+    lab_by = known[2] if known else ""
     segs, seg_notes = [], []
     for t in range(info.frames):
         if info.frames > 1:
@@ -270,13 +274,13 @@ def analyze_image(entry: ImageEntry, s: config.Settings, compute_lock: threading
                      "viewer is done", share * t / info.frames)
             with compute_lock:
                 step(f"frame {t + 1} of {info.frames}" if info.frames > 1 else "", share * t / info.frames)
-                r = pipeline.analyze_frame(cache, f"{entry.path}|{t}", data[t], info, s, labels=lab)
+                r = pipeline.analyze_frame(cache, f"{entry.path}|{t}", data[t], info, s, labels=lab, labels_by=lab_by)
         else:
-            r = pipeline.analyze_frame(cache, f"{entry.path}|{t}", data[t], info, s, labels=lab)
+            r = pipeline.analyze_frame(cache, f"{entry.path}|{t}", data[t], info, s, labels=lab, labels_by=lab_by)
         if known:  # what the segmentation said about itself (the diameter Cellpose found)
             r.remarks[:0] = [n for n in known[1][t] if n not in r.remarks]
         else:
-            segs.append(r.labels)
+            segs.append(r.found)
             seg_notes.append([n for n in r.remarks if n.startswith(("nuclei: ", "cells: "))])
         r = curation.apply(r, curation.points(removed, entry.id, t))
         for df, out in ((r.cells, cells), (r.foci, foci)):
