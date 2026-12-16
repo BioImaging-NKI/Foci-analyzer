@@ -1034,6 +1034,9 @@ def spread_sample(cells: np.ndarray, n: int = 500, per_cell: int = 10, seed: int
     return np.sort(rng.choice(pick, n, replace=False) if len(pick) > n else pick)
 
 
+MAX_THRESHOLD = 100_000.0  # × noise: the highest the setting takes (foci in a deconvolved image reach 30,000)
+
+
 def estimate_threshold(heights: np.ndarray, plateau: bool = True) -> tuple[float, str]:
     """A threshold (in the units of the heights) and how it was found.
 
@@ -1075,7 +1078,7 @@ def estimate_multiscale(raw: np.ndarray, labels: np.ndarray, cellmap: np.ndarray
     t, how = estimate_threshold(h)
     if not np.isfinite(t):
         raise ValueError("too few peaks to estimate a threshold")
-    t = float(min(50.0, max(1.0, round(t, 1))))
+    t = float(min(MAX_THRESHOLD, max(1.0, round(t, 1))))
     found = np.asarray(sizes)[scale[pos[:, 0], pos[:, 1], pos[:, 2]]][h >= t]
     if len(found) < 3:
         raise ValueError("too few foci to estimate the size range")
@@ -1135,6 +1138,6 @@ def estimate_watershed(raw: np.ndarray, cellmap: np.ndarray, cal: Calibration, g
         if abs(measured - size) < 0.025:
             break
         size = measured
-    t = float(min(50.0, max(1.0, round(t, 1))))
+    t = float(min(MAX_THRESHOLD, max(1.0, round(t, 1))))
     return {"size": round(size, 2), "threshold": t, "how": how, "noise": float(noise), "foci": int((h >= t).sum()),
             "measured": used}

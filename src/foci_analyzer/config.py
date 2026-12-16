@@ -18,7 +18,7 @@ def opt(default: Any, label: str, help: str = "", *, advanced: bool = False, cho
         min: float | None = None, max: float | None = None, step: float | None = None, unit: str = "",
         slider: bool = False, when: dict | None = None, off_when: dict | None = None, catalog: bool = False,
         range_of: str | None = None, zero: str | None = None, group: str | None = None, link: str | None = None,
-        slider_max: tuple[float, float] | None = None, stack: bool = False):
+        slider_max: tuple[float, float] | None = None, log: bool = False, stack: bool = False):
     """A setting with what the window needs to show it. `help` is the context help (the ? in the form).
 
     `when` names settings of the same group and the values for which this one is shown; `off_when` those for
@@ -29,13 +29,14 @@ def opt(default: Any, label: str, help: str = "", *, advanced: bool = False, cho
     field means 0), for settings where 0 means automatic, none or no limit. `group`: advanced settings of one
     topic (such as deconvolution) are shown together under this subheading, after the other advanced settings.
     `link`: a web page with more about the setting, linked from its help. `slider_max`: where the slider ends, without
-    and with deconvolution of the foci channels, when that is before `max` (which can be typed). `stack`: for stacks
-    only (not shown while the image in the viewer is a single plane).
+    and with deconvolution of the foci channels, when that is before `max` (which can be typed). `log`: the slider
+    is logarithmic (every step the same percentage). `stack`: for stacks only (not shown while the image in the
+    viewer is a single plane).
     """
     meta = {"label": label, "help": help, "advanced": advanced, "choices": choices, "min": min, "max": max,
             "step": step, "unit": unit, "slider": slider, "when": when, "off_when": off_when,
             "catalog": catalog, "range_of": range_of, "zero": zero, "group": group, "link": link,
-            "slider_max": slider_max, "stack": stack}
+            "slider_max": slider_max, "log": log, "stack": stack}
     return field(default=default, metadata=meta)
 
 
@@ -221,8 +222,9 @@ class FociChannelSettings:
                              "hardly raised by the foci themselves. So 8 means: 8 times higher than the "
                              "usual ups and downs. Lower finds more and fainter foci, but also more chance "
                              "peaks. Foci in a deconvolved image stand out much more from the noise, so there the threshold is "
-                             "often higher (the slider then goes to 100; up to 200 can be typed). The viewer follows this slider directly.", min=1, max=200, step=0.1, unit="× noise", slider=True,
-                             slider_max=(50, 100),
+                             "often much higher: hundreds or more to count only the bright foci. The slider is logarithmic, up to "
+                             "200, or 10000 with deconvolution; higher can be typed. The viewer follows this slider directly.",
+                             min=1, max=100000, step=0.1, unit="× noise", slider=True, slider_max=(200, 10000), log=True,
                              when={"method": ["watershed", "multi-scale"]})
     probability: float = opt(0.5, "Spotiflow probability", "Spots below this probability are left out.",
                              min=0, max=1, step=0.01, slider=True, when={"method": ["spotiflow"]})

@@ -750,6 +750,10 @@ function modelControl(f, group, id, sectionKey, index) {
   return el("div", { class: "field" }, el("label", { htmlFor: id }, marks, f.label, marks.reset), helpIcon(f.help, S.catalog.docs[net]),
     el("div", { class: "control" }, sel), own);
 }
+// a logarithmic slider: its place for a value, and the value at a place (in steps of 0.1, from 100 on in 3 digits)
+const LOG_STEPS = 500;
+const logPlace = (v, lo, hi) => Math.round(LOG_STEPS * Math.log(Math.min(hi, Math.max(lo, v)) / lo) / Math.log(hi / lo));
+const logValue = (p, lo, hi) => { const v = lo * (hi / lo) ** (p / LOG_STEPS); return v < 100 ? Math.round(v * 10) / 10 : +v.toPrecision(3); };
 function control(f, group, sectionKey, index) {
   const marks = changeMarks([f], group, sectionKey, index);
   const set = (v, delay) => {
@@ -782,12 +786,15 @@ function control(f, group, sectionKey, index) {
       onchange: (e) => {
         const n = f.zero && e.target.value.trim() === "" ? 0 : number(e);
         if (n === null) e.target.value = shown(group[f.key]);
-        else { if (range) { range.max = Math.max(+range.max, Math.min(n, f.max)); range.value = n; } set(n); e.target.value = shown(n); }
+        else { if (range) { if (n > top) { top = f.max; if (!f.log) range.max = top; } place(n); } set(n); e.target.value = shown(n); }
       } });
     // the slider can end before the highest value that can be typed: further with deconvolution (higher foci)
-    const top = f.slider_max ? (v > f.slider_max[1] ? f.max : v > f.slider_max[0] || S.settings.foci_general?.deconvolve ? f.slider_max[1] : f.slider_max[0]) : f.max;
-    if (f.slider) range = el("input", { type: "range", min: f.min, max: top, step: f.step, value: v, "aria-label": f.label,
-      oninput: (e) => { const n = number(e); input.value = n; liveThreshold(sectionKey, index, f.key, n); set(n, 120); } });
+    let top = f.slider_max ? (v > f.slider_max[1] ? f.max : v > f.slider_max[0] || S.settings.foci_general?.deconvolve ? f.slider_max[1] : f.slider_max[0]) : f.max;
+    // f.log: the slider gives a place from 0 to LOG_STEPS on a logarithmic scale, else the value itself
+    const place = (n) => { range.value = f.log ? logPlace(n, f.min, top) : n; if (f.log) range.setAttribute("aria-valuetext", n); };
+    if (f.slider) range = el("input", { type: "range", ...(f.log ? { min: 0, max: LOG_STEPS, step: 1 } : { min: f.min, max: top, step: f.step }), "aria-label": f.label,
+      oninput: (e) => { const n = f.log ? logValue(+e.target.value, f.min, top) : number(e); input.value = n; if (f.log) range.setAttribute("aria-valuetext", n); liveThreshold(sectionKey, index, f.key, n); set(n, 120); } });
+    if (range) place(v);
   }
   if (off) { input.disabled = true; if (range) range.disabled = true; }
   const iters = sectionKey === "foci_general" && f.key === "iterations";

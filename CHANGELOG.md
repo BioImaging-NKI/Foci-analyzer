@@ -2,6 +2,14 @@
 
 Every entry says whether results change.
 
+## Not released yet
+
+- **The slider of the threshold is logarithmic and goes much further**: to 200, or 10,000 when the foci channels are
+  deconvolved; up to 100,000 can be typed. Bright foci in a deconvolved image reach thousands of times the noise, so
+  now only the intense ones can be counted. Results do not change.
+- **Estimate** (foci size and threshold) no longer stops at a threshold of 50. **The estimate can be higher**, mostly
+  for deconvolved images; other results do not change.
+
 ## 2.0.0b26 (2026-12-16)
 
 - **Faster.** A stack of 2048 × 2048 pixels and 29 slices on a laptop with a Quadro RTX 3000: deconvolution of a

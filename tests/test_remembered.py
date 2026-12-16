@@ -115,12 +115,11 @@ def test_spotiflow_gets_the_image_without_a_filter_first(monkeypatch):
 
 
 def test_threshold_slider_goes_further_with_deconvolution():
-    fields = {f["key"]: f for f in config.schema()["sections"]["foci"]} if "sections" in config.schema() else None
-    text = str(config.schema())
-    assert "slider_max" in text and (fields is None or fields["sensitivity"]["slider_max"] == [50, 100])
+    meta = config.FociChannelSettings.__dataclass_fields__["sensitivity"].metadata
+    assert meta["slider_max"] == (200, 10000) and meta["log"] and meta["max"] == an.MAX_THRESHOLD
     s = config.to_dict(config.Settings())
-    s["foci"][0]["sensitivity"] = 180
-    assert config.from_dict(s).foci[0].sensitivity == 180
+    s["foci"][0]["sensitivity"] = 3500
+    assert config.from_dict(s).foci[0].sensitivity == 3500
 
 
 def test_the_cache_stays_within_its_share_of_the_memory(monkeypatch):

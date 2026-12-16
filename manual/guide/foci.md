@@ -275,13 +275,15 @@ Foci Analyzer chooses everything else:
 - **The intensities** of the foci are always measured in the raw image, so they stay comparable with
   images that were not deconvolved.
 
-The slider of the *Threshold* goes to 100 with deconvolution, because the foci then stand out much more; up to 200 can
-be typed.
+Foci stand out much more from the noise after deconvolution: bright ones can reach thousands of times the noise. To
+count only the intense foci and leave out weaker ones that are something else, set the *Threshold* to hundreds or more.
+The slider is logarithmic, so it is precise at low values and still goes to 10,000 with deconvolution (200 without);
+higher values can be typed.
 
 It runs on the graphics card when one of the neural networks on the Preferences page has a PyTorch that can use
-it (installed with Foci Analyzer or in an environment of your own), else on the CPU processor:
-from about 15 seconds to a few minutes per channel, depending on the size of the stack. The result is kept, so
-changing the threshold or the foci size afterwards does not deconvolve again. **Deconvolved** next to **Raw**
+it (installed with Foci Analyzer or in an environment of your own): from about 15 seconds to a few minutes per channel,
+depending on the size of the stack. Without such a graphics card it runs on the CPU processor, which is much slower.
+The result is kept, so changing the threshold or the foci size afterwards does not deconvolve again. **Deconvolved** next to **Raw**
 and **Filtered** in the viewer (++r++) shows the deconvolved image. **Deconvolve image**, next to the
 *Deconvolution* heading of the advanced foci settings, deconvolves the image in the viewer with the current
 settings and shows it, without finding cells or foci: the quick way to judge the deconvolution settings.
