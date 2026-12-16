@@ -906,7 +906,20 @@ const ESTIMATE_HELP = "Estimate the foci size and threshold of this channel from
 const estimates = {};
 async function estimateFoci(i) {
   if (!V.id || !V.preview) { status(`Press ${$("segment-label").textContent} (S) or Analysis preview (A) first: the estimate uses the cells found`, true); return; }
-  status(`Estimating the foci size and threshold of foci channel ${i + 1}…`, false, -1);
+  const said = `Estimating the foci size and threshold of foci channel ${i + 1}…`;
+  status(said, false, -1);
+  // after Segment nuclei the channel is deconvolved first, when the foci are detected in the deconvolved image
+  let decon = false, done = false;
+  const watch = setInterval(async () => {
+    try {
+      const a = await (await api("/api/activity")).json();
+      if (done || previewBusy) return;
+      if (a.busy && a.stage === "deconvolve") {
+        decon = true;
+        status(`${a.text}${a.detail ? ` · ${a.detail}` : "…"}${a.seconds >= 2 ? ` · ${Math.round(a.seconds)} s` : ""}`, false, a.part !== undefined ? a.part : -1, true);
+      } else if (decon) { decon = false; status(said, false, -1); }
+    } catch { /* the answer of the estimate itself reports problems */ }
+  }, 300);
   try {
     const r = await (await api("/api/estimate", { path: V.id, t: V.t, index: i })).json();
     const g = S.settings.foci[i];
@@ -918,7 +931,8 @@ async function estimateFoci(i) {
       text: `Estimated: ${r.size_max !== undefined ? `${r.size}–${r.size_max}` : r.size} µm, threshold ${r.threshold} × noise (${r.how === "plateau" ? "where the number of foci levels off" : "Otsu: no plateau in the number of foci"}), about ${r.foci} foci${r.measured !== undefined ? ` (size measured on ${r.measured})` : ""}. A starting point: check it in the image.` };
     renderSettings(); settingsChanged(0, true);
     status(estimates[i].text);
-  } catch (e) { status(e.message, true); }
+  } catch (e) { if (e.message === "stopped") status("Stopped"); else status(e.message, true); }
+  finally { done = true; clearInterval(watch); }
 }
 // The Z and T sliders: the thumb is as wide as one slice or frame of the bar (at least 14 px), as in napari.
 function sizeThumbs() {

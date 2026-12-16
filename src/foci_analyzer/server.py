@@ -975,10 +975,11 @@ class App:
 
     # ---- analysis of the image in the viewer
     def frame(self, image_id: str, t: int, only_candidates: bool = False, box: list | None = None,
-              segment_only: bool = False, deconvolve_only: bool = False) -> pipeline.FrameResult:
+              segment_only: bool = False, deconvolve_only: bool = False, show: bool = True) -> pipeline.FrameResult:
         """Analyze frame t of an image; `box` (x0, y0, x1, y1 in pixels) limits it to a part, for the preview.
         segment_only: the cells only. A part inside a part segmented before with the same settings takes its
-        cells from there instead of segmenting again. deconvolve_only: the deconvolved foci channels, to look at."""
+        cells from there instead of segmenting again. deconvolve_only: the deconvolved foci channels, to look at.
+        show=False: the viewer keeps showing the result it has."""
         im = self.image(image_id)
         if not 0 <= t < im.info.frames:
             raise ApiError("outside the image")
@@ -1031,6 +1032,8 @@ class App:
                 self._keep_cells(image_id, settings, r, im.info)
         # deconvolved here: parts inside this one take it from here
         self._remember_decon(dec_key, {did: d for did, d in r.decon.items() if did not in decons}, r.border, x0, y0)
+        if not show:
+            return r
         if deconvolve_only:  # cells and foci that are shown (with these settings, of this part) stay
             with self.lock:
                 have = self.last.get((image_id, t))
@@ -1399,10 +1402,20 @@ class App:
         prepared, cal, _ = pipeline._prepare(data, im.info, s)
         if prepared.shape[-2:] != r.labels.shape[-2:]:
             raise ApiError("the analysis does not fit this image any more: press Analysis preview")
-        # the image the foci are detected in: the deconvolved one when the foci are detected in it
-        ch = next((c for c in r.channels if c.channel == fc.channel), None)
-        stack = ch.deconvolved if ch is not None and ch.deconvolved is not None and ch.detected_on == "deconvolved" \
-            else prepared[fc.channel - 1]
+        # the image the foci will be detected in: the deconvolved one when they are detected in it. After Segment nuclei
+        # (or with other deconvolution settings than the last analysis) it is made here; the analysis then takes it over
+        stack = prepared[fc.channel - 1]
+        did = next((d for d, c, foci in pipeline.wanted_deconvolutions(im.info, s) if foci and c == fc.channel), None)
+        on = s.foci_general.detect_on  # the raw heights are for the watershed method only, as in the analysis
+        in_decon = on == "deconvolved" or (on == "deconvolved, raw heights" and fc.method != "watershed")
+        if did and in_decon and prepared.shape[1] > 1:
+            x0, y0 = r.offset
+            part = [x0, y0, x0 + data.shape[-1], y0 + data.shape[-2]] if data.shape != im.data[t].shape else None
+            self.cache.canceled = False  # of a Cancel before this
+            made = self.frame(image_id, t, box=part, deconvolve_only=True, show=False)
+            if did not in made.decon or made.decon[did][0].shape != stack.shape or made.offset != r.offset:
+                raise ApiError("no estimate: the image could not be deconvolved: press Analysis preview first")
+            stack = made.decon[did][0]
         try:
             return an.estimate_foci(stack, r.labels, cal, s.foci_general, fc)
         except ValueError as e:

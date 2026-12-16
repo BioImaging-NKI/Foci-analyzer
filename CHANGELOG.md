@@ -16,6 +16,9 @@ Every entry says whether results change.
 - **The slider of the threshold is logarithmic and goes much further**: to 200, or 10,000 when the foci channels are
   deconvolved; up to 100,000 can be typed. Bright foci in a deconvolved image reach thousands of times the noise, so
   now only the intense ones can be counted. Results do not change.
+- **Estimate** right after Segment nuclei used the raw image, also with *Deconvolve the foci channels* on (and after that was
+  switched on, until the next Analysis preview): the threshold did not belong to the image the foci are found in. It now
+  uses the deconvolved image, and the analysis after it takes that over. **The first estimate changes**; results do not.
 - **Estimate** (foci size and threshold) no longer stops at a threshold of 50. **The estimate can be higher**, mostly
   for deconvolved images; other results do not change.
 

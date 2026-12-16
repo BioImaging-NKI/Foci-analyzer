@@ -32,8 +32,8 @@ resolution that the zoom needs.
   does not exist yet is gray, in italics; a click computes it: *Deconvolved* only deconvolves the shown image
   (no cells, no foci), *Filtered* analyzes it. ++r++ switches only between the views that are there, and a
   deconvolution kept on disk (read, not computed); it never starts a computation. *Deconvolved* is there when *Deconvolve the foci channels* is on
-  (Foci, Advanced), and for the nuclei or cell channel when *Deconvolve before segmenting* is on (Nuclei / cells,
-  Advanced). *Filtered* shows the foci channels as the foci are found in them; with deconvolution that is
+  (Foci), and for the nuclei or cell channel when *Deconvolve before segmenting* is on (Nuclei / cells).
+  *Filtered* shows the foci channels as the foci are found in them; with deconvolution that is
   the **deconvolved** image after the filter (with *Detect foci on image: deconvolved*; with *deconvolved, raw
   heights* or *raw* it is the raw image). Pointing at **Filtered** says which. It is in percent of the threshold (100 = exactly at the
   threshold). A focus is a peak above 100. The filtered channels have a contrast of their own; the other

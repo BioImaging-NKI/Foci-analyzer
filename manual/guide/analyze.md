@@ -30,12 +30,14 @@ Some things to know:
   are found on the `max projection` of the stack (the default), or on the `extended depth of focus`, where every
   pixel comes from the slice where the image is sharpest. The latter leaves out most of the haze of a widefield
   stack, so nuclei close together are easier to tell apart. With *Deconvolve before segmenting* the projection is
-  made of the deconvolved stack.
+  made of the deconvolved stack. With the extended depth of focus that adds little: on two widefield stacks of
+  DAPI it found the same nuclei with slightly tighter outlines. So choose one of the two.
 - **Deconvolve before segmenting** (Nuclei / cells; off by default): the nuclei or cell channel of a
   stack is deconvolved before the nuclei or cells are found, with 5 iterations: more brings out the texture
   inside the nuclei, which makes their outlines worse. **Deconvolved** in the viewer shows the result. In a
   widefield stack the haze around the nuclei is then gone, so the outlines fit more tightly and nuclei close
-  together are told apart better. Check a few images with and without it. The optics come from the file, or from *Microscope*, *Numerical aperture* and *Immersion* under
+  together are told apart better. It is meant for the `max projection`. Check a few images with and without it.
+  The optics come from the file, or from *Microscope*, *Numerical aperture* and *Immersion* under
   Foci, Advanced, Deconvolution (shown when *Deconvolve the foci channels* is on). Only the outlines change:
   the intensities are measured in the raw image. The deconvolution is kept like that of the foci channels, so
   it is not repeated.

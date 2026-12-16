@@ -33,7 +33,7 @@ use the graphics card is a hundred times slower there).
 
 - Check the *Nuclei channel*.
 - Try another method or model: StarDist is robust for nuclei; Cellpose and InstanSeg for cells and tissue.
-- *Smallest diameter* and *Largest diameter* remove objects outside that range: check that your nuclei fit.
+- *Smallest diameter* and *Largest diameter* (under **Advanced**) remove objects outside that range: check that your nuclei fit.
 - For Cellpose, give the *Expected diameter* (under **Advanced**) when the automatic one is off.
 - Use **Color cells by** *label* to see where one object ends and the next begins.
 - Single wrong nuclei can be [removed from the analysis](../guide/viewer.md#removing-cells-from-the-analysis).

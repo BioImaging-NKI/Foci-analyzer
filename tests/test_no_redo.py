@@ -139,6 +139,31 @@ def test_zooming_in_never_deconvolves_again(tmp_path, monkeypatch):
     assert log == []
 
 
+def test_estimate_after_segment_nuclei_uses_the_deconvolved_image(tmp_path, monkeypatch):
+    """With no foci channel analyzed yet it took the raw image: a threshold for another image than the foci are found in."""
+    from foci_analyzer import analysis as an
+    log, seen = [], []
+    app, image, s = _app(tmp_path, monkeypatch, log)
+    monkeypatch.setattr(an, "estimate_foci", lambda stack, *a: seen.append(stack.copy()) or {})
+    ask, part = {"path": image, "t": 0, "index": 0}, [10, 10, 290, 240]
+    for box in (part, None):
+        app.preview({"path": image, "settings": s, "box": box, "segment": True})
+        shown = app.last_result(image, 0)
+        app.estimate(ask)
+        assert app.last_result(image, 0).key == shown.key  # the viewer keeps what it shows
+        log.clear()
+        app.cancel()  # a Cancel before does not stop it
+        app.estimate(ask)
+        app.preview({"path": image, "settings": s, "box": box})
+        assert "network" not in log and log.count("deconvolve") <= 1  # at most the other foci channel
+        app.estimate(ask)
+        assert np.array_equal(seen[-1], seen[-2]) and np.array_equal(seen[-1], seen[-3])
+    s["foci_general"]["deconvolve"] = False
+    app.preview({"path": image, "settings": s, "segment": True})
+    app.estimate(ask)
+    assert np.allclose(seen[-1] * 2, seen[-2])  # the raw image; the deconvolution of this test doubles it
+
+
 def test_the_size_of_the_nuclei_only_chooses(tmp_path, monkeypatch):
     log = []
     app, image, s = _app(tmp_path, monkeypatch, log)
