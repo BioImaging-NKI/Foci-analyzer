@@ -116,8 +116,9 @@ noise into small spikes. Where that happens depends on the image (more photons, 
 the fixed numbers above are a compromise. **Estimate** (next to *Iterations*) measures it for the image in
 the viewer, per foci channel:
 
-1. **A part of the image.** The 384 × 384 pixels (256 × 256 on the CPU processor) of the prepared stack with the
-   most signal in the maximum projection, all slices, with the PSF of that channel.
+1. **A few areas of the image.** Five areas of 256 × 256 pixels of the prepared stack (on the CPU processor three of
+   192 × 192), all slices, with the PSF of that channel. They are chosen from the areas with signal in the maximum projection,
+   spread from bright to dim: bright nuclei take more iterations than most. The steps below are done for each area.
 2. **Photons.** A camera image is counts = gain × photons + offset, with Poisson noise in the photons, so the
    variance of the noise grows in a straight line with the signal: variance = gain × (mean − offset). The
    noise is measured in a Laplacian of the image (which removes the smooth signal; 1.4826 × the median absolute
@@ -135,7 +136,7 @@ the viewer, per foci channel:
    recover real structure and gets worse once they fit the noise of the 90 % part, which the 10 % part does
    not share. The best iteration is where it is highest; the computation stops 30 iterations later, or at 200
    (the note then says "200 or more").
-5. **One number.** The mean over the foci channels, rounded to 5, fills *Iterations*.
+5. **One number.** The middle one (median) of the areas for each channel; the mean over the foci channels, rounded to 5, fills *Iterations*.
 
 The 90 % part has a little less signal than the whole image, so the best number for the whole image is, if
 anything, slightly higher. On test images the best number ranged from about 30 (dim DeltaVision stacks) to

@@ -4,10 +4,14 @@ Every entry says whether results change.
 
 ## Not released yet
 
-- **Estimate, zoomed in on a few nuclei**, often gave a threshold in the noise (3 to 5 instead of hundreds, with thousands of
-  false foci). It now uses all nuclei of the image when they are known, also when the viewer shows only a part. From the visible
-  part alone it accepts a handful of foci, and says it when they cannot be told from the noise. **Estimates zoomed in change**;
-  those of a whole image with 5 nuclei or more do not.
+- **Estimate uses at least 10 nuclei**, when the image has them. Zoomed in on one or a few nuclei it often gave a threshold in
+  the noise (3 to 5 instead of hundreds, with thousands of false foci). It now uses all nuclei of the image when they are known,
+  and otherwise a larger area around the view. In an image with only a few nuclei it accepts a handful of foci, and says it when
+  they cannot be told from the noise. **Estimates zoomed in, and in images with fewer than 5 nuclei, change**; others do not.
+- **Estimate next to Iterations** looks at five areas spread over the image, from bright to dim, instead of only the brightest
+  one, and takes the middle number. The brightest area asked for far more iterations than most nuclei need (84, 59 and 48 in
+  three widefield images; now 40, 50 and 32). **New estimates are lower, so the deconvolved image is less sharp but has fewer
+  spikes of noise**; the number in your settings stays until you press Estimate.
 - Fixed: Estimate said that no nuclei were found while the viewer showed them (zoomed in on nuclei at the edge of the view).
 - The buttons to undo removals by hand are called **Restore these …** and **Restore all …** (they were *Put back in this image*
   and *Put back in all images…*), with the numbers of cells and images. Results do not change.

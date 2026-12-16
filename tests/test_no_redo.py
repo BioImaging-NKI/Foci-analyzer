@@ -250,27 +250,30 @@ def test_the_noise_samples_of_a_cut_part_are_those_of_its_own_columns():
             assert np.array_equal(again[2][0], stack[:, 0:2, 2:20][:, :, again[6][1]::step])
 
 
-def test_estimate_zoomed_in_uses_the_nuclei_of_the_whole_image(tmp_path, monkeypatch):
+def test_estimate_zoomed_in_uses_enough_nuclei(tmp_path, monkeypatch):
     """Zoomed in on a nucleus at the edge of the part, none is in it: 'no nuclei were found', with nuclei drawn."""
     from foci_analyzer import analysis as an
-    from foci_analyzer.server import ApiError
     log, seen = [], []
     app, image, s = _app(tmp_path, monkeypatch, log)
-    monkeypatch.setattr(an, "estimate_foci", lambda stack, labels, *a: seen.append((stack.shape, labels.max(), a[-1])) or {})
+    monkeypatch.setattr(an, "estimate_foci", lambda stack, labels, *a: seen.append((stack.shape, labels)) or {})
     ask = {"path": image, "t": 0, "index": 0}
-    s["segmentation"]["min_diameter"] = 0.5
     n = app.preview({"path": image, "settings": s})["cells"]
     log.clear()
     app.preview({"path": image, "settings": s, "box": [0, 0, 40, 40]})
-    assert app.estimate(ask)["part"] is False and log == []
-    assert seen[-1][0][1:] == app.image(image).data.shape[-2:] and seen[-1][1] == n and seen[-1][2] is False
-    # nothing known of the whole: the part, and what to do when it has no nuclei
+    r = app.estimate(ask)
+    assert r["part"] is False and r["zoomed"] is True and log == []  # all known: nothing is computed again
+    assert seen[-1][0][1:] == app.image(image).data.shape[-2:] and len(np.unique(seen[-1][1])) - 1 == n
+    # nothing known of the whole: the part grows, here to the whole image (it has fewer than 10 nuclei)
     (tmp_path / "2").mkdir()
     app2, image, s = _app(tmp_path / "2", monkeypatch, log)
-    app2.preview({"path": image, "settings": s, "box": [0, 0, 40, 40]})
     ask["path"] = image
-    assert app2.estimate(ask)["part"] is True
-    s["segmentation"]["max_diameter"] = 0.6  # none of that size
     app2.preview({"path": image, "settings": s, "box": [0, 0, 40, 40]})
-    with pytest.raises(ApiError, match="zoom out"):
-        app2.estimate(ask)
+    shown = app2.last_result(image, 0)
+    assert app2.estimate(ask)["part"] is False and len(np.unique(seen[-1][1])) - 1 == n
+    assert app2.last_result(image, 0) is shown  # the viewer keeps what it shows
+    monkeypatch.setattr(an, "ENOUGH_CELLS", 1)  # enough with one: stops before the whole image
+    (tmp_path / "3").mkdir()
+    app3, image, s = _app(tmp_path / "3", monkeypatch, log)
+    ask["path"] = image
+    app3.preview({"path": image, "settings": s, "box": [0, 0, 40, 40]})
+    assert app3.estimate(ask)["part"] is True and 1 <= len(np.unique(seen[-1][1])) - 1 < n

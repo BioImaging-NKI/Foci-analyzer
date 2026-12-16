@@ -186,9 +186,9 @@ class FociGeneralSettings:
                           "iterations make the image sharper, until they start to turn noise into small spikes. "
                           "Good, bright images can take many more than the automatic number. Estimate finds the "
                           "number for the image in the viewer: it sets a tenth of the photons aside, deconvolves "
-                          "the rest of a small part of the image (about 384 × 384 pixels, with the most signal) "
-                          "and stops where the result predicts the set-aside photons best. That takes a few "
-                          "seconds on the graphics card and does not deconvolve the image itself. Use the same "
+                          "the rest of five small areas of the image (256 × 256 pixels, from bright to dim) "
+                          "and stops where the result predicts the set-aside photons best; the middle of the five "
+                          "numbers counts. That takes about 10 seconds on the graphics card and does not deconvolve the image itself. Use the same "
                           "number for all images of an experiment. A foci channel can have a number of its own "
                           "(its Iterations, under Advanced); Estimate fills those in when the channels need "
                           "clearly different numbers.", advanced=True, min=0, max=200, when={"deconvolve": [True]},

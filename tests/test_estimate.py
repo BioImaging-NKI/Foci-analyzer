@@ -52,9 +52,8 @@ def test_a_few_foci_in_one_nucleus():
     cal = an.Calibration(0.2, 0.2, "µm")
     img = foci_image(4, 3.5, 512) * 1.0
     args = (np.ones(img.shape, np.int32), cal, FociGeneralSettings(), FociChannelSettings())
-    for part in (False, True):
-        r = an.estimate_foci(img, *args, part)
-        assert r["threshold"] > 8 and r["foci"] <= 5 and r["cells"] == 1 and r["how"] == "plateau"
+    r = an.estimate_foci(img, *args)
+    assert r["threshold"] > 8 and r["foci"] <= 5 and r["cells"] == 1 and r["how"] == "plateau"
     noise = np.random.default_rng(1).normal(100, 5, (1, 512, 512)).astype(np.float32)
-    with pytest.raises(ValueError, match="zoom out"):  # no foci: says so instead of a threshold in the noise
-        an.estimate_foci(noise, *args, True)
+    with pytest.raises(ValueError, match="from the noise"):  # no foci: says so instead of a threshold in the noise
+        an.estimate_foci(noise, *args)

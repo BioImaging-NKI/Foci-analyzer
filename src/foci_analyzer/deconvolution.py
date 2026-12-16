@@ -273,55 +273,69 @@ def deconvolve(img: np.ndarray, kernel: np.ndarray, iterations: int, engine: str
 
 
 # ---------------------------------------------------------------- the number of iterations
-ESTIMATE_PART = {"torch": 384, "numpy": 256}  # pixels: the part of the image the estimate deconvolves
+# The areas of the image the estimate deconvolves: how many, and their size in pixels. Only the brightest area asked for
+# 48 to 84 iterations in three images of which the typical nucleus needs 30 (more photons carry more iterations).
+ESTIMATE_PARTS = {"torch": (5, 256), "numpy": (3, 192)}
 
 
-def brightest_part(stack: np.ndarray, size: int) -> tuple[int, int]:
-    """The top left corner (y, x) of the size × size part of `stack` (Z, Y, X) with the most signal in its
-    maximum projection (in steps of a quarter of the size)."""
-    from numpy.lib.stride_tricks import sliding_window_view
+def signal_parts(stack: np.ndarray, size: int, n: int) -> list[tuple[int, int]]:
+    """The top left corners (y, x) of at most n areas of size × size pixels of `stack` (Z, Y, X) with signal in its maximum
+    projection, spread from the brightest to the dimmest of them."""
     mp = stack.max(axis=0).astype(np.float32)
-    H, W = mp.shape
-    if H <= size and W <= size:
-        return 0, 0
-    b = max(1, size // 4)
-    nh, nw = max(1, H // b), max(1, W // b)
-    small = mp[: nh * b, : nw * b].reshape(nh, b, nw, b).mean(axis=(1, 3))
-    wh, ww = min(4, nh), min(4, nw)
-    win = sliding_window_view(small, (wh, ww)).mean(axis=(2, 3))
-    iy, ix = np.unravel_index(int(np.argmax(win)), win.shape)
-    return min(int(iy) * b, max(0, H - size)), min(int(ix) * b, max(0, W - size))
+    ny, nx = max(1, mp.shape[0] // size), max(1, mp.shape[1] // size)
+    y0, x0 = max(0, (mp.shape[0] - ny * size) // 2), max(0, (mp.shape[1] - nx * size) // 2)  # the middle of the image
+    at = [(y0 + i * size, x0 + j * size) for i in range(ny) for j in range(nx)]
+    mean = np.array([mp[y:y + size, x:x + size].mean() for y, x in at])
+    order = np.argsort(-mean, kind="stable")
+    if len(at) > 2 and mean.max() > mean.min():
+        # Otsu between the areas with and without signal; the logarithm, as the bright ones differ much
+        v = np.log(np.maximum(mean[order], 1e-6))
+        split = [k * (len(v) - k) * (v[:k].mean() - v[k:].mean()) ** 2 for k in range(1, len(v))]
+        order = order[: int(np.argmax(split)) + 1]
+    if len(order) > n:
+        order = order[((np.arange(n) + 0.5) * len(order) / n).astype(int)]
+    return [at[i] for i in order]
 
 
 def estimate_iterations(stack: np.ndarray, kernel: np.ndarray, stop=None, progress=None) -> dict:
-    """The best number of iterations for a stack (Z, Y, X), on its brightest part (core.best_iterations).
-    Returns {"best", "stopped_at", "gain", "offset", "photons", "where", "part"}; "best" == "stopped_at" == 200 means
-    the prediction was still improving. ValueError when the noise cannot be measured."""
-    from .stages import Canceled
+    """The best number of iterations for a stack (Z, Y, X): the median over some areas with signal (signal_parts), each by
+    core.best_iterations. Returns {"best", "stopped_at", "where", "areas": the number per area}; "best" ==
+    "stopped_at" == 200 means the prediction was still improving. ValueError when the noise cannot be measured."""
     py = _torch_python()
-    size = ESTIMATE_PART["torch" if py else "numpy"]
-    y0, x0 = brightest_part(stack, size)
-    part = np.asarray(stack[:, y0:y0 + size, x0:x0 + size], np.float32)
+    n, size = ESTIMATE_PARTS["torch" if py else "numpy"]
+    done, problem, where = [], None, ""
+    for y, x in signal_parts(stack, size, n):
+        try:
+            best, stopped_at, where = _best_iterations(np.asarray(stack[:, y:y + size, x:x + size], np.float32), kernel, py,
+                                                       stop, progress)
+            done.append((best, stopped_at))
+        except ValueError as e:  # an area without enough pixels to measure the noise in: the others count
+            problem = e
+    if not done:
+        raise problem
+    done.sort()
+    best, stopped_at = done[(len(done) - 1) // 2]
+    return {"best": best, "stopped_at": stopped_at, "where": where, "areas": [b for b, _ in done]}
+
+
+def _best_iterations(part: np.ndarray, kernel: np.ndarray, py: str, stop, progress) -> tuple[int, int, str]:
+    """(the best number of iterations, after how many it stopped, where it ran) for one area."""
+    from .stages import Canceled
     if py:
         try:
             out, info = models.worker(python=py).call("best_iterations", {"img": part, "psf": kernel},
                                                       {"max_iterations": 200, "patience": 30}, progress)
             where = {"cuda": "graphics card", "mps": "graphics chip"}.get(info.get("device", ""), "CPU processor")
-            curve = out["curve"]
-            return {"best": int(info["best"]), "stopped_at": len(curve), "gain": info["gain"],
-                    "offset": info["offset"], "photons": info["photons"], "where": f"{where} (PyTorch)",
-                    "part": [y0, x0, part.shape[1], part.shape[2]]}
+            return int(info["best"]), len(out["curve"]), f"{where} (PyTorch)"
         except ValueError as e:
             if (stop is not None and stop()) or "process stopped" in str(e):
                 raise Canceled("stopped") from None
             if "noise" in str(e) or "too few pixels" in str(e):
                 raise
             print(f"the estimate in the models environment failed, now on the CPU processor: {e}", file=sys.stderr)
-            part = part[:, :ESTIMATE_PART["numpy"], :ESTIMATE_PART["numpy"]]
     try:
         r = core.best_iterations(part, kernel, core.NumpyBackend(), 200, 30, stop=stop,
                                  tick=progress and (lambda it: progress(it, 200, f"iteration {it}")))
     except core.Canceled:
         raise Canceled("stopped") from None
-    return {"best": r["best"], "stopped_at": len(r["curve"]), "gain": r["gain"], "offset": r["offset"],
-            "photons": r["photons"], "where": "CPU processor", "part": [y0, x0, part.shape[1], part.shape[2]]}
+    return int(r["best"]), len(r["curve"]), "CPU processor"

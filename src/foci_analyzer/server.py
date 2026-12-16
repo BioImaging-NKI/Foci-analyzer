@@ -1392,7 +1392,7 @@ class App:
 
     def estimate(self, body: dict) -> dict:
         """Foci size and threshold for one foci channel, in the cells of the last analysis of the shown frame; after the
-        analysis of a part in those of the whole frame, when they are known."""
+        analysis of a part with too few of them, in more of the frame (_more_for_estimate)."""
         image_id, t = body.get("path", ""), int(body.get("t", 0))
         r = self.shown(image_id, t)
         with self.lock:
@@ -1409,12 +1409,12 @@ class App:
                            "Analysis preview (A) first")
         zoomed = r.offset != (0, 0) or r.boxed
         if zoomed:
-            r = self._whole_for_estimate(image_id, t, r, self.image(image_id), s, fc)
+            self.cache.canceled = False  # of a Cancel before this
+            r = self._more_for_estimate(image_id, t, r, self.image(image_id), s, fc)
         part = r.offset != (0, 0) or r.boxed
         if not r.labels.any():
-            raise ApiError(f"no estimate: no {what} were found in " + (
-                f"the visible part of this image (those on its edge do not count): zoom out, then press Segment {what} (S)"
-                if part else f"this image. Check the settings under Nuclei / cells, then press Segment {what} (S) again"))
+            raise ApiError(f"no estimate: no {what} were found in this image. Check the settings under Nuclei / cells, "
+                           f"then press Segment {what} (S) again")
         im = self.image(image_id)
         problems = pipeline.channel_problems(im.info.channels, s, cells=False)
         mine = [p for p in problems if p.startswith(f"Foci channel {int(body['index']) + 1} ")]
@@ -1436,20 +1436,20 @@ class App:
         if did and in_decon and prepared.shape[1] > 1:
             x0, y0 = r.offset
             box = [x0, y0, x0 + data.shape[-1], y0 + data.shape[-2]] if data.shape != im.data[t].shape else None
-            self.cache.canceled = False  # of a Cancel before this
+            self.cache.canceled = False
             made = self.frame(image_id, t, box=box, deconvolve_only=True, show=False)
             if did not in made.decon or made.decon[did][0].shape != stack.shape or made.offset != r.offset:
                 raise ApiError("no estimate: the image could not be deconvolved: press Analysis preview first")
             stack = made.decon[did][0]
         try:
-            return {**an.estimate_foci(stack, r.labels, cal, s.foci_general, fc, part), "part": part, "zoomed": zoomed}
+            return {**an.estimate_foci(stack, r.labels, cal, s.foci_general, fc), "part": part, "zoomed": zoomed}
         except ValueError as e:
             raise ApiError(f"no estimate: {e}") from e
 
-    def _whole_for_estimate(self, image_id: str, t: int, r: pipeline.FrameResult, im, s, fc) -> pipeline.FrameResult:
+    def _more_for_estimate(self, image_id: str, t: int, r: pipeline.FrameResult, im, s, fc) -> pipeline.FrameResult:
         """For an estimate after the analysis of a part (zoomed in): the cells of the whole frame, as the viewer draws them
-        around the part, when they are known and nothing has to be deconvolved for it; else the part. A few nuclei have
-        too few foci for a good estimate, and the threshold is for the whole image."""
+        around the part, when they are known and nothing has to be deconvolved for it. Else the part, made larger until it
+        has ENOUGH_CELLS cells (or is the whole frame): the few foci of one nucleus give no good estimate."""
         info = im.info
         base = self._context(image_id, t, r, "cells", {})
         if base is None and not pipeline.deconvolves_cells(s):  # segmented as a whole before, perhaps by Analyze all images
@@ -1458,21 +1458,28 @@ class App:
             self._kept_cells(image_id, t, key, info, f)
             if self._known_cells(key, 0, 0, info.width, info.height, info, f)[0] is not None:
                 base = self.frame(image_id, t, segment_only=True, show=False)
-        if base is None or not base.labels.any():
-            return r
-        if not r.labels.any() or info.slices <= 1:
-            return base
         in_decon = s.foci_general.detect_on == "deconvolved" or (s.foci_general.detect_on != "raw" and fc.method != "watershed")
         did = next((d for d, c, foci in pipeline.wanted_deconvolutions(info, s) if foci and c == fc.channel), None)
-        if did and in_decon:
+        if base is not None and base.labels.any():
             key = (image_id, t, json.dumps(config.prepare_key(s.image), sort_keys=True, default=str))
-            if (did not in self._known_decon(key, {did}, 0, 0, info.width, info.height, s, moveable=False)[0]
-                    and not pipeline.kept_deconvolutions(im.data[t], info, s, look_only=True, only={did})):
-                return r
-        return base
+            if (not (did and in_decon) or info.slices <= 1
+                    or did in self._known_decon(key, {did}, 0, 0, info.width, info.height, s, moveable=False)[0]
+                    or pipeline.kept_deconvolutions(im.data[t], info, s, look_only=True, only={did})):
+                return base
+        while (r.offset != (0, 0) or r.boxed) and (n := len(np.unique(r.labels)) - 1) < an.ENOUGH_CELLS:
+            (x0, y0), h, w = r.offset, *(v * r.binning + 2 * r.border for v in r.labels.shape[1:])
+            # as much larger as the number of cells asks for, with some to spare: 1.5 to 3 times as wide and high
+            more = min(3.0, max(1.5, (1.3 * an.ENOUGH_CELLS / n) ** 0.5)) if n else 2.0
+            w2, h2 = min(info.width, int(w * more) + 1), min(info.height, int(h * more) + 1)
+            x0 = min(max(0, x0 - (w2 - w) // 2), info.width - w2)
+            y0 = min(max(0, y0 - (h2 - h) // 2), info.height - h2)
+            if (w2, h2) == (w, h):
+                break
+            r = self.frame(image_id, t, box=[x0, y0, x0 + w2, y0 + h2], segment_only=True, show=False)
+        return r
 
     def estimate_iterations(self, body: dict) -> dict:
-        """The number of deconvolution iterations for the shown frame: per foci channel on its brightest part
+        """The number of deconvolution iterations for the shown frame: per foci channel on some areas of it
         (deconvolution.estimate_iterations), and one number for all (the mean, in steps of 5); per_channel: the
         channels need clearly different numbers (each its own then). The image itself is not deconvolved."""
         image_id, t = body.get("path", ""), int(body.get("t", 0))

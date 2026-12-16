@@ -863,11 +863,11 @@ function fieldsOf(section, group, index) {
       el("summary", { textContent: "Advanced" }),
       advanced) : null];
 }
-// The number of deconvolution iterations, estimated on a part of the shown image (the image is not deconvolved)
+// The number of deconvolution iterations, estimated on some areas of the shown image (the image is not deconvolved)
 let iterEstimate = null;
 async function estimateIterations() {
   if (!V.id) { status("Open an image first: the estimate uses the image in the viewer", true); return; }
-  status("Estimating the number of iterations on a part of the image…", false, -1);
+  status("Estimating the number of iterations, on a few areas spread over the image…", false, -1);
   try {
     const r = await (await api("/api/estimate/iterations", { path: V.id, t: V.t })).json();
     const per = r.channels.map((c) => `channel ${c.channel}: ${c.best === c.stopped_at ? `${c.best} or more` : c.best}`).join(", ");
@@ -902,7 +902,7 @@ function deconvolveImage() {
   runPreview("deconvolve");
 }
 const ESTIMATE_HELP = "Estimate the foci size and threshold of this channel from the shown image (after Analysis preview), "
-  + "as a starting point. Zoomed in, all nuclei of the image are used when they are known. Threshold: the number "
+  + "as a starting point. It uses at least 10 nuclei or cells when the image has them: zoomed in, also those around the view. Threshold: the number "
   + "of foci is counted at many thresholds; where that number levels off (a plateau between the noise and the foci) the "
   + "threshold is taken there; without such a plateau, Otsu's method splits the peak heights into a low (noise) and a high "
   + "(foci) group. Size: the median width at half height of the foci above that threshold (at most 500, spread over the "
@@ -910,12 +910,13 @@ const ESTIMATE_HELP = "Estimate the foci size and threshold of this channel from
   + "size range spans the sizes of most foci above it (10th to 90th percentile, one filter step wider on both ends). "
   + "Check the result in the image, for example with Filtered (key R).";
 const estimates = {};
-// which nuclei or cells an estimate used: the whole image also when zoomed in; few of them make it less certain
+// which nuclei or cells an estimate used (zoomed in more than those in view); few of them make it less certain
 function estimatedIn(r) {
-  if (!r.cells || !(r.part || r.zoomed)) return "";
+  if (!r.cells || (!r.zoomed && r.cells >= 10)) return "";
   const one = S.settings.image.cell_channel ? "cell" : "nucleus", many = S.settings.image.cell_channel ? "cells" : "nuclei";
   const n = `${r.cells} ${r.cells === 1 ? one : many}`;
-  return r.part ? `, from the ${n} in the visible part${r.cells < 5 ? ` only (zoom out, press Analysis preview and Estimate again for a more certain one)` : ""}` : `, from all ${n} of the image`;
+  return r.part ? `, from ${n} in and around the view` : r.cells >= 10 ? `, from all ${n} of the image`
+    : `, from the only ${n} of this image: less certain than with 10 or more`;
 }
 async function estimateFoci(i) {
   if (!V.id || !V.preview) { status(`Press ${$("segment-label").textContent} (S) or Analysis preview (A) first: the estimate uses the cells found`, true); return; }
@@ -927,7 +928,7 @@ async function estimateFoci(i) {
     try {
       const a = await (await api("/api/activity")).json();
       if (done || previewBusy) return;
-      if (a.busy && a.stage === "deconvolve") {
+      if (a.busy && (a.stage === "deconvolve" || a.stage === "segment")) {
         decon = true;
         status(`${a.text}${a.detail ? ` · ${a.detail}` : "…"}${a.seconds >= 2 ? ` · ${Math.round(a.seconds)} s` : ""}`, false, a.part !== undefined ? a.part : -1, true);
       } else if (decon) { decon = false; status(said, false, -1); }

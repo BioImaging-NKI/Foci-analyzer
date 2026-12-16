@@ -389,7 +389,26 @@ def test_best_iterations_brighter_takes_more():
     b = core.best_iterations(bright, k, core.NumpyBackend(), max_iterations=120, patience=15)
     assert 1 <= a["best"] < b["best"]
     assert len(a["curve"]) <= 120 and a["curve"][a["best"] - 1] == min(a["curve"])
-    assert dv.brightest_part(bright, 64) in [(0, 0), (0, 32), (32, 0), (32, 32), (0, 16), (16, 0), (16, 16), (16, 32), (32, 16)]
+    assert dv.signal_parts(bright, 4096, 5) == [(0, 0)]  # a small image: all of it
+
+
+def test_estimate_iterations_is_of_typical_areas(monkeypatch):
+    """The brightest area alone gave twice as many iterations as most nuclei needed."""
+    img = np.full((3, 320, 320), 10.0, np.float32)
+    for k, level in enumerate((9000, 400, 300, 200, 100)):  # five areas with signal, 20 without
+        img[:, 64 * k:64 * k + 64, 64:128] = level
+    parts = dv.signal_parts(img, 64, 5)
+    assert parts == [(64 * k, 64) for k in range(5)]
+    assert dv.signal_parts(img, 64, 3)[0][1] == 64
+    monkeypatch.setattr(dv, "_torch_python", lambda: "")
+    monkeypatch.setattr(dv, "ESTIMATE_PARTS", {"numpy": (5, 64)})
+    def one(part, *a):
+        if part.max() == 100:
+            raise ValueError("too few pixels to measure the noise")
+        return {9000: 90, 400: 40, 300: 30, 200: 20}[int(part.max())], 100, "here"
+    monkeypatch.setattr(dv, "_best_iterations", one)
+    r = dv.estimate_iterations(img, np.ones((1, 1, 1)))
+    assert r["areas"] == [20, 30, 40, 90] and r["best"] == 30
 
 
 def test_estimate_iterations_in_the_window(tmp_path, monkeypatch):
