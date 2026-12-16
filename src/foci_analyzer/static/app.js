@@ -370,7 +370,7 @@ function stepImage(d) {
 $("image-prev").onclick = () => stepImage(-1);
 $("image-next").onclick = () => stepImage(1);
 // Cells removed by hand, in this image and in all images, with buttons to put them all back
-var removedAsk = 0;  // var: tintSelect can run before this line
+var removedCounts = { all: 0, images: 0 }, removedAsk = 0;  // var: tintSelect can run before this line
 async function refreshRemoved() {
   const ask = ++removedAsk;
   try {
@@ -384,19 +384,21 @@ function showRemoved(c) {
   box.hidden = !c || !c.all;
   if (box.hidden) return;
   const cells = (n) => `${n} ${n === 1 ? "cell" : "cells"}`;
-  const here = shownId() ? `${c.image ? cells(c.image) : "none"} in this image · ` : "";
-  $("removed-text").textContent = `Removed by hand: ${here}${cells(c.all)} in ${c.images === 1 ? "1 image" : `${c.images} images`} in total.`;
-  $("reset-image").hidden = !shownId() || !c.image;
-  $("reset-all").hidden = !c.all;
+  const mine = shownId() ? c.image : 0, others = c.all - mine, n = c.images - (mine ? 1 : 0);
+  $("removed-text").textContent = "Removed by hand: " + [mine ? `${cells(mine)} in this image` : "",
+    others ? `${cells(others)} in ${n} ${mine || shownId() ? "other " : ""}${n === 1 ? "image" : "images"}` : ""].filter(Boolean).join(", ") + ".";
+  $("reset-image").hidden = !mine; $("reset-image").textContent = `Restore ${mine === 1 ? "it" : `these ${mine}`}`;
+  $("reset-all").hidden = !others;  /* only this image has removed cells: one button does it */
+  $("reset-all").textContent = c.images === 1 ? `Restore ${c.all === 1 ? "it" : "them"} there…` : `Restore all ${c.all} in ${c.images} images…`; removedCounts = c;
 }
 async function resetCells(scope) {
-  if (scope === "all" && !await ask("Put every cell removed by hand back in the analysis, in all images of the experiment?\n\nCtrl+Z undoes this.",
-    { title: "Put back in all images", ok: "Put back" })) return;
+  if (scope === "all" && !await ask(`You removed ${removedCounts.all} ${removedCounts.all === 1 ? "cell" : "cells"} by hand, in ${removedCounts.images} ${removedCounts.images === 1 ? "image" : "images"} of this experiment. Undo all these removals, so that they count again?\n\nCtrl+Z undoes this.`,
+    { title: "Restore all removed cells", ok: "Restore all" })) return;
   try {
     const r = await (await api("/api/cells/reset", { scope, path: shownId(), t: V.t })).json();
     if (r.changed) remember({ reset: scope, id: V.id, t: V.t, rows: r.rows, n: r.changed });
     afterCells(r);
-    status(r.changed ? `${r.changed} ${r.changed === 1 ? "cell is" : "cells are"} back in the analysis${scope === "all" ? " (all images)" : ""} (Analyze all images again to update the tables in the results folder)` : "No cells to put back");
+    status(r.changed ? `${r.changed} ${r.changed === 1 ? "cell is" : "cells are"} back in the analysis${scope === "all" ? " (all images)" : ""} (Analyze all images again to update the tables in the results folder)` : "No cells to restore");
   } catch (e) { status(e.message, true); }
 }
 function afterCells(r) {  // the answer of a reset or restore: the analysis shown and the counts
@@ -900,7 +902,7 @@ function deconvolveImage() {
   runPreview("deconvolve");
 }
 const ESTIMATE_HELP = "Estimate the foci size and threshold of this channel from the shown image (after Analysis preview), "
-  + "as a starting point. Threshold: the number "
+  + "as a starting point. Zoomed in, all nuclei of the image are used when they are known. Threshold: the number "
   + "of foci is counted at many thresholds; where that number levels off (a plateau between the noise and the foci) the "
   + "threshold is taken there; without such a plateau, Otsu's method splits the peak heights into a low (noise) and a high "
   + "(foci) group. Size: the median width at half height of the foci above that threshold (at most 500, spread over the "
@@ -908,6 +910,13 @@ const ESTIMATE_HELP = "Estimate the foci size and threshold of this channel from
   + "size range spans the sizes of most foci above it (10th to 90th percentile, one filter step wider on both ends). "
   + "Check the result in the image, for example with Filtered (key R).";
 const estimates = {};
+// which nuclei or cells an estimate used: the whole image also when zoomed in; few of them make it less certain
+function estimatedIn(r) {
+  if (!r.cells || !(r.part || r.zoomed)) return "";
+  const one = S.settings.image.cell_channel ? "cell" : "nucleus", many = S.settings.image.cell_channel ? "cells" : "nuclei";
+  const n = `${r.cells} ${r.cells === 1 ? one : many}`;
+  return r.part ? `, from the ${n} in the visible part${r.cells < 5 ? ` only (zoom out, press Analysis preview and Estimate again for a more certain one)` : ""}` : `, from all ${n} of the image`;
+}
 async function estimateFoci(i) {
   if (!V.id || !V.preview) { status(`Press ${$("segment-label").textContent} (S) or Analysis preview (A) first: the estimate uses the cells found`, true); return; }
   const said = `Estimating the foci size and threshold of foci channel ${i + 1}…`;
@@ -932,7 +941,7 @@ async function estimateFoci(i) {
     if (g.threshold_scope === "fixed value") g.fixed_threshold = Math.round(r.threshold * r.noise * 100) / 100; else g.sensitivity = r.threshold;
     // the note under the channel stays while these values are kept (the status bar is taken by the analysis)
     estimates[i] = { size: g.size, size_max: g.size_max, sensitivity: g.sensitivity, fixed: g.fixed_threshold,
-      text: `Estimated: ${r.size_max !== undefined ? `${r.size}–${r.size_max}` : r.size} µm, threshold ${r.threshold} × noise (${r.how === "plateau" ? "where the number of foci levels off" : "Otsu: no plateau in the number of foci"}), about ${r.foci} foci${r.measured !== undefined ? ` (size measured on ${r.measured})` : ""}. A starting point: check it in the image.` };
+      text: `Estimated: ${r.size_max !== undefined ? `${r.size}–${r.size_max}` : r.size} µm, threshold ${r.threshold} × noise (${r.how === "plateau" ? "where the number of foci levels off" : "Otsu: no plateau in the number of foci"}), about ${r.foci} foci${r.measured ? ` (size measured on ${r.measured})` : r.measured === 0 ? " (too few to measure the size: kept)" : ""}${estimatedIn(r)}. A starting point: check it in the image.` };
     renderSettings(); settingsChanged(0, true);
     status(estimates[i].text);
   } catch (e) { if (e.message === "stopped") status("Stopped"); else status(e.message, true); }

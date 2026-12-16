@@ -4,6 +4,13 @@ Every entry says whether results change.
 
 ## Not released yet
 
+- **Estimate, zoomed in on a few nuclei**, often gave a threshold in the noise (3 to 5 instead of hundreds, with thousands of
+  false foci). It now uses all nuclei of the image when they are known, also when the viewer shows only a part. From the visible
+  part alone it accepts a handful of foci, and says it when they cannot be told from the noise. **Estimates zoomed in change**;
+  those of a whole image with 5 nuclei or more do not.
+- Fixed: Estimate said that no nuclei were found while the viewer showed them (zoomed in on nuclei at the edge of the view).
+- The buttons to undo removals by hand are called **Restore these …** and **Restore all …** (they were *Put back in this image*
+  and *Put back in all images…*), with the numbers of cells and images. Results do not change.
 - Fixed: **the foci of Analysis preview sometimes did not appear**, only the nuclei. With Live on, a setting changed (or an
   image opened) just before or during the analysis could start a repeat that segmented the nuclei only, when that was the
   last thing done for that image, and it took the place of the foci. The tables and Analyze all images were not affected.

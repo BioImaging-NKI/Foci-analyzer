@@ -1053,33 +1053,62 @@ def spread_sample(cells: np.ndarray, n: int = 500, per_cell: int = 10, seed: int
 MAX_THRESHOLD = 100_000.0  # × noise: the highest the setting takes (foci in a deconvolved image reach 30,000)
 
 
-def estimate_threshold(heights: np.ndarray, plateau: bool = True) -> tuple[float, str]:
+FEW_CELLS = 5  # with fewer cells than this, a plateau of a few foci is trusted in an estimate
+
+
+def estimate_threshold(heights: np.ndarray, plateau: bool = True, few: bool = False) -> tuple[float, str]:
     """A threshold (in the units of the heights) and how it was found.
 
     plateau: the number of foci against the threshold (on a log scale) flattens between the many low peaks of
     the noise and the foci (as TrueSpot does); the flattest point is taken. otsu: when there is no such plateau
     (or `plateau` is False), Otsu's method on the logarithm of the heights splits them into a low (noise) and a
-    high (foci) group."""
+    high (foci) group.
+
+    few: there are only a few cells, so perhaps a handful of foci, against thousands of peaks of the noise: Otsu then
+    splits the noise. A plateau of 3 foci counts too, when it is flatter than that of 5 or more."""
     h = np.asarray(heights, float)
     h = h[h > 0]
     if len(h) < 10:
         return float("nan"), "too few peaks"
     ts = np.geomspace(1.5, max(h.max(), 3.0), 120)
     n = np.array([(h >= t).sum() for t in ts], float)
-    ok = n >= 5
-    if plateau and ok.sum() >= 10:
+
+    def flattest(least):  # the threshold where the number of foci (at least this many) changes least, and how much
+        ok = n >= least
+        if ok.sum() < 10:
+            return None
         slope = ndi.gaussian_filter1d(np.gradient(np.log(n[ok]), np.log(ts[ok])), 3)
         start = int(np.argmax(slope > slope[0] / 2)) if slope[0] < 0 else 0
-        t = float(ts[ok][start + int(np.argmax(slope[start:]))])
-        if t > 2.5:  # a plateau at the very bottom is the end of the noise, not a plateau
-            return t, "plateau"
+        if few and ts[ok][-1] > 4:  # not in the noise
+            start = max(start, int(np.argmax(ts[ok] > 4)))
+        i = start + int(np.argmax(slope[start:]))
+        # a plateau at the very bottom is the end of the noise, not a plateau
+        return (float(ts[ok][i]), float(slope[i])) if ts[ok][i] > 2.5 else None
+
+    if plateau:
+        best = flattest(5)
+        if few:
+            three = flattest(3)
+            if three and (best is None or best[1] < -0.12) and (best is None or three[1] > best[1]):
+                best = three
+            if best and best[1] < -0.35:  # the number keeps falling: the noise
+                best = None
+        if best:
+            return best[0], "plateau"
     lh = np.log(h[h > 1.5])
     if len(lh) < 10 or lh.max() - lh.min() < 1e-6:
         return float("nan"), "too few peaks"
     return float(np.exp(filters.threshold_otsu(lh))), "otsu"
 
 
-def estimate_multiscale(raw: np.ndarray, labels: np.ndarray, cellmap: np.ndarray, cal: Calibration, general) -> dict:
+def _no_plateau(part: bool) -> ValueError:
+    return ValueError("too few foci in the visible part to tell them from the noise: zoom out to at least "
+                      f"{FEW_CELLS} nuclei or cells, press Analysis preview (A), then Estimate" if part else
+                      "too few foci to tell them from the noise")
+
+
+def estimate_multiscale(raw: np.ndarray, labels: np.ndarray, cellmap: np.ndarray, cal: Calibration, general,
+                        few: bool = False, part: bool = False) -> dict:
     """Size range and threshold for the multi-scale method: the filter over a wide range of sizes (from 2.5
     pixels to 60 pixels or 5 µm), the threshold from the peak heights as for one size, and the range from the
     10th to the 90th percentile of the sizes of the foci above it, the upper end one filter step wider (the
@@ -1091,7 +1120,9 @@ def estimate_multiscale(raw: np.ndarray, labels: np.ndarray, cellmap: np.ndarray
     sigma = sigma_px(sizes[0], cal, raw.shape[0], general.z_elongation)
     _, noise, _, pos, h, _ = multiscale_candidates(F, sigma, sizes, scale, rnd, n_img, n_cell, cells, cellmap, cal,
                                                    general.z_elongation, "per image")
-    t, how = estimate_threshold(h)
+    t, how = estimate_threshold(h, True, few)
+    if few and part and how != "plateau":
+        raise _no_plateau(part)
     if not np.isfinite(t):
         raise ValueError("too few peaks to estimate a threshold")
     t = float(min(MAX_THRESHOLD, max(1.0, round(t, 1))))
@@ -1105,35 +1136,44 @@ def estimate_multiscale(raw: np.ndarray, labels: np.ndarray, cellmap: np.ndarray
             "foci": int((h >= t).sum())}
 
 
-def estimate_foci(stack: np.ndarray, labels: np.ndarray, cal: Calibration, general, fc) -> dict:
-    """Foci size and threshold for one foci channel (`stack`: Z, Y, X of the prepared image) in its cells."""
+def estimate_foci(stack: np.ndarray, labels: np.ndarray, cal: Calibration, general, fc, part: bool = False) -> dict:
+    """Foci size and threshold for one foci channel (`stack`: Z, Y, X of the prepared image) in its cells. part: only a
+    part of the image is looked at (its message then says to zoom out)."""
     raw = project(stack, general.dimension)
     cellmap = match_z(expand(labels, cal, reach(general)), raw.shape[0])
     mask = cellmap.max(0) > 0
     if not mask.any():
         raise ValueError("no cells to estimate in: segment the nuclei or cells first")
+    cells = int(np.count_nonzero(np.bincount(labels.ravel())[1:]))
     if fc.method == "multi-scale":
-        return estimate_multiscale(raw, labels, cellmap, cal, general)
-    return estimate_watershed(raw, cellmap, cal, general, fc)
+        return {**estimate_multiscale(raw, labels, cellmap, cal, general, cells < FEW_CELLS, part), "cells": cells}
+    return {**estimate_watershed(raw, cellmap, cal, general, fc, few=cells < FEW_CELLS, part=part), "cells": cells}
 
 
-def estimate_watershed(raw: np.ndarray, cellmap: np.ndarray, cal: Calibration, general, fc, passes: int = 4) -> dict:
+def estimate_watershed(raw: np.ndarray, cellmap: np.ndarray, cal: Calibration, general, fc, passes: int = 4,
+                       few: bool = False, part: bool = False) -> dict:
     """Size and threshold for the watershed method, found together: the image is filtered at a size, the
     threshold estimated from the peak heights, and the size measured on the clear foci, 1.5 times above that
     threshold (at most 500, spread over the cells); then again at the measured size, until the size stays the same. It starts at a
     small size (0.4 µm, at least 3 pixels), at which foci of every size give a peak, and does not go below 2.5
     pixels. A plateau that leaves too
-    few foci to measure (a few very bright outliers) gives way to Otsu's method."""
+    few foci to measure (a few very bright outliers) gives way to Otsu's method.
+
+    few: only a few cells, so perhaps a handful of foci: that plateau is kept then (Otsu would split the noise, which gave
+    thousands of foci), the size is measured on 3 foci or more, and with fewer it stays what it is set to."""
     img2d = raw.max(0)
     scope = "per image" if fc.threshold_scope == "fixed value" else fc.threshold_scope
     size, used = max(0.4, round(3 * cal.pixel_size / 0.05) * 0.05), 0
+    need, kept = 3 if few else 8, False
     for i in range(passes):
         sigma = sigma_px(size, cal, raw.shape[0], general.z_elongation)
         F = spot_filter(raw, sigma, fc.filter)
         unit, noise = noise_unit(F, cellmap, scope)
         pos, h, cells = find_candidates(F / unit, sigma, 1.0, cellmap, True)
         for plateau in (True, False):
-            t, how = estimate_threshold(h, plateau)
+            t, how = estimate_threshold(h, plateau, few)
+            if few and part and how != "plateau":
+                raise _no_plateau(part)
             if not np.isfinite(t):
                 raise ValueError("too few peaks to estimate a threshold")
             foci = np.flatnonzero(h >= t)
@@ -1143,11 +1183,16 @@ def estimate_watershed(raw: np.ndarray, cellmap: np.ndarray, cal: Calibration, g
             measure = clear if len(clear) >= 20 else foci
             pick = measure[spread_sample(cells[measure])]
             measured, used = measure_size(img2d, pos[pick, 1], pos[pick, 2], cal.pixel_size, size)
-            if (used >= 8 and np.isfinite(measured)) or how != "plateau":
+            if (used >= need and np.isfinite(measured)) or how != "plateau" or few:
                 break
-        if i == passes - 1:
+        if i == passes - 1 or kept:
             break
-        if used < 8 or not np.isfinite(measured):
+        if few and how == "plateau" and (used < need or not np.isfinite(measured)):
+            if abs(fc.size - size) < 0.025:
+                break
+            size, kept = float(fc.size), True  # once more at the size that was set
+            continue
+        if used < need or not np.isfinite(measured):
             raise ValueError("too few clear foci to measure the size of")
         # not below 2.5 pixels (as the multi-scale estimate): smaller cannot be told apart from the pixels
         measured = max(0.05, round(max(measured, 2.5 * cal.pixel_size) / 0.05) * 0.05)
@@ -1156,4 +1201,4 @@ def estimate_watershed(raw: np.ndarray, cellmap: np.ndarray, cal: Calibration, g
         size = measured
     t = float(min(MAX_THRESHOLD, max(1.0, round(t, 1))))
     return {"size": round(size, 2), "threshold": t, "how": how, "noise": float(noise), "foci": int((h >= t).sum()),
-            "measured": used}
+            "measured": 0 if few and used < need else used}

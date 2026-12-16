@@ -96,6 +96,12 @@ Size and threshold depend on each other, so the two steps are repeated: it start
 least 3 pixels), at which foci of every size stand out, and filters again at the measured size until the size
 no longer changes. The size does not go below 2.5 pixels: smaller cannot be told apart from the pixels. This works for an image with ten foci as well as for a tiled image with thousands.
 
+Zoomed in, with *Visible part only* on, the estimate still uses **all nuclei or cells of the image**, when they are known: after an
+analysis (or Segment nuclei) of the whole image, and, with deconvolution, when the whole channel was deconvolved. Otherwise
+it uses those in the visible part; the text says which. One nucleus has only a few foci, so from fewer than 5 nuclei the
+estimate is less certain, and when the foci cannot be told from the noise it says so: zoom out, press **Analysis preview**
+(++a++) and then **Estimate**.
+
 The status bar says which threshold method was used, about how many foci it gives, and on how many the size
 was measured. With *Noise from* `fixed value`, the estimate fills in the *Fixed threshold* instead. Check the
 result in the image: the estimate does not know which spots you want to count. When it counts many small

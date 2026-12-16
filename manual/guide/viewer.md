@@ -168,8 +168,9 @@ cell at that point is left out. Run **Analyze all images** again to update the t
 folder. A different results folder starts without removed cells.
 
 To start over: under **Selected cell**, a line counts the removed cells in the image shown and in all images.
-**Put back in this image** puts back every removed cell of the image (all its frames); **Put back in all
-images…** does so for the whole experiment, after asking. ++ctrl+z++ undoes both.
+**Restore these …** makes the removed cells of this image count again (in all its frames). When other images have removed
+cells too, **Restore all …** undoes every removal by hand in the experiment, after asking: each image gets its own cells
+back. ++ctrl+z++ undoes both.
 
 ## Saving pictures
 
