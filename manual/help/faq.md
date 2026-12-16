@@ -46,10 +46,10 @@ use the graphics card is a hundred times slower there).
 - For conditions that differ strongly in foci numbers, *Noise from* `fixed value` gives the same absolute
   threshold for all images.
 
-## Why do some markers have a ring?
+## Why do some markers have a white ring?
 
-A ring (with a black and white edge, visible when zoomed in) marks a focus that colocalizes with a focus of
-another foci channel.
+A white ring (with a black edge, visible when zoomed in) marks a focus that colocalizes with a focus of
+another foci channel. (With **Rings instead of dots**, ++d++, every focus has a ring in the color of its channel.)
 
 ## The Fiji images have no overlay
 

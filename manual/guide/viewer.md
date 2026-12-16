@@ -89,8 +89,12 @@ choice.
   channel, with a thin dark edge: a focus lies on the brightest signal of its own channel, which shows in the
   full channel color, and the lighter tint stands out from it. Per channel they can be switched off.
 - **Foci markers** (++m++): a dot on every focus, in the same lighter tint. The dots follow the threshold slider at once; the outlines
-  when the analysis has been repeated. When zoomed in, a ring with a black and white edge marks a focus that
+  when the analysis has been repeated. When zoomed in, a white ring with a black edge marks a focus that
   colocalizes with a focus of another channel.
+- **Rings instead of dots** (++d++): the foci markers as a ring around every focus, so the focus itself stays visible
+  and small or faint foci are easier to spot. At 100 % a ring is about three times as wide as the *Foci size*; the
+  **Ring size** slider makes the rings smaller (down to 50 %) or larger (up to 400 %). This changes only the picture,
+  not the foci. A colocalizing focus has the white ring around its colored one. Both choices are remembered.
 - **Numbers** (++n++): the number of every cell, as in the tables. In a tracked time-lapse shown from the
   results folder it is the number of its track, so a cell keeps its number from frame to frame (a cell that
   is not in a track has no number). When zoomed out so far that more than one in ten numbers in view would

@@ -12,6 +12,7 @@ all of them under **Keys** at the top of the Analyze page.
 | ++c++ | Cells overlay |
 | ++f++ | Foci outlines |
 | ++m++ | Foci markers |
+| ++d++ | Foci markers as dots or rings |
 | ++n++ | Numbers |
 | ++e++ | Smooth outlines |
 | ++o++ | Colocalization map |

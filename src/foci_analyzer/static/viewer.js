@@ -99,7 +99,7 @@ export class Viewer {
   constructor(canvas, top, fetchTile) {
     this.canvas = canvas; this.top = top; this.fetchTile = fetchTile;
     this.W = 0; this.H = 0; this.view = { s: 1, tx: 0, ty: 0 };
-    this.layers = []; this.markers = []; this.shapes = []; this.numbers = null; this.zslice = null; this.box = null; this.pixelSize = null; this.unit = "µm";
+    this.rings = false; this.ringSize = 1; this.layers = []; this.markers = []; this.shapes = []; this.numbers = null; this.zslice = null; this.box = null; this.pixelSize = null; this.unit = "µm";
     this.onclick = null; this.onview = null;
     this.tiles = new Map(); this.queue = []; this.busy = 0; this.wanted = new Set(); this.frame = 0; this.dirty = false;
     this.prefetch = null; this.range = null; this.unfetchable = new Set();  // see _ahead
@@ -507,10 +507,11 @@ export class Viewer {
       }
       ctx.textAlign = "start"; ctx.textBaseline = "alphabetic";
     }
-    // dots that shrink a little when zoomed out, so they do not cover the image
-    const r = Math.max(1, Math.min(2.6, 1.3 * Math.sqrt(s)));
+    // dots that shrink a little when zoomed out, so they do not cover the image; or rings around the foci
+    const dot = Math.max(1, Math.min(2.6, 1.3 * Math.sqrt(s)));
     for (const m of this.markers) {
       if (!m.on || !m.pts) continue;
+      const r = this.rings ? this.ringSize * Math.max(s < 0.5 ? 4 : 6, 1.5 * (m.size || 4) * s) : dot, gap = this.rings ? 4 : 1.3, far = r + 7;
       ctx.fillStyle = m.color; ctx.beginPath(); const rings = new Path2D();
       const p = m.pts, n = p.length / 6; let shown = 0;
       for (let i = 0; i < n; i++) {
@@ -518,13 +519,14 @@ export class Viewer {
         if (p[o + 3] < m.threshold) break;  // sorted from high to low
         if (this.zslice !== null && p[o + 2] >= 0 && Math.abs(p[o + 2] - this.zslice) > 1) continue;
         const x = tx + (p[o] + 0.5) * s, y = ty + (p[o + 1] + 0.5) * s;
-        if (x < -4 || y < -4 || x > cw + 4 || y > ch + 4) continue;
+        if (x < -far || y < -far || x > cw + far || y > ch + far) continue;
         if (++shown > 60000) break;
         ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, 6.2832);
-        if (p[o + 5] === 2 && s >= 1.5) { /* only when zoomed in: at a distance the rings would hide the image */ rings.moveTo(x + r + 1.3, y); rings.arc(x, y, r + 1.3, 0, 6.2832); }  // colocalizes
+        if (p[o + 5] === 2 && s >= 1.5) { /* only when zoomed in: at a distance the rings would hide the image */ rings.moveTo(x + r + gap, y); rings.arc(x, y, r + gap, 0, 6.2832); }  // colocalizes
       }
-      ctx.strokeStyle = "rgba(0,0,0,.7)"; ctx.lineWidth = 1.5; ctx.stroke();  /* a dark edge: the dots have the color of their channel */
-      ctx.fill(); ctx.strokeStyle = "#000"; ctx.lineWidth = 2.4; ctx.stroke(rings); ctx.strokeStyle = "#fff"; ctx.lineWidth = 1; ctx.stroke(rings);
+      ctx.strokeStyle = "rgba(0,0,0,.7)"; ctx.lineWidth = this.rings ? 3.6 : 1.5; ctx.stroke();  /* a dark edge: the dots have the color of their channel */
+      if (this.rings) { ctx.strokeStyle = m.color; ctx.lineWidth = 2; ctx.stroke(); } else ctx.fill();
+      ctx.strokeStyle = "#000"; ctx.lineWidth = this.rings ? 3.4 : 2.4; ctx.stroke(rings); ctx.strokeStyle = "#fff"; ctx.lineWidth = this.rings ? 1.8 : 1; ctx.stroke(rings);
     }
     if (this.box) {  // the analyzed part of a large image
       const [bx, by, bw, bh] = this.box;

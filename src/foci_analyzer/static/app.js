@@ -1191,7 +1191,8 @@ function layersFor(z, ahead) {
       const url = region(`/api/overlay?kind=foci&ch=${ch.channel}`);
       layers.push({ type: "labels", key, prevKey: slot(`foci${ch.channel}`, key), url, color: [0, 0, 0, 0.75], width: 2.6, fill: 0, on });  // the dark edge,
       layers.push({ type: "labels", key, prevKey: slot(`foci${ch.channel}`, key), url, color: [...col, 1], fill: 0.35, on });  // the outline in the channel color
-      if (!ahead) viewer.markers.push({ pts: V.cand[i], color: hex(col), threshold: ch.live ?? ch.threshold, on: $("show-markers").checked && shown });
+      if (!ahead) viewer.markers.push({ pts: V.cand[i], color: hex(col), threshold: ch.live ?? ch.threshold, on: $("show-markers").checked && shown,
+        size: (S.settings.foci.find((f) => f.channel === ch.channel)?.size || 0) / (V.info.pixel_size || 1) });
     });
     if ((V.preview.coloc || []).length) {  // the colocalization map, on top
       const on = $("show-coloc").checked;
@@ -1884,6 +1885,19 @@ for (const id of ["show-numbers", "smooth"]) {
   $(id).checked = store(`fa.${id}`) === true;
   $(id).onchange = (e) => { store(`fa.${id}`, e.target.checked); syncLayers(); };
 }
+viewer.rings = $("rings").checked = store("fa.rings") === true;
+$("rings").onchange = (e) => {
+  store("fa.rings", viewer.rings = e.target.checked);
+  if (e.target.checked) $("show-markers").checked = true;  // else nothing would be seen
+  $("ring-row").hidden = !viewer.rings; syncLayers(); viewer.requestDraw();
+};
+$("ring-row").hidden = !viewer.rings;
+// the slider holds the 2log of the size, so half and double are as far from the middle
+function ringSize(v) {
+  viewer.ringSize = 2 ** v; $("ring-size-val").textContent = `${Math.round(100 * viewer.ringSize)} %`; viewer.requestDraw();
+}
+$("ring-size").value = store("fa.ring-size") ?? 0; ringSize(+$("ring-size").value);
+$("ring-size").oninput = (e) => { store("fa.ring-size", +e.target.value); ringSize(+e.target.value); };
 $("live").checked = store("fa.live") !== false;
 $("live").onchange = (e) => store("fa.live", e.target.checked);
 
@@ -2093,6 +2107,7 @@ const KEYS = [
   { group: "Overlays", keys: ["c"], show: ["C"], what: "cells", act: () => toggleBox("show-cells") },
   { group: "Overlays", keys: ["f"], show: ["F"], what: "foci outlines", act: () => toggleBox("show-foci") },
   { group: "Overlays", keys: ["m"], show: ["M"], what: "foci markers", act: () => toggleBox("show-markers") },
+  { group: "Overlays", keys: ["d"], show: ["D"], what: "foci markers as dots or rings", act: () => toggleBox("rings") },
   { group: "Overlays", keys: ["n"], show: ["N"], what: "numbers", act: () => toggleBox("show-numbers") },
   { group: "Overlays", keys: ["t"], show: ["T"], what: "tracks (a tracked time-lapse)", when: () => !$("tracks-wrap").hidden, act: () => toggleBox("show-tracks") },
   { group: "Overlays", keys: ["e"], show: ["E"], what: "smooth outlines", act: () => toggleBox("smooth") },

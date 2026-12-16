@@ -20,6 +20,8 @@ Every entry says whether results change.
 - **Deconvolve the foci channels** is no longer under Advanced. Results do not change.
 - **EDF projection** is always in View, next to Slice and Max projection, and is the name everywhere now (it was *EDF* or
   *extended depth of focus*; settings files keep the old name). Results do not change.
+- **Rings instead of dots** (Overlays, key D): the foci markers as rings around the foci, so the foci stand out and stay visible,
+  with a slider for the size of the rings. Results do not change.
 - **Projection to segment** has a new choice, *automatic*, which is the default: nuclei or cells in 2D are found on the EDF
   projection of a widefield stack and on the max projection of a confocal one, of an image that was deconvolved already (by its
   name), or when the file does not say which microscope it was. Image info says which one was used. **The outlines of widefield
