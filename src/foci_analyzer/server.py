@@ -207,6 +207,7 @@ class App:
         # deconvolutions of parts (or the whole image), for a part inside them: (image, t, settings, x, y) ->
         # ({decon_id: (stack, where)}, border). Few: the stacks are large (they are in the stage cache as well)
         self._decs: OrderedDict[tuple, tuple] = OrderedDict()
+        self._parts: OrderedDict[tuple, tuple] = OrderedDict()  # the parts analyzed: where they are, by their key in the cache
         self.install = {"network": "", "running": False, "lines": [], "ok": None}
         # newer versions for the environments installed with the program (install.py --check-upgrades)
         self.upgrades: dict = {"state": "idle", "envs": [], "gpu": None, "error": None}
@@ -1018,9 +1019,14 @@ class App:
         try:
             with self.compute_lock:
                 r = pipeline.analyze_frame(self.cache, key, data, im.info, settings, only_candidates, segment_only,
-                                           known, deconvolve_only, decons, by)
+                                           known, deconvolve_only, decons, by, self._larger_parts(dec_key, key, x0, y0, x1, y1, settings))
         except ValueError as e:
             raise ApiError("stopped" if self.cache.canceled else str(e)) from e
+        with self.lock:
+            self._parts[(*dec_key, key)] = (x0, y0, r.border, r.labels.shape[1:])
+            self._parts.move_to_end((*dec_key, key))
+            while len(self._parts) > 100:
+                self._parts.popitem(last=False)
         r.offset = offset
         r.sigs = pipeline.view_signatures(settings)
         r.asked, r.boxed = self._asked_with(settings), bool(box) and not whole  # all of it was visible: not a part
@@ -1231,6 +1237,18 @@ class App:
         with self.lock:
             s = self.settings
         return {"deconvolved": bool(pipeline.kept_deconvolutions(im.data[t], im.info, s, look_only=True))}
+
+    def _larger_parts(self, dec_key: tuple, key: str, x0: int, y0: int, x1: int, y1: int, s) -> list:
+        """The parts of this frame analyzed before that this part (with this key in the cache) lies in, the last one first:
+        their key, and the rows and columns of this part in them."""
+        with self.lock:
+            parts = [(k[-1], v) for k, v in self._parts.items() if k[:-1] == dec_key and k[-1] != key]
+        out = []
+        for k, (sx, sy, sb, shape) in reversed(parts):
+            at = self._inside(sx, sy, sb, shape, x0, y0, x1, y1, s)
+            if at and at[2] == (x0, y0):
+                out.append((k, at[0], at[1]))
+        return out
 
     def _remember_decon(self, dec_key: tuple, stacks: dict, border: int, x0: int, y0: int) -> None:
         """Deconvolved channels (by decon_id) of the part with this corner, each kept by itself: the nuclei and the foci

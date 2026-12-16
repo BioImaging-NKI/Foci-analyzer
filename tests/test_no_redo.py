@@ -3,6 +3,7 @@ results folder keeps it), not the deconvolution (kept on disk), and a part analy
 cells and images of the whole frame around it."""
 
 import numpy as np
+import pytest
 import tifffile
 
 from foci_analyzer import config, keep, pipeline
@@ -196,3 +197,54 @@ def test_segmentations_kept_by_an_earlier_version_are_found(tmp_path, monkeypatc
     assert np.array_equal(found[0][0], labels) and found[2] == pipeline.chosen_by(now)
     now.segmentation.min_diameter = 2.0  # the smaller ones are not in there
     assert batch.find_segmentation(folder, entry, now) is None
+
+
+@pytest.mark.parametrize("decon", [True, False])
+@pytest.mark.parametrize("binning", [1, 2])
+@pytest.mark.parametrize("method, dimension", [("watershed", "3D"), ("watershed", "extended depth of focus"), ("multi-scale", "3D"),
+                                               ("multi-scale", "max projection")])
+def test_zooming_in_never_filters_again(tmp_path, monkeypatch, method, dimension, binning, decon):
+    """Every zoom was a new image for the filters: they ran again on the smaller part."""
+    from foci_analyzer import analysis as an
+    log = []
+    app, image, s = _app(tmp_path, monkeypatch, log)
+    for name in ("spot_filter", "multiscale_response", "background", "background_large", "edf"):
+        real = getattr(an, name)
+        monkeypatch.setattr(an, name, lambda *a, real=real, name=name, **k: (log.append(name), real(*a, **k))[1])
+    s["image"]["xy_binning"], s["foci_general"]["dimension"], s["foci_general"]["deconvolve"] = binning, dimension, decon
+    for f in s["foci"]:
+        f["method"] = method
+        if method == "multi-scale":
+            f["threshold_scope"], f["size_max"] = "per image", 0.8
+    app.preview({"path": image, "settings": s, "box": [10, 10, 291, 241]})
+    outer = app.last_result(image, 0)
+    assert {"spot_filter", "multiscale_response"} & set(log)
+    for box in ([23, 31, 251, 201], [41, 43, 240, 190]):  # the second one out of the first one, or of the whole
+        log.clear()
+        app.preview({"path": image, "settings": s, "box": box})
+        assert log == []
+        r = app.last_result(image, 0)
+        x, y = ((r.offset[i] - outer.offset[i]) // binning for i in (0, 1))
+        h, w = r.labels.shape[1:]
+        for a, b in zip(r.channels, outer.channels):
+            assert a.filtered[0].shape[1:] == (h, w)
+            assert np.array_equal(a.filtered[0], b.filtered[0][:, y:y + h, x:x + w])
+            assert np.array_equal(a.raw, b.raw[:, y:y + h, x:x + w])
+            assert len(a.pos) and 0.5 < a.noise / b.noise < 2
+    s["foci"][0]["size"] = 0.65
+    app.preview({"path": image, "settings": s, "box": [41, 43, 240, 190]})
+    assert {"spot_filter", "multiscale_response"} & set(log)  # another foci size: filtered
+
+
+def test_the_noise_samples_of_a_cut_part_are_those_of_its_own_columns():
+    img = np.arange(2 * 5 * 40, dtype=np.float32).reshape(2, 5, 40)
+    for step in (1, 4):
+        cut = (img, img, img, img, (1, 1, 1), ([0.3], img, img[None, :, :, ::step], None, img, img, (step, 0)), None)
+        for start in (0, 3, 4, 9):
+            stack = img[:, 1:4, start:33]
+            *_, multi, _ = pipeline._cut_filtered(cut, slice(1, 4), slice(start, 33), stack, None, True)
+            at, first = multi[6]
+            assert np.array_equal(multi[2][0], stack[:, :, first::at])
+            cut2 = (stack, stack, stack, stack, (1, 1, 1), multi, None)  # zoomed in once more
+            *_, again, _ = pipeline._cut_filtered(cut2, slice(0, 2), slice(2, 20), stack[:, 0:2, 2:20], None, True)
+            assert np.array_equal(again[2][0], stack[:, 0:2, 2:20][:, :, again[6][1]::step])

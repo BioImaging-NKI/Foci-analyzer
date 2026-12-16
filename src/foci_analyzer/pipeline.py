@@ -422,6 +422,30 @@ def _decon_stage(cache: StageCache, k_prep: str, data: np.ndarray, cal: an.Calib
     return k_dec, dstack, where
 
 
+def _foci_decon_key(k_prep: str, info: ImageInfo, cal: an.Calibration, general, fc) -> str | None:
+    """The key of the deconvolution of a foci channel, as _deconvolved makes it."""
+    optics, _ = deconvolution.resolve(info, cal, general, fc)
+    return None if optics is None else _decon_key(k_prep, fc.channel, optics, deconvolution.iterations_for(
+        optics.modality, general.dimension, fc.iterations or general.iterations, cal.pixel_size))
+
+
+def _cut_filtered(larger: tuple, rows: slice, cols: slice, stack: np.ndarray, dstack: np.ndarray | None, in_3d: bool) -> tuple:
+    """The result of the filter stage for a part, cut from that of a larger part (copies, so that the whole can go).
+    stack, dstack: the raw and the deconvolved stack of this part, which are the images to detect in with in_3d."""
+    raw, img, F, bg, sigma, multi, Fd = larger
+
+    def cut(a):
+        return None if a is None else a[..., rows, cols].copy()
+    raw_cut = stack if in_3d else cut(raw)
+    img_cut = raw_cut if img is raw else dstack if in_3d and dstack is not None else cut(img)
+    if multi is not None:
+        sizes, scale, samples, per, smooth, rnd, (step, first) = multi
+        a = -(-(cols.start - first) // step) if cols.start > first else 0  # the first sample in this part
+        b = -(-(cols.stop - first) // step)
+        multi = (sizes, cut(scale), samples[:, :, rows, a:b].copy(), per, cut(smooth), cut(rnd), (step, first + a * step - cols.start))
+    return raw_cut, img_cut, cut(F), cut(bg), sigma, multi, cut(Fd)
+
+
 # Deconvolve before segmenting (Nuclei / cells): enough to take the haze away. More brings out the texture inside the
 # nuclei, which breaks up the outlines (in DAPI widefield stacks of 63x clearly at 10, hardly at 5); with fewer (3) the
 # image is still smoother than the raw one
@@ -538,14 +562,16 @@ def _deconvolved(cache: StageCache, k_prep: str, data: np.ndarray, info: ImageIn
 def analyze_frame(cache: StageCache, image_key: str, data: np.ndarray, info: ImageInfo, s: Settings,
                   only_candidates: bool = False, segment_only: bool = False,
                   labels: np.ndarray | None = None, deconvolve_only: bool = False,
-                  deconvolved: dict | None = None, labels_by: str = "") -> FrameResult:
+                  deconvolved: dict | None = None, labels_by: str = "", around: list | None = None) -> FrameResult:
     """Analyze one frame (`data`: C, Z, Y, X). `image_key` names the pixels (path, change time and frame).
 
     segment_only: the cells only, without foci (channels and the table of foci empty). labels: the cells as an
     earlier segmentation found them (a part of it, in the coordinates of the prepared image), used instead of
     segmenting again: all objects found, or only those chosen by the sizes in labels_by (chosen_by). deconvolve_only: only the channels deconvolved that the settings ask for (of the foci, and of
     the nuclei or cells with Deconvolve before segmenting), to look at (no cells, no foci); the same stage as in the analysis, which then takes it from the cache. deconvolved: the deconvolved foci channels
-    as a deconvolution of a larger part found them (by decon_id, cut to this part), used instead of deconvolving."""
+    as a deconvolution of a larger part found them (by decon_id, cut to this part), used instead of deconvolving. around: larger parts analyzed before (their
+    image_key, and the rows and columns of this part in them): the filtered images are cut from them when they are still in the
+    cache, instead of filtering again after zooming in."""
     remarks: list[str] = []
     found: dict = {}
     views: list[ChannelResult] = []
@@ -673,27 +699,49 @@ def analyze_frame(cache: StageCache, image_key: str, data: np.ndarray, info: Ima
             # the background of the image the extents are grown in (bg, of the raw image, is for the measurements)
             bg_img = bg if img is raw else an.background_large(img, hi)
             smooth = ndi.gaussian_filter(img.astype(np.float32), tuple(0.5 * x for x in lo)) - bg_img
-            return raw, img, F, bg, lo, (sizes, scale, samples, per, smooth, rnd), None
+            return raw, img, F, bg, lo, (sizes, scale, samples, per, smooth, rnd, (sampled, 0)), None
 
         # the noise per cell needs every voxel of the cells at every size: then this stage follows the segmentation
         per_cell = multi and fc.threshold_scope == "per cell"
         planes = stack.shape[0] if general.dimension == "3D" else 1
         sampled = an.sample_step((planes, *stack.shape[1:]), labels, len(an.scale_sizes(fc.size, fc.size_max))) if multi else 0
+
+        def filter_stage(k_prep, k_dec, sampled):
+            return {"ch": fc.channel, "dim": general.dimension, "size": fc.size, "filter": fc.filter,
+                    "ze": general.z_elongation, "method": fc.method if multi or spotiflow else "", "decon": k_dec or "",
+                    "on": on, **({"size_max": fc.size_max, "per_cell": per_cell, "step": sampled} if multi else {})}, (
+                (k_prep, k_seg) if per_cell else (k_prep,)) + ((k_dec,) if k_dec else ())
+
+        def from_larger():
+            """The result of this stage cut from that of a larger part (zoomed in), or None."""
+            if per_cell:  # the noise of cells that are cut by the edge of this part would differ
+                return None
+            for image_key_l, rows, cols in around or []:
+                k_prep_l = stage_key("prepare", prepare_key(s.image) | {"k": "p"}, image_key_l)
+                k_dec_l = _foci_decon_key(k_prep_l, info, cal, general, fc) if k_dec else None
+                for st in [2 ** i for i in range(12)] if multi else [0]:
+                    params, inputs = filter_stage(k_prep_l, k_dec_l, st)
+                    larger = cache.get(stage_key("filter", params, *inputs))
+                    if larger is None:
+                        continue
+                    if multi and st > sampled and np.count_nonzero(labels) * (planes if labels.shape[0] == 1 else 1) < 50_000 * st:
+                        continue  # too few samples left for the noise
+                    return _cut_filtered(larger, rows, cols, stack, dstack, general.dimension == "3D")
+            return None
+
+        params, inputs = filter_stage(k_prep, k_dec, sampled)
+        cut = from_larger() if around and not cache.has(stage_key("filter", params, *inputs)) else None
         k_det, (raw, img, F, bg, sigma, multi_data, Fd) = cache.run(
-            "filter", {"ch": fc.channel, "dim": general.dimension, "size": fc.size, "filter": fc.filter,
-                       "ze": general.z_elongation, "method": fc.method if multi or spotiflow else "", "decon": k_dec or "",
-                       "on": on,
-                       **({"size_max": fc.size_max, "per_cell": per_cell, "step": sampled} if multi else {})},
-            ((k_prep, k_seg) if per_cell else (k_prep,)) + ((k_dec,) if k_dec else ()), detect,
-            f"Preparing channel {fc.channel}" if spotiflow else
+            "filter", params, inputs, detect if cut is None else lambda: cut,
+            f"Taking channel {fc.channel} as filtered before" if cut is not None else f"Preparing channel {fc.channel}" if spotiflow else
             f"Filtering channel {fc.channel}" + (" at several sizes" if multi else ""), (3 + 3 * n, steps))
 
         def candidates(fc=fc, raw=img, F=F, sigma=sigma, multi_data=multi_data, Fd=Fd):
             cellmap = an.match_z(grown, raw.shape[0])
             if multi_data is not None:
-                sizes, scale, samples, per, _, rnd = multi_data
+                sizes, scale, samples, per, _, rnd, (every, first) = multi_data
                 cells = an.match_z(labels, raw.shape[0])
-                n_img, n_cell = an.multiscale_noise(samples, sampled, cells, per)
+                n_img, n_cell = an.multiscale_noise(samples, every, cells, per, first)
                 return (cellmap, *an.multiscale_candidates(F, sigma, sizes, scale, rnd, n_img, n_cell, cells, cellmap, cal,
                                                            general.z_elongation, fc.threshold_scope))
             if spotiflow:

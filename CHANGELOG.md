@@ -6,6 +6,10 @@ Every entry says whether results change.
 
 - **Nothing is deconvolved twice any more**: after Segment nuclei, every other zoom (also with Estimate) deconvolved the foci
   channels of the visible part again. Results do not change.
+- **Nothing is filtered again after zooming in**: Analysis preview (or Estimate, or Live) on a smaller part of what was just
+  analyzed takes the filtered images and the projection from there. Not for multi-scale with *Noise from* per cell, and
+  Spotiflow still looks for the foci again. In the preview of such a part, foci near its edge can change slightly (the
+  filter now sees the image around it); the results of Analyze all images do not change.
 - **Smallest and largest diameter** only choose among the nuclei or cells found: changing them no longer segments again, nor
   filters again with multi-scale. They are now under Advanced, and the smallest is 3 µm by default (was 4): **more small
   objects are kept** with the default settings.

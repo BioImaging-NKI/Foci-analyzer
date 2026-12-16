@@ -569,10 +569,11 @@ def sample_step(shape: tuple[int, int, int], cells: np.ndarray, sizes: int) -> i
     return min(2 ** int(np.log2(step)), max(1, shape[2] // 8))
 
 
-def multiscale_noise(samples: np.ndarray, step: int, cells: np.ndarray, per: np.ndarray | None):
+def multiscale_noise(samples: np.ndarray, step: int, cells: np.ndarray, per: np.ndarray | None, first: int = 0):
     """The noise per size: of the image (from the samples inside the cells; from all when there are none), and per cell
-    (sizes × cells; per: as multiscale_response found it, else the value of the image for all)."""
-    inside = match_z(cells, samples.shape[1])[:, :, ::step] > 0
+    (sizes × cells; per: as multiscale_response found it, else the value of the image for all). first: the column of the
+    first sample (of a part cut from a larger one)."""
+    inside = match_z(cells, samples.shape[1])[:, :, first::step] > 0
     some = inside.any()
     whole = np.asarray([robust_sd(s[inside] if some else s.ravel()) for s in samples], np.float32)
     out = np.repeat(whole[:, None], int(cells.max()) + 1, 1)

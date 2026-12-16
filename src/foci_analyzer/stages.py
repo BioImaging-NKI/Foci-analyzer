@@ -97,6 +97,14 @@ class StageCache:
         with self._lock:
             return key in self._items
 
+    def get(self, key: str) -> Any:
+        """The result of a stage when it is there, else None."""
+        with self._lock:
+            if key in self._items:
+                self._items.move_to_end(key)
+                return self._items[key]
+            return None
+
     def report(self, done: float, total: float, text: str = "") -> None:
         """How far the stage being computed is (from a network or the deconvolution), for the status bar."""
         if self.now is not None and total > 0:
