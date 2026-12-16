@@ -424,7 +424,7 @@ def _decon_stage(cache: StageCache, k_prep: str, data: np.ndarray, cal: an.Calib
 
 # Deconvolve before segmenting (Nuclei / cells): enough to take the haze away. More brings out the texture inside the
 # nuclei, which breaks up the outlines (seen from 5 on in DAPI widefield stacks of 63x, clearly at 10)
-CELL_ITERATIONS = {"widefield": 3, "confocal": 3}
+CELL_ITERATIONS = {"widefield": 5, "confocal": 5}
 
 
 def segmentation_key(s: Settings) -> dict:

@@ -4,6 +4,15 @@ Every entry says whether results change.
 
 ## Not released yet
 
+- **Nothing is deconvolved twice any more**: after Segment nuclei, every other zoom (also with Estimate) deconvolved the foci
+  channels of the visible part again. Results do not change.
+- **Smallest and largest diameter** only choose among the nuclei or cells found: changing them no longer segments again, nor
+  filters again with multi-scale. They are now under Advanced, and the smallest is 3 µm by default (was 4): **more small
+  objects are kept** with the default settings.
+- **Deconvolve before segmenting** takes 5 iterations (was 3). **The outlines change** when this is on.
+- **Deconvolve the foci channels** and **Deconvolve before segmenting** are no longer under Advanced. Results do not change.
+- **EDF** is always in View, next to Slice and Max projection. Results do not change.
+- **Multi-scale**: the noise is measured on slightly more points. Results can change in the last digits.
 - **The slider of the threshold is logarithmic and goes much further**: to 200, or 10,000 when the foci channels are
   deconvolved; up to 100,000 can be typed. Bright foci in a deconvolved image reach thousands of times the noise, so
   now only the intense ones can be counted. Results do not change.

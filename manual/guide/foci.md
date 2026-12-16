@@ -227,7 +227,7 @@ when they are nearer to them.
 
 ## Deconvolution
 
-**Deconvolve the foci channels** (section Foci, under Advanced, subheading Deconvolution; off by default) deconvolves the foci channels of a stack before the foci are
+**Deconvolve the foci channels** (section Foci; its settings are under Advanced, subheading Deconvolution; off by default) deconvolves the foci channels of a stack before the foci are
 detected. Deconvolution puts out-of-focus light back where it came from. In a widefield image the foci then
 stand out more against the haze of the nucleus, and a projection of the stack becomes sharper.
 

@@ -73,7 +73,7 @@ class SegmentationSettings:
                          "segment every slice and link the slices where objects overlap (\"2.5D\"); "
                          "threshold works in 3D directly.", choices=["2D", "3D"])
     deconvolve: bool = opt(False, "Deconvolve before segmenting", "The nuclei or cell channel is deconvolved before the nuclei "
-                           "or cells are found (Richardson-Lucy with 3 iterations, few enough to keep the nuclei smooth; with "
+                           "or cells are found (Richardson-Lucy with 5 iterations, few enough to keep the nuclei smooth; with "
                            "the optics of the file, or as set under Foci, Advanced, Deconvolution). It takes away "
                            "the haze around the nuclei of a widefield stack, so the outlines fit more tightly and "
                            "nuclei close together are told apart better. Only for stacks; mainly for widefield. "
