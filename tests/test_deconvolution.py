@@ -105,10 +105,12 @@ def _synthetic():
 
 @pytest.mark.parametrize("dimension", ["3D", "max projection"])
 @pytest.mark.parametrize("method", ["watershed", "multi-scale"])
-def test_pipeline_with_deconvolution(dimension, method):
+def test_pipeline_with_deconvolution(dimension, method, monkeypatch):
+    """On the processor, also on a computer with a models environment next to this one."""
     from foci_analyzer import pipeline
     from foci_analyzer.stages import StageCache
     from test_analysis import PX, settings
+    monkeypatch.setattr(dv, "_torch_python", lambda: "")
     data, info, spots = _synthetic()
     s = settings(method=method)
     s.foci_general.dimension = dimension
@@ -278,6 +280,30 @@ def test_cancel_stops_and_does_not_fall_back(monkeypatch):
     monkeypatch.setattr(deconvolution.core, "deconvolve", lambda *a, **k: pytest.fail("fell back to the processor"))
     with pytest.raises(Canceled):
         deconvolution.deconvolve(img, k, 50)
+
+
+def test_a_crash_of_the_models_process_is_not_a_cancel(monkeypatch):
+    """PyTorch can crash: the deconvolution then goes on without it, instead of stopping as if canceled."""
+    import subprocess
+    import sys
+
+    from foci_analyzer import models
+
+    class Crashing(models.Worker):
+        def _start(self):
+            super()._start()
+            self.proc.kill()
+            self.proc.wait()
+            self.proc = subprocess.Popen([sys.executable, "-c", "import os, sys; sys.stdin.readline(); os._exit(5)"],
+                                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+
+    w = Crashing(sys.executable)
+    monkeypatch.setattr(dv, "_torch_python", lambda: sys.executable)
+    monkeypatch.setattr(models, "worker", lambda python="": w)
+    img = np.random.default_rng(0).poisson(100, (5, 40, 40)).astype(np.float32)
+    out, where = dv.deconvolve(img, np.ones((3, 5, 5), np.float32) / 75, 2)
+    assert where == "processor" and out.shape == img.shape
+    w.stop()
 
 
 def test_deconvolve_only_for_viewing():

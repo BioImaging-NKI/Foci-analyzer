@@ -2,6 +2,16 @@
 
 Every entry says whether results change.
 
+## Unreleased
+
+- **Deconvolution finds the graphics card** when only some of the environments can use it: it looks at the PyTorch
+  of every network (installed with Foci Analyzer or set in Preferences) and takes one built for the graphics card.
+  Before, it took the first PyTorch it found, so with an environment for the processor only it was slow although
+  another one could use the card. Results do not change (beyond the last digits).
+- **Fixed: an analysis with deconvolution that stopped by itself**, as if it was canceled, when PyTorch crashed
+  (seen with PyTorch 2.15 for the processor). Foci Analyzer now goes on with its own deconvolution on the
+  processor. Results do not change (beyond the last digits).
+
 ## 2.0.0b25 (2026-12-15)
 
 - **Deconvolve first** (Nuclei / cells, Advanced): the nuclei or cell channel of a stack is deconvolved before

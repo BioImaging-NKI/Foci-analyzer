@@ -275,7 +275,8 @@ Foci Analyzer chooses everything else:
 - **The intensities** of the foci are always measured in the raw image, so they stay comparable with
   images that were not deconvolved.
 
-It runs on the graphics card when the neural networks are installed (Preferences page), else on the processor:
+It runs on the graphics card when one of the neural networks on the Preferences page has a PyTorch that can use
+it (installed with Foci Analyzer or in an environment of your own), else on the processor:
 from about 15 seconds to a few minutes per channel, depending on the size of the stack. The result is kept, so
 changing the threshold or the foci size afterwards does not deconvolve again. **Deconvolved** next to **Raw**
 and **Filtered** in the viewer (++r++) shows the deconvolved image. **Deconvolve image**, next to the

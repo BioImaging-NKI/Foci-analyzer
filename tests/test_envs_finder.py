@@ -91,6 +91,40 @@ def test_deconvolution_follows_a_pytorch_network_set_in_preferences(tmp_path, mo
         models.set_pythons("", {})
 
 
+def test_deconvolution_takes_a_pytorch_built_for_the_graphics_card(tmp_path, monkeypatch):
+    """All PyTorch environments are looked at, the installed one too; one built for the graphics card goes first."""
+    from foci_analyzer import models
+    monkeypatch.setattr(models.sys, "platform", "win32" if sys.platform == "win32" else "linux")  # on a Mac every PyTorch can
+
+    def env(name, packages, cuda):
+        py = _env(tmp_path / name, packages)
+        site = next((tmp_path / name).rglob("site-packages"))
+        (site / "torch").mkdir()
+        # as PyTorch writes it; the version number does not say what it is built for
+        (site / "torch" / "version.py").write_text(
+            f"from typing import Optional\n__version__ = '2.9.0'\ncuda: Optional[str] = {cuda!r}\nhip: Optional[str] = None\n")
+        return str(py)
+
+    cpu = env("cpu", {"instanseg-torch": "0.1.1", "torch": "2.9.0"}, None)
+    gpu = env("gpu", {"spotiflow": "0.6.5", "torch": "2.9.0"}, "12.9")
+    installed = env("installed", {"cellpose": "3.1.1", "torch": "2.9.0"}, None)
+    try:
+        monkeypatch.setattr(models, "default_python", lambda op="": "")
+        models.set_pythons("", {"instanseg": cpu, "spotiflow": gpu})
+        assert models.python_for("deconvolve") == gpu  # not the first one
+        ready = models.gpu_ready()
+        assert ready["spotiflow"] and not ready["instanseg"]
+        models.set_pythons("", {"instanseg": cpu})
+        assert models.python_for("deconvolve") == cpu  # only one for the processor: that one
+        monkeypatch.setattr(models, "default_python", lambda op="": installed)
+        models.set_pythons("", {"spotiflow": gpu})
+        assert models.python_for("deconvolve") == gpu  # also before the installed one
+        models.set_pythons("", {"instanseg": cpu})
+        assert models.python_for("deconvolve") == installed
+    finally:
+        models.set_pythons("", {})
+
+
 def test_dropped_files_found_by_name_and_size(tmp_path, monkeypatch):
     monkeypatch.setattr(Path, "home", lambda: tmp_path / "nobody")
     data = tmp_path / "data"

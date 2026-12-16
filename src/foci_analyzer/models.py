@@ -13,6 +13,7 @@ import json
 import math
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -103,16 +104,29 @@ def _major(version: str | None) -> int:
         return 0
 
 
+def _torch_gpu(py: str) -> bool:
+    """Whether the PyTorch of this Python is built for a graphics card (on a Mac with Apple Silicon every one is).
+    From torch/version.py, without starting that Python: the version number alone does not always say it (a
+    conda package has no "+cu124", nor has the CUDA build for Linux)."""
+    torch = _versions_in(py).get("torch", "") if py else ""
+    if not torch:
+        return False
+    if sys.platform == "darwin" and platform.machine() == "arm64":
+        return True
+    for root in (Path(py).parent, Path(py).parent.parent):
+        for site in [root / "Lib" / "site-packages", *root.glob("lib/python3*/site-packages")]:
+            try:
+                text = (site / "torch" / "version.py").read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            return bool(re.search(r"^(cuda|hip)\b[^=\n]*=\s*['\"]", text, re.MULTILINE))
+    return "+cu" in torch
+
+
 def gpu_ready() -> dict[str, bool]:
-    """Per network whether it will run on the graphics card: a CUDA build of PyTorch (or a Mac with Apple
-    Silicon) and the graphics card switched on (Preferences page). StarDist uses TensorFlow: on the processor on
-    Windows and macOS."""
-    mac = sys.platform == "darwin" and platform.machine() == "arm64"
-    out = {}
-    for op in NETWORKS:
-        torch = _versions_in(python_for(op)).get("torch", "") if python_for(op) else ""
-        out[op] = USE_GPU and op != "stardist" and bool(torch) and ("+cu" in torch or mac)
-    return out
+    """Per network whether it will run on the graphics card: a PyTorch built for it, and the graphics card
+    switched on (Preferences page). StarDist uses TensorFlow: on the processor on Windows and macOS."""
+    return {op: USE_GPU and op != "stardist" and _torch_gpu(python_for(op)) for op in NETWORKS}
 
 
 def installed() -> dict[str, str | None]:
@@ -162,17 +176,14 @@ def python_for(op: str = "") -> str:
         py = python_for("cellpose")
         if py and _major(_versions_in(py).get("cellpose")) >= 4:
             return py
-    if op == "deconvolve" and not _pythons.get(op) and not _pythons.get("all"):
-        # PyTorch: the models environment installed with Foci Analyzer, else that of a PyTorch network set in
-        # Preferences (for example the shared one of a server), so it runs on the graphics card there too
-        py = default_python(op)
-        if py and _versions_in(py).get("torch"):
-            return py
-        for net in ("cellpose", "instanseg", "spotiflow", "trackastra", "cellpose4"):
-            own = _pythons.get(net)
-            if own and Path(own).is_file() and _versions_in(own).get("torch"):
-                return own
-        return py
+    if op == "deconvolve":
+        # Any PyTorch will do: that of the models environment installed with Foci Analyzer, or of a network with
+        # another environment (Preferences, for example the shared one of a server). The first one built for the
+        # graphics card, else the first one there is.
+        general = _pythons.get("all") or default_python(op)
+        pythons = dict.fromkeys([general, *(python_for(net) for net in NETWORKS)])
+        found = [py for py in pythons if py and Path(py).is_file() and _versions_in(py).get("torch")]
+        return next((py for py in found if _torch_gpu(py)), found[0] if found else general)
     return _pythons.get(op) or _pythons.get("all") or default_python(op)
 _lock = threading.Lock()
 
@@ -224,8 +235,10 @@ class Worker:
         self.dir = tempfile.mkdtemp(prefix=PREFIX)
         self.log = Path(self.dir) / "worker.log"
         self._log_file = None
+        self.ended = False  # by stop() (Cancel, or the end of the program), so not a crash
 
     def _start(self) -> None:
+        self.ended = False
         script = Path(__file__).with_name(self.script)
         Path(self.dir).mkdir(parents=True, exist_ok=True)  # removed by stop()
         if self._log_file is None or self._log_file.closed:
@@ -267,7 +280,8 @@ class Worker:
             if not line:
                 tail = self.log.read_text(encoding="utf-8", errors="replace")[-600:] if self.log.is_file() else ""
                 self.proc = None
-                raise ValueError(f"the model process stopped ({self.python}). {tail.strip()}")
+                what = "stopped" if self.ended else "ended unexpectedly"
+                raise ValueError(f"the model process {what} ({self.python}). {tail.strip()}")
             answer = json.loads(line)
             if not answer.get("ok"):
                 raise ValueError(_friendly(answer.get("error", "the model failed"), op))
@@ -281,6 +295,7 @@ class Worker:
 
     def stop(self) -> None:
         """End the process and remove its folder (the next call starts a new process)."""
+        self.ended = True
         if self.proc and self.proc.poll() is None:
             self.proc.kill()
             try:

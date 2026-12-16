@@ -229,7 +229,8 @@ def background(img: np.ndarray) -> float:
 
 
 def _torch_python() -> str:
-    """The Python of the models environment when it has PyTorch and the graphics card may be used, else ''."""
+    """The Python with PyTorch for the deconvolution (models.python_for: one that can use the graphics card goes
+    first) when the graphics card may be used, else ''."""
     if not models.USE_GPU:
         return ""
     try:
@@ -245,7 +246,8 @@ def deconvolve(img: np.ndarray, kernel: np.ndarray, iterations: int, engine: str
 
     engine: "auto" (the models environment when it has PyTorch, else numpy), "torch" or "numpy". stop: asked
     during the computation; True stops it (stages.Canceled). progress(done, total, text): after every iteration. Cancel in the window also ends the models process:
-    that stops the computation on the graphics card, and is not a reason to start again on the processor."""
+    that stops the computation on the graphics card, and is not a reason to start again on the processor. A crash
+    of that process is: PyTorch 2.15 for the processor sometimes crashes in its Fourier transform on Windows."""
     from .stages import Canceled
     img = np.asarray(img, np.float32)
     bg = background(img)
