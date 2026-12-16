@@ -34,7 +34,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from . import __version__, config, curation, export, gpu, models, pipeline, report, tracking
+from . import __version__, config, curation, export, files, gpu, models, pipeline, report, tracking
 from .experiment import ImageEntry
 from .io import read_image
 from .stages import StageCache
@@ -94,7 +94,7 @@ class Progress:
 def _replace(path: Path, write) -> None:
     tmp = path.with_name(path.name + ".tmp")
     write(tmp)
-    os.replace(tmp, path)
+    files.replace(tmp, path)
 
 
 def _hash(text: str) -> str:
@@ -236,7 +236,7 @@ def save_segmentation(folder: str | Path, image_id: str, fingerprint: str, label
                                                "notes": notes}).encode(), np.uint8)
     tmp = path.with_suffix(".tmp.npz")
     np.savez_compressed(tmp, **arrays)
-    tmp.replace(path)
+    files.replace(tmp, path)
 
 
 def analyze_image(entry: ImageEntry, s: config.Settings, compute_lock: threading.Lock | None = None,

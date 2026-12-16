@@ -20,6 +20,7 @@ from scipy import ndimage as ndi
 from skimage import measure
 
 from . import analysis as an
+from . import files
 from .pipeline import ChannelResult, FrameResult
 
 NUCLEI, CELLS = (0, 128, 255), (255, 128, 0)
@@ -83,7 +84,7 @@ def save_store(path: Path, frames: list[FrameResult]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp.npz")
     np.savez_compressed(tmp, **arrays)
-    tmp.replace(path)
+    files.replace(tmp, path)
 
 
 def load_store(path: Path, t: int, cells: pd.DataFrame, foci: pd.DataFrame) -> FrameResult | None:
@@ -401,7 +402,7 @@ def write_imagej(path: Path, data: np.ndarray, info, frames: dict[int, FrameResu
         with zipfile.ZipFile(tmpzip, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
             z.write(tmp, path.with_suffix(".tif").name)
         tmp.unlink()
-        tmpzip.replace(path)
+        files.replace(tmpzip, path)
     else:
-        tmp.replace(path)
+        files.replace(tmp, path)
     return len(rois)

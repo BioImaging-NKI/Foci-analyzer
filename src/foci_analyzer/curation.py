@@ -8,13 +8,13 @@ tables, with its foci.
 
 from __future__ import annotations
 
-import os
 from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
+from . import files
 from .pipeline import FrameResult
 
 FILE = "removed_cells.tsv"
@@ -26,8 +26,9 @@ def load(folder: str | Path | None) -> pd.DataFrame:
     if not folder or not p.is_file():
         return pd.DataFrame(columns=COLUMNS)
     try:
-        df = pd.read_csv(p, sep="\t", dtype={"image": str})
-    except (OSError, ValueError):
+        # a file that stays locked is an error: taken as "no removed cells", the next removal would overwrite the list
+        df = files.patiently(lambda: pd.read_csv(p, sep="\t", dtype={"image": str}))
+    except ValueError:
         return pd.DataFrame(columns=COLUMNS)
     return df[COLUMNS] if set(COLUMNS) <= set(df.columns) else pd.DataFrame(columns=COLUMNS)
 
@@ -37,7 +38,7 @@ def save(folder: str | Path, df: pd.DataFrame) -> None:
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_name(p.name + ".tmp")
     df[COLUMNS].to_csv(tmp, sep="\t", index=False)
-    os.replace(tmp, p)
+    files.replace(tmp, p)
 
 
 def points(df: pd.DataFrame, image_id: str, t: int) -> list[tuple[float, float, int]]:

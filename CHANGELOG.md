@@ -12,6 +12,9 @@ Every entry says whether results change.
   one, and takes the middle number. The brightest area asked for far more iterations than most nuclei need (84, 59 and 48 in
   three widefield images; now 40, 50 and 32). **New estimates are lower, so the deconvolved image is less sharp but has fewer
   spikes of noise**; the number in your settings stays until you press Estimate.
+- Fixed: removing or restoring a cell could fail with "Access is denied" when the results folder is in a synchronized folder
+  (surfdrive, OneDrive): the sync program holds a file for a moment after every change. The program now tries again for
+  3 seconds, also for the tables and label images. Results do not change.
 - Fixed: Estimate said that no nuclei were found while the viewer showed them (zoomed in on nuclei at the edge of the view).
 - The buttons to undo removals by hand are called **Restore these …** and **Restore all …** (they were *Put back in this image*
   and *Put back in all images…*), with the numbers of cells and images. Results do not change.
