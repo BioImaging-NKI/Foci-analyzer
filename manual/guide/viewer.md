@@ -92,7 +92,7 @@ choice.
   when the analysis has been repeated.
 - **Rings instead of dots** (++d++): the foci markers as a ring around every focus, so the focus itself stays visible
   and small or faint foci are easier to spot. At 100 % a ring is about three times as wide as the *Foci size*; the
-  **Ring size** slider makes the rings smaller (down to 50 %) or larger (up to 400 %). This changes only the picture,
+  **Ring size** slider makes the rings smaller (down to 50 %) or larger (up to 250 %). This changes only the picture,
   not the foci. Both choices are remembered.
 - **Numbers** (++n++): the number of every cell, as in the tables. In a tracked time-lapse shown from the
   results folder it is the number of its track, so a cell keeps its number from frame to frame (a cell that
