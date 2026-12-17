@@ -2,72 +2,40 @@
 
 Every entry says whether results change.
 
-## Not released yet
+## 2.0.0b27 (2026-12-17)
 
-- **The background is in the cell table**: new column `background_chN` per channel, the median outside all nuclei or cells, next to
-  the mean intensity `mean_chN` (which is without background subtraction). Also as a measure on the Results page. Analyses
-  made before get it when they are analyzed again. Other results do not change.
-- Overlays of the viewer: **Foci outlines** is off at first and **Smooth outlines** on (their last state is remembered). **Colocalization** now also switches
-  the white rings around colocalizing foci, and shows their white outlines only with Foci outlines on and *overlap* as the
-  Method. New slider **Opacity** for all overlays, also used in saved pictures. Results do not change.
-- **The Cell card** of the Results page draws the foci as the viewer does: as dots, rings or outlines, with the same ring size and
-  opacity, and with white rings around colocalizing foci (these were missing). A cell removed by hand has a red outline there too. Click a
-  focus in the table (Foci) or in a graph per focus: the card points it out with a yellow ring, and in its slice. Results do not
-  change.
-- Fixed: after removing one cell by hand, the white rings around colocalizing foci were gone in the whole image. Results do not
-  change.
-- **Estimate uses at least 10 nuclei**, when the image has them. Zoomed in on one or a few nuclei it often gave a threshold in
-  the noise (3 to 5 instead of hundreds, with thousands of false foci). It now uses all nuclei of the image when they are known,
-  and otherwise a larger area around the view. In an image with only a few nuclei it accepts a handful of foci, and says it when
-  they cannot be told from the noise. **Estimates zoomed in, and in images with fewer than 5 nuclei, change**; others do not.
-- **Estimate next to Iterations** looks at five areas spread over the image, from bright to dim, instead of only the brightest
-  one, and takes the middle number. The brightest area asked for far more iterations than most nuclei need (84, 59 and 48 in
-  three widefield images; now 40, 50 and 32). **New estimates are lower, so the deconvolved image is less sharp but has fewer
-  spikes of noise**; the number in your settings stays until you press Estimate.
-- Fixed: removing or restoring a cell could fail with "Access is denied" when the results folder is in a synchronized folder
-  (surfdrive, OneDrive): the sync program holds a file for a moment after every change. The program now tries again for
-  3 seconds, also for the tables and label images. Results do not change.
-- Fixed: Estimate said that no nuclei were found while the viewer showed them (zoomed in on nuclei at the edge of the view).
-- The buttons to undo removals by hand are called **Restore these …** and **Restore all …** (they were *Put back in this image*
-  and *Put back in all images…*), with the numbers of cells and images. Results do not change.
-- Fixed: **the foci of Analysis preview sometimes did not appear**, only the nuclei. With Live on, a setting changed (or an
-  image opened) just before or during the analysis could start a repeat that segmented the nuclei only, when that was the
-  last thing done for that image, and it took the place of the foci. The tables and Analyze all images were not affected.
-- **Going to another image never starts an analysis.** In 2.0.0b26 it did when Live was on and the image had been looked at
-  before with other settings, or when Analysis preview was waiting for its turn. Now the image shows what was found before,
-  and Image info says when that was with other settings. Results do not change.
-- **Nothing is deconvolved twice any more**: after Segment nuclei, every other zoom (also with Estimate) deconvolved the foci
-  channels of the visible part again. Results do not change.
-- **Nothing is filtered again after zooming in**: Analysis preview (or Estimate, or Live) on a smaller part of what was just
-  analyzed takes the filtered images and the projection from there. Not for multi-scale with *Noise from* per cell, and
-  Spotiflow still looks for the foci again. In the preview of such a part, foci near its edge can change slightly (the
-  filter now sees the image around it); the results of Analyze all images do not change.
-- **Smallest and largest diameter** only choose among the nuclei or cells found: changing them no longer segments again, nor
-  filters again with multi-scale. They are now under Advanced, and the smallest is 3 µm by default (was 4): **more small
-  objects are kept** with the default settings.
-- **Deconvolve before segmenting** takes 5 iterations (was 3). **The outlines change** when this is on.
-- **Deconvolve before segmenting** is grayed out and not used when the *Projection to segment* is the EDF projection,
-  which already leaves out most of the haze: together they only made the outlines 3 to 7 % smaller. **The outlines change**
-  when both were on.
-- **Deconvolve the foci channels** is no longer under Advanced. Results do not change.
-- **EDF projection** is always in View, next to Slice and Max projection, and is the name everywhere now (it was *EDF* or
-  *extended depth of focus*; settings files keep the old name). Results do not change.
-- **Rings instead of dots** (Overlays, key D): the foci markers as rings around the foci, so the foci stand out and stay visible,
-  with a slider for the size of the rings. Results do not change.
-- **Projection to segment** has a new choice, *automatic*, which is the default: nuclei or cells in 2D are found on the EDF
-  projection of a widefield stack and on the max projection of a confocal one, of an image that was deconvolved already (by its
-  name), or when the file does not say which microscope it was. Image info says which one was used. **The outlines of widefield
-  stacks change** with the default settings; settings saved before keep their own choice (the max projection when they are
-  older than 2.0.0b26).
-- **Multi-scale**: the noise is measured on slightly more points. Results can change in the last digits.
-- **The slider of the threshold is logarithmic and goes much further**: to 200, or 10,000 when the foci channels are
-  deconvolved; up to 100,000 can be typed. Bright foci in a deconvolved image reach thousands of times the noise, so
-  now only the intense ones can be counted. Results do not change.
-- **Estimate** right after Segment nuclei used the raw image, also with *Deconvolve the foci channels* on (and after that was
-  switched on, until the next Analysis preview): the threshold did not belong to the image the foci are found in. It now
-  uses the deconvolved image, and the analysis after it takes that over. **The first estimate changes**; results do not.
-- **Estimate** (foci size and threshold) no longer stops at a threshold of 50. **The estimate can be higher**, mostly
-  for deconvolved images; other results do not change.
+Results change only where an item says so.
+
+- **Foci no longer go missing in the preview.** Analysis preview sometimes showed the nuclei without their foci. The tables
+  and Analyze all images were not affected.
+- **Better estimates.** Estimate for the foci uses at least 10 nuclei when the image has them, so zooming in on one nucleus no
+  longer gives a threshold in the noise. It also uses the deconvolved image right after Segment nuclei, and no longer stops
+  at 50. Estimate for the iterations looks at five areas instead of only the brightest one. **New estimates can differ**;
+  your settings stay until you press Estimate.
+- **Count only the intense foci**: the threshold slider is logarithmic and goes to 200, or 10,000 with deconvolution.
+- **Foci easier to see**: show them as rings instead of dots (key D) with an adjustable size, and set the opacity of all
+  overlays. Smooth outlines are on and foci outlines off at first. Colocalization also switches the white rings; its white
+  outlines need Foci outlines and the method overlap.
+- **Less waiting**: zooming in no longer deconvolves or filters again, changing the smallest or largest diameter no longer
+  segments again, and going to another image never starts an analysis. In a preview of a part, foci near its edge can
+  change slightly.
+- **Nuclei in widefield stacks** are found on the EDF projection by default (Projection to segment: automatic); confocal
+  stacks keep the max projection. **The outlines of widefield stacks change** with the default settings; saved settings keep
+  their own choice.
+- **The Cell card** (Results) shows the foci as the viewer does. Click a focus in the table and the card points it out with a
+  yellow ring.
+- **Background in the cell table**: the new column `background_chN` is the median outside all cells. The mean intensity
+  `mean_chN` is, as before, without background subtraction.
+- **Smallest diameter** is 3 µm by default (was 4), and both diameters are now under Advanced. **More small objects are kept**
+  with the default settings.
+- **Deconvolve before segmenting** takes 5 iterations (was 3), and is not used together with the EDF projection. **The
+  outlines change** when it is on.
+- **Multi-scale** measures the noise on slightly more points. **Results can change in the last digits.**
+- Fixed: "Access is denied" when removing or restoring a cell with the results folder in surfdrive or OneDrive.
+- Fixed: Estimate said that there were no nuclei while the viewer showed them.
+- Fixed: the white rings around colocalizing foci disappeared in the whole image after removing one cell.
+- Names and places: EDF projection is the name everywhere and always in View, Deconvolve the foci channels is no longer
+  under Advanced, and removed cells come back with **Restore these …** and **Restore all …**.
 
 ## 2.0.0b26 (2026-12-16)
 

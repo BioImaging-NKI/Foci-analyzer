@@ -4,7 +4,7 @@ folder, port 8772), so the state of the user's window is not touched; no file di
 
     <docs-env python> tools/manual/screenshots.py [only the shots whose names start with these, e.g. analyze]
 
-Environment: FA_PYTHON (the Python of Foci Analyzer), FA_EXAMPLE (the example folder).
+Environment: FA_PYTHON (the Python of Foci Analyzer), FA_EXAMPLE (the example folder), FA_PORT (when 8772 is taken).
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ OUT = ROOT / "manual" / "images"
 PYTHON = os.environ.get("FA_PYTHON", "C:/PythonProjects/Foci-Analyzer/.venv/Scripts/python.exe")
 EXAMPLE = Path(os.environ.get("FA_EXAMPLE", "C:/PythonProjects/Foci-Analyzer/data/manual"))
 HOME = EXAMPLE / "home"
-PORT = 8772
+PORT = int(os.environ.get("FA_PORT", "8772"))
 URL = f"http://127.0.0.1:{PORT}/"
 VIEW = {"width": 1440, "height": 900}
 
@@ -164,7 +164,6 @@ def main(want_prefixes: list[str]) -> None:
             page.click("#toggle-cell")  # back in the analysis, so that the batch run counts every cell
             page.wait_for_timeout(800)
             page.uncheck("#show-numbers")
-            page.uncheck("#smooth")
 
             # Foci detection (guide/foci.md): a foci channel's settings, and a few nuclei raw, filtered and at a
             # low threshold, with the foci markers
