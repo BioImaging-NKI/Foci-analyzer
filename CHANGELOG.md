@@ -4,6 +4,9 @@ Every entry says whether results change.
 
 ## Not released yet
 
+- **The background is in the cell table**: new column `background_chN` per channel, the median outside all nuclei or cells, next to
+  the mean intensity `mean_chN` (which is without background subtraction). Also as a measure on the Results page. Analyses
+  made before get it when they are analyzed again. Other results do not change.
 - Overlays of the viewer: **Foci outlines** is off at first and **Smooth outlines** on (their last state is remembered). **Colocalization** now also switches
   the white rings around colocalizing foci, and shows their white outlines only with Foci outlines on and *overlap* as the
   Method. New slider **Opacity** for all overlays, also used in saved pictures. Results do not change.

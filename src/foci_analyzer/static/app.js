@@ -1543,7 +1543,7 @@ function colourGroups(names) {
 }
 function renderCellColor() {
   const p = V.preview, sel = $("cell-color"), keep = V.colorBy;  // the choice, kept also while a frame or slice loads
-  const names = p && p.table.cell ? Object.keys(p.table).filter((n) => !["cell", "x", "y"].includes(n) && p.table[n].some((v) => typeof v === "number")) : [];
+  const names = p && p.table.cell ? Object.keys(p.table).filter((n) => !["cell", "x", "y"].includes(n) && !n.startsWith("background_") && p.table[n].some((v) => typeof v === "number")) : [];
   $("cell-color-wrap").hidden = !names.length; $("coloc-wrap").hidden = !(p && (p.coloc || []).length);
   sel.replaceChildren(el("option", { value: "", textContent: "nothing" }), el("option", { value: "label", textContent: hasTracks() ? "track (a color per track, the same in every frame)" : "label (a color per cell)" }),
     ...colourGroups(names).map(([group, items]) => el("optgroup", { label: group }, items.map(([n, text]) => el("option", { value: n, textContent: text })))));

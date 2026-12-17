@@ -669,7 +669,7 @@ def analyze_frame(cache: StageCache, image_key: str, data: np.ndarray, info: Ima
 
     if segment_only:
         _, (cells, _) = cache.run("cells", {"pairs": [], "dim": "", "only": True}, (k_seg,),
-                                  lambda: _cell_base(data, labels, n_cells, cal, [], []),
+                                  lambda: _cell_base(data, labels, found_labels, n_cells, cal, [], []),
                                   f"Measuring the {what}", (3, steps))
         cells = cells[cells["area"] > 0].reset_index(drop=True)
         return FrameResult(k_seg, cal, s.image.xy_binning, border, labels, [], cells, pd.DataFrame(), remarks,
@@ -876,7 +876,7 @@ def analyze_frame(cache: StageCache, image_key: str, data: np.ndarray, info: Ima
 
     pairs = [c.channel for c in channels] if s.colocalization.enabled else []
     _, base = cache.run("cells", {"pairs": pairs, "dim": general.dimension}, (k_seg,),
-                        lambda: _cell_base(data, labels, n_cells, cal, channels, pairs),
+                        lambda: _cell_base(data, labels, found_labels, n_cells, cal, channels, pairs),
                         "Measuring the cells", (steps - 1, steps))
 
     def tables():
@@ -905,8 +905,9 @@ def saturation_notes(foci: pd.DataFrame, dtype) -> list[str]:
     return out
 
 
-def _cell_base(data, labels, n, cal, channels: list[ChannelResult], pairs: list[int]):
-    """What does not depend on the foci: position, size and intensities per cell, Pearson per channel pair."""
+def _cell_base(data, labels, found, n, cal, channels: list[ChannelResult], pairs: list[int]):
+    """What does not depend on the foci: position, size and intensities per cell, Pearson per channel pair. found: all
+    objects, also those left out by size or at the edge, which are not background."""
     foot = labels.max(0)
     area = an.per_label(foot, None, n)
     yy, xx = np.nonzero(foot)
@@ -926,8 +927,10 @@ def _cell_base(data, labels, n, cal, channels: list[ChannelResult], pairs: list[
         if labels.shape[0] == 1:
             plane = data[c].mean(0, dtype=np.float32)[None] if data.shape[1] > 1 else data[c]
             cells[f"mean_ch{c + 1}"] = an.per_label(labels, plane, n)[1:] / k
+            cells[f"background_ch{c + 1}"] = an.outside_level(plane, found)
         else:
             cells[f"mean_ch{c + 1}"] = an.per_label(labels, data[c], n)[1:] / np.maximum(vox, 1)
+            cells[f"background_ch{c + 1}"] = an.outside_level(data[c], found)
     by_channel = {c.channel: c for c in channels}
     for a, b in combinations(pairs, 2):
         ra, rb = by_channel[a].raw, by_channel[b].raw

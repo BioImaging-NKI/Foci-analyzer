@@ -14,6 +14,7 @@ Intensities are in the gray values of the image. *N*, *A* and *B* stand for chan
 | `area` | the area of the cell in the projection (µm²) |
 | `volume` | the volume (µm³); only for cells segmented in 3D |
 | `mean_chN` | mean intensity of channel N in the cell: the values of the image itself, background not subtracted (in 2D segmentation: of the mean over the slices) |
+| `background_chN` | the background of channel N: the median outside all cells, in the same image as `mean_chN`, so the same for every cell of an image and frame. `mean_chN` − `background_chN` is the mean intensity above the background. Nuclei left out by size or at the edge do not count as background. When the cells fill the image it is the 1st percentile of the image |
 | `foci_chN` | the number of foci of channel N |
 | `foci_chN_total_intensity`, `foci_chN_mean_intensity` | the summed and mean integrated intensity of those foci, above the local background |
 | `foci_chN_total_size`, `foci_chN_mean_size` | the summed and mean size of those foci (µm³ in 3D, µm² in 2D) |

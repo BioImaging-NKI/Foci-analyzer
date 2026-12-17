@@ -915,6 +915,15 @@ def cell_signal(raw: np.ndarray, cellmap: np.ndarray) -> np.ndarray:
     return total - b0 * count
 
 
+def outside_level(values: np.ndarray, objects: np.ndarray) -> float:
+    """The background of an image: the median outside all `objects` (the 1st percentile when they fill the image). Of a
+    large image every so many pixels in XY, about 4 million in all: the median does not need more."""
+    step = max(1, int(np.ceil(np.sqrt(values.size / 4e6))))
+    values, objects = values[:, ::step, ::step], objects[:, ::step, ::step]
+    out = values[objects == 0]
+    return float(np.median(out)) if out.size >= 100 else float(np.percentile(values, 1))
+
+
 def per_label(labels: np.ndarray, values: np.ndarray | None, n: int) -> np.ndarray:
     """Sum of `values` (or the voxel count) per label 0..n."""
     if values is None:
