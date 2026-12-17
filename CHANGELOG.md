@@ -76,7 +76,7 @@ Results change only where an item says so.
   longer gives a threshold in the noise. It also uses the deconvolved image right after Segment nuclei, and no longer stops
   at 50. Estimate for the iterations looks at five areas instead of only the brightest one. **New estimates can differ**;
   your settings stay until you press Estimate.
-- **Count only the intense foci**: the threshold slider is logarithmic and goes to 200, or 10,000 with deconvolution.
+- **For very intense foci**: the threshold slider is logarithmic and goes to 200, or 10,000 with deconvolution.
 - **Foci easier to see**: show them as rings instead of dots (key D) with an adjustable size, and set the opacity of all
   overlays. Smooth outlines are on and foci outlines off at first. Colocalization also switches the white rings; its white
   outlines need Foci outlines and the method overlap.
