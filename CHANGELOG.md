@@ -16,14 +16,9 @@ Results change only where an item says so.
 - **Foci easier to see**: show them as rings instead of dots (key D) with an adjustable size, and set the opacity of all
   overlays. Smooth outlines are on and foci outlines off at first. Colocalization also switches the white rings; its white
   outlines need Foci outlines and the method overlap.
-- **Faster.** Zooming in no longer deconvolves or filters again: a preview of a part of a widefield stack takes 1.7 s (was 2.7 s)
-  in 3D, 0.3 s (was 1.8 s) on the EDF projection and 2.4 s (was 5.8 s) with multi-scale, and the deconvolution that was
-  sometimes repeated (tens of seconds) is gone. Changing the smallest or largest diameter no longer segments again, and going
-  to another image never starts an analysis. In a preview of a part, foci near its edge can change slightly.
-- **What a graphics card gives**, measured again on a laptop with a Quadro RTX 3000 at full power (the times of 2.0.0b26 were
-  with a charger that was too weak), for a stack of 2048 × 2048 pixels and 29 slices: deconvolution with 40 iterations 21 s
-  (96 s on the weak charger), EDF projection 1.6 s (4.0 s on the CPU processor), filters about 1 s (2 to 5 s), multi-scale
-  5.3 s (34 s).
+- **Faster**: several steps of the preview, on CPU and GPU (about 2- to 6-fold after zooming in). Changing the smallest or
+  largest diameter no longer segments again, and going to another image never starts an analysis. In a preview of a part,
+  foci near its edge can change slightly.
 - **Nuclei in widefield stacks** are found on the EDF projection by default (Projection to segment: automatic); confocal
   stacks keep the max projection. **The outlines of widefield stacks change** with the default settings; saved settings keep
   their own choice.
