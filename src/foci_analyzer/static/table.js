@@ -198,7 +198,7 @@ function paint(force = false) {
   const lines = [];
   for (let r = a; r < b; r++) {
     const i = rows[r], on = data.same ? s && data.same(i, s) : r === view.at;
-    lines.push(el("tr", { class: `click${on ? " on" : ""}`, "data-r": r }, cols.map((c) => {
+    lines.push(el("tr", { class: `click${on ? " on" : ""}${on && tab === "foci" && s.focus && s.focus.row === i ? " focus" : ""}`, "data-r": r }, cols.map((c) => {
       const what = c.show(i), td = el("td", { class: c.text ? "" : "num" }, what);
       if (c.text) td.title = String(c.v(i) ?? "");
       if (tab === "images" && c.key === "image") td.append(el("button", { class: "gp-btn rt-open", textContent: "Open", title: "Open this image in the viewer", onclick: (e) => { e.stopPropagation(); data.open(i); } }));
@@ -212,7 +212,8 @@ export function markTable() {
   if (!view || !view.rows.length || !view.box.isConnected || !view.data.same) return;
   const s = H.R.sel;
   if (s && !fromHere) {
-    const r = view.rows.findIndex((i) => view.data.same(i, s));
+    const own = view.tab === "foci" && s.focus ? view.rows.indexOf(s.focus.row) : -1;  // a focus clicked in a graph
+    const r = own >= 0 ? own : view.rows.findIndex((i) => view.data.same(i, s));
     if (r >= 0) { view.at = r; see(r); }
   }
   paint(true);

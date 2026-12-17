@@ -19,7 +19,7 @@ import time
 import urllib.parse
 from collections import OrderedDict
 from contextlib import contextmanager
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
 from pathlib import Path
@@ -1653,10 +1653,9 @@ class App:
         out[:, 2], out[:, 3], out[:, 4] = ch.pos[:, 0], ch.height, ch.cell
         kept = np.flatnonzero(ch.kept) if ch.kept.dtype == bool else ch.kept
         out[kept, 5] = 1
-        cols = [c for c in r.foci.columns if c.startswith("with_ch")]
-        rows = r.foci[r.foci["channel"] == ch.channel] if cols else []
-        if len(rows) == len(kept) and len(kept):
-            out[kept[rows[cols].fillna(0).astype(float).to_numpy().any(axis=1)], 5] = 2
+        # by the number of the focus: the rows of the cells removed by hand are not in the table
+        both = [i - 1 for i in export.colocalizing_foci(r).get(ch.channel, ()) if 1 <= i <= len(kept)]
+        out[kept[both], 5] = 2
         if ch.labels is not None and ch.labels.shape[0] == 1:
             out[:, 2] = -1  # found in a projection: shown in every slice
         return out.tobytes()
@@ -2411,7 +2410,9 @@ class App:
         display: the channels as the viewer shows them (JSON), else `look`: how the viewer would show this image
         when it opened it ({"mode": "image"|"fa", "picked": {channel: "#rrggbb"}, "kept": contrast of the image
         shown before}). z: "mip", a slice, or "cell" (the middle of the cell in Z). overlays: what the viewer
-        shows ({"cells", "foci": [channels], "coloc", "smooth"}); the cell itself is always outlined."""
+        shows ({"cells", "foci": [channels with outlines], "markers": [channels], "rings", "ring_size", "coloc", "smooth",
+        "opacity"}); the cell itself is always outlined. focus: "channel:number" of the focus to point out (as in the foci
+        table); with z = "focus" in its slice."""
         from PIL import Image
         image_id = q.get("path", "")
         try:
@@ -2433,7 +2434,12 @@ class App:
         ys, xs = np.nonzero(small == cell)
         if not len(ys):
             raise ApiError(f"cell {cell} is not in frame {t + 1}", 404)
-        z = self._card_z(q.get("z", "mip"), stored, cell, im.info.slices)
+        picked = self._card_focus(q.get("focus"), stored, cell)  # (its channel, where it is: Z, Y, X of the analysis)
+        want = q.get("z", "mip")
+        if want == "focus":
+            flat = picked is None or picked[0].labels is None or picked[0].labels.shape[0] == 1  # found in a projection
+            want = "cell" if flat else int(picked[1][0])
+        z = self._card_z(want, stored, cell, im.info.slices)
         k, oy, ox = stored.binning, stored.offset[1] + stored.border, stored.offset[0] + stored.border
         y0, y1, x0, x1 = ys.min() * k + oy, (ys.max() + 1) * k + oy, xs.min() * k + ox, (xs.max() + 1) * k + ox
         side = max(48, int(1.6 * max(y1 - y0, x1 - x0)))
@@ -2457,36 +2463,90 @@ class App:
         if not mine.any():  # not in this slice: its foci are those of the whole cell, seen through the stack
             mine = export.full_plane(stored, stored.labels, None, H, W)[crop] == cell
         for ch in stored.channels:
-            if ch.labels is None or not display[ch.channel - 1].get("on", True):
+            if ch.labels is None:
                 continue
             if foci_on is not None and ch.channel not in foci_on:
                 continue
             foci = export.full_plane(stored, ch.labels, z, H, W)[crop]
             overlays.append({"labels": np.where(mine, foci, 0), "fill": 0.35, "halo": True,
                              "color": export.foci_color(display[ch.channel - 1].get("color") or (255, 255, 255))})
-        method = (((self.results.meta or {}).get("settings") or {}).get("colocalization") or {}).get("method", "overlap")
-        if o.get("coloc") and len(stored.channels) > 1 and method == "overlap":  # as in the viewer
+        gone = cell in curation.apply(stored, curation.points(self.removed_table(), image_id, t)).removed
+        ran = (r.meta or {}).get("settings") or {}  # of the analysis shown
+        stored = replace(stored, foci=self._foci_rows(r, image_id, t))
+        both = export.colocalizing_foci(stored) if o.get("coloc") and len(stored.channels) > 1 else {}
+        if (any(both.values()) and foci_on and (ran.get("colocalization") or {}).get("method", "overlap") == "overlap"):  # as in the viewer
             try:
                 lab = self._overlay_labels(stored, "coloc", {})
                 overlays.append({"labels": np.where(mine, export.full_plane(stored, lab, z, H, W)[crop], 0),
                                  "color": (255, 255, 255), "halo": True})
             except ApiError:
                 pass  # this analysis has no colocalization
-        overlays.append({"labels": (cells == cell).astype(np.int32), "color": (255, 255, 255), "halo": True, "cells": True})
+        overlays.append({"labels": (cells == cell).astype(np.int32), "color": (255, 59, 59) if gone else (255, 255, 255), "halo": True,
+                         "cells": True, "solid": True})  # red when removed by hand, as in the viewer
         if smooth:
             for ov in overlays:
                 ov["outline"] = False
-        rgb = export.render_rgb(planes, display, overlays)
-        zoom = max(1, size // max(rgb.shape[:2]))
+        opacity = self._opacity({"overlays": o})
+        rgb = export.render_rgb(planes, display, overlays, opacity)
+        # enlarged to twice its size on the screen or more, so that lines and markers are smooth there
+        zoom = max(1, -(-2 * size // max(rgb.shape[:2])))
         if zoom > 1:  # sharp pixels and outlines
             rgb = np.repeat(np.repeat(rgb, zoom, 0), zoom, 1)
         picture = Image.fromarray(rgb)
+        screen = max(picture.size) / size  # pixels of the picture per pixel of the screen
         if smooth:
-            self._smooth_outlines(picture, overlays, zoom, stored.binning)
+            picture = self._smooth_outlines(picture, overlays, zoom, stored.binning, max(1, round(1.3 * screen)), opacity)
+        marked = o.get("markers") if isinstance(o.get("markers"), list) else []
+        if marked or picked:
+            sizes = {f.get("channel"): f.get("size") or 0 for f in ran.get("foci") or []}
+            channels = []
+
+            def spot(p):  # the middle of a (binned) pixel, in the picture
+                return (p[2] * k + ox + k / 2 - left) * zoom, (p[1] * k + oy + k / 2 - top) * zoom
+            for ch in stored.channels:
+                if ch.channel not in marked:
+                    continue
+                kept = np.flatnonzero(ch.kept) if ch.kept.dtype == bool else ch.kept
+                pos, use = ch.pos[kept], ch.cell[kept] == cell
+                if z is not None and not (ch.labels is not None and ch.labels.shape[0] == 1):
+                    use &= np.abs(pos[:, 0] - z) <= 1  # in a slice: the foci in it and next to it, as in the viewer
+                at = np.flatnonzero(use)
+                channels.append({"points": [spot(pos[i]) for i in at],
+                                 "color": export.foci_color(display[ch.channel - 1].get("color") or (255, 255, 255)),
+                                 "size": sizes.get(ch.channel, 0) / (im.info.pixel_size or 1),
+                                 "colocalizes": [int(i) + 1 in both.get(ch.channel, ()) for i in at]})
+            try:
+                ring_size = min(4.0, max(0.25, float(o.get("ring_size", 1))))
+            except (TypeError, ValueError):
+                ring_size = 1.0
+            chosen = {"point": spot(picked[1]), "size": sizes.get(picked[0].channel, 0) / (im.info.pixel_size or 1)} if picked else None
+            picture = export.draw_markers(picture, channels, zoom / screen, screen, bool(o.get("rings")), ring_size, opacity, chosen)
         import io as _io
         buf = _io.BytesIO()
         picture.save(buf, format="PNG", compress_level=1)
         return buf.getvalue(), -1 if z is None else z
+
+    @staticmethod
+    def _card_focus(want, stored, cell: int):
+        """(channel result, position Z, Y, X) of the focus "channel:number" of a cell, or None."""
+        try:
+            channel, number = (int(v) for v in str(want or "").split(":"))
+        except ValueError:
+            return None
+        ch = next((c for c in stored.channels if c.channel == channel), None)
+        if ch is None:
+            return None
+        kept = np.flatnonzero(ch.kept) if ch.kept.dtype == bool else ch.kept
+        if not 1 <= number <= len(kept) or ch.cell[kept[number - 1]] != cell:
+            return None
+        return ch, ch.pos[kept[number - 1]]
+
+    def _foci_rows(self, r, image_id: str, t: int) -> pd.DataFrame:
+        """The rows of one frame of an image in the foci table of the results r."""
+        f, e = r.foci, self.entry(image_id)
+        if not len(f) or not {"image", "folder", "frame", "channel", "focus"} <= set(f.columns):
+            return pd.DataFrame({"channel": [], "focus": []})
+        return f[(f["image"] == e.name) & (f["folder"] == e.folder) & (f["frame"] == t + 1)]
 
     @staticmethod
     def _card_z(want, stored, cell: int, slices: int):
@@ -2539,13 +2599,17 @@ class App:
         return display
 
     @staticmethod
-    def _smooth_outlines(picture, overlays: list[dict], zoom: int, binning: int) -> None:
+    def _smooth_outlines(picture, overlays: list[dict], zoom: int, binning: int, width: int, opacity: float):
         """The outlines of the overlays as smooth lines on the (enlarged) picture, as the viewer draws them with
-        Smooth outlines: the cells as splines, the foci along their pixel edges cut at the corners."""
-        from PIL import ImageDraw
+        Smooth outlines: the cells as splines, the foci along their pixel edges cut at the corners.
+        Returns the picture; width: of the lines, in its pixels."""
+        from PIL import Image, ImageDraw
+        plain, picture = picture, picture.copy()
         draw = ImageDraw.Draw(picture)
-        width = 1 if zoom < 4 else 2
-        for ov in overlays:
+        for ov in overlays:  # the "solid" one is the last
+            if ov.get("solid") and opacity < 1:
+                picture = Image.blend(plain, picture, opacity)
+                draw = ImageDraw.Draw(picture)
             color = tuple(int(v) for v in ov["color"])
             for _, pts in export._contours(ov["labels"]):
                 if ov.get("cells"):
@@ -2557,6 +2621,7 @@ class App:
                 if ov.get("halo"):
                     draw.line(xy, fill=(0, 0, 0), width=width + 2, joint="curve")
                 draw.line(xy, fill=color, width=width, joint="curve")
+        return picture
 
     # ---- time-lapse: one row per track (timelapse.py), for the Results page
     def _frame_intervals(self) -> dict | None:

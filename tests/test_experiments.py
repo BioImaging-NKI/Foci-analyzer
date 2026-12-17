@@ -133,3 +133,60 @@ def test_the_experiment_of_an_older_version_joins_the_list(tmp_path, monkeypatch
     again = App()
     assert [x["name"] for x in again.experiments()["experiments"]] == [tmp_path.name]
     assert again.experiments()["current"] == recent.key(app.results_folder())
+
+
+def test_the_cell_card_draws_the_foci_as_the_viewer_does(tmp_path, monkeypatch):
+    import io
+
+    import numpy as np
+    from PIL import Image
+
+    from foci_analyzer import export
+    from test_analysis import ZS
+    app = _app(tmp_path, monkeypatch)
+    image = app.images[0].id
+    _analyze(app, images=[image])
+    drawn, real = [], export.draw_markers
+    monkeypatch.setattr(export, "draw_markers", lambda p, ch, *a: (drawn.append((ch, *a)), real(p, ch, *a))[1])
+    rows = app.results.foci[app.results.foci["frame"] == 1]
+    cell = int(rows["cell"].mode()[0])
+    rows = rows[rows["cell"] == cell]
+
+    def card(**o):
+        q = {"path": image, "frame": "1", "cell": str(cell), "overlays": json.dumps({"cells": True, "foci": [], "coloc": True, **o})}
+        return np.asarray(Image.open(io.BytesIO(app.results_cell(q)[0])).convert("RGB")).astype(int)
+    none = card()
+    assert not drawn and max(none.shape) >= 2 * 256  # large enough for smooth lines on the screen
+    dots = card(markers=[2, 3])
+    channels = drawn[-1][0]
+    assert [len(c["points"]) for c in channels] == [int((rows["channel"] == c).sum()) for c in (2, 3)]
+    with_ = [c for c in rows.columns if c.startswith("with_ch")]
+    assert sum(sum(c["colocalizes"]) for c in channels) == int(rows[with_].fillna(0).astype(float).any(axis=1).sum())
+    rings = card(markers=[2, 3], rings=True, ring_size=2)
+    changed = [(abs(a - none).max(axis=2) > 20).sum() for a in (dots, rings)]
+    assert 0 < changed[0] < changed[1]
+    soft = card(markers=[2, 3], rings=True, ring_size=2, opacity=0.3)
+    assert 0 < abs(soft - none).sum() < 0.5 * abs(rings - none).sum()
+    assert (card(foci=[2, 3], smooth=True, opacity=0.5) != none).any()
+    # one focus of the table pointed out, also with the markers off, and in its slice
+    row = rows.iloc[0]
+    q = {"path": image, "frame": "1", "cell": str(cell), "focus": f"{row['channel']}:{row['focus']}",
+         "overlays": json.dumps({"cells": True, "foci": [], "markers": []})}
+    ring = np.asarray(Image.open(io.BytesIO(app.results_cell(q)[0])).convert("RGB")).astype(int)
+    assert (np.abs(ring - (255, 212, 0)).max(axis=2) < 30).sum() > 50
+    assert abs(app.results_cell({**q, "z": "focus"})[1] - row["z"] / ZS) < 1.5
+    assert app._card_focus("2:99999", app._stored_frame(app.results.folder, image, 0), cell) is None
+    # removed by hand: red in the card, and the viewer keeps the white rings of the other cells
+    r = app.last_result(image, 0) or app.frame(image, 0)
+    app.preview({"path": image, "settings": config.to_dict(app.settings)})
+    ask = {"path": image, "t": "0", "ch": "2"}
+    before = np.frombuffer(app.candidates(ask), "<f4").reshape(-1, 6)
+    assert (before[:, 5] == 2).any()
+    k = r.binning
+    y, x = (v[len(v) // 2] for v in np.nonzero(r.labels.max(0) == cell))
+    app.set_cells({"path": image, "t": 0, "points": [[float(x * k + r.border), float(y * k + r.border), -1]], "remove": True})
+    after = np.frombuffer(app.candidates(ask), "<f4").reshape(-1, 6)
+    others = before[:, 4] != cell
+    assert (after[others, 5] == before[others, 5]).all() and not (after[~others, 5] == 2).any()
+    red = card() - none
+    assert (red[..., 0] - red[..., 1] > 100).any()

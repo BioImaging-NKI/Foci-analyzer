@@ -172,7 +172,7 @@ def edges(lab: np.ndarray) -> np.ndarray:
 def render_rgb(planes: list[np.ndarray], display: list[dict], overlays: list[dict], opacity: float = 1.0) -> np.ndarray:
     """An RGB picture (uint8) as the viewer shows it: channels added in their colors with their contrast,
     then overlays: {"labels", "color": (r, g, b), "fill": 0..1, "outline": True, "halo": False}. opacity: of all
-    the overlays together."""
+    the overlays together, except those with "solid" (drawn last)."""
     h, w = planes[0].shape
     rgb = np.zeros((h, w, 3), np.float32)
     for plane, d in zip(planes, display, strict=True):
@@ -183,7 +183,9 @@ def render_rgb(planes: list[np.ndarray], display: list[dict], overlays: list[dic
         rgb += v[..., None] * (np.asarray(d["color"], np.float32) / 255)
     rgb = np.clip(rgb, 0, 1)
     plain = rgb.copy() if overlays and opacity < 1 else None
-    for o in overlays:
+    for o in sorted(overlays, key=lambda o: bool(o.get("solid"))):
+        if plain is not None and o.get("solid"):
+            rgb, plain = plain + (rgb - plain) * max(0.0, opacity), None
         lab, color = o["labels"], np.asarray(o["color"], np.float32) / 255
         if o.get("fill"):
             m = lab > 0
@@ -197,6 +199,52 @@ def render_rgb(planes: list[np.ndarray], display: list[dict], overlays: list[dic
     if plain is not None:
         rgb = plain + (rgb - plain) * max(0.0, opacity)
     return (rgb * 255 + 0.5).astype(np.uint8)
+
+
+def draw_markers(picture, channels: list[dict], scale: float, screen: float, rings: bool, ring_size: float = 1.0,
+                 opacity: float = 1.0, chosen: dict | None = None):
+    """The picture (PIL, RGB) with the foci markers as the viewer draws them (viewer.js): dots, or rings around the foci.
+
+    channels: per channel {"points": [(x, y)] in pixels of the picture, "color", "size": foci size in image pixels,
+    "colocalizes": [bool] (a white ring around the marker)}. scale: screen pixels per image pixel; screen: pixels of the
+    picture per screen pixel. chosen: the selected focus ({"point", "size"}), in a yellow ring outside all others."""
+    from PIL import Image, ImageDraw
+    fine = 3  # drawn larger and scaled down, for smooth edges
+    layer = Image.new("RGBA", (picture.width * fine, picture.height * fine), (0, 0, 0, 0))
+    draw, px = ImageDraw.Draw(layer), screen * fine
+
+    def circle(x, y, r, width, color):
+        out, inner = (r + width / 2) * px, max(1, round(width * px))
+        draw.ellipse([x * fine - out, y * fine - out, x * fine + out, y * fine + out], outline=color, width=inner)
+
+    for ch in channels:
+        r = (ring_size * max(4 if scale < 0.5 else 6, 1.5 * (ch["size"] or 4) * scale) if rings
+             else max(1.0, min(2.6, 1.3 * scale ** 0.5)))
+        color = (*(int(v) for v in ch["color"]), 255)
+        for x, y in ch["points"]:
+            circle(x, y, r, 3.6 if rings else 1.5, (0, 0, 0, 178))
+        for x, y in ch["points"]:
+            if rings:
+                circle(x, y, r, 2, color)
+            else:
+                draw.ellipse([x * fine - r * px, y * fine - r * px, x * fine + r * px, y * fine + r * px], fill=color)
+        for (x, y), both in zip(ch["points"], ch["colocalizes"], strict=True):
+            if both:
+                far = r + (4 if rings else 1.3)
+                circle(x, y, far, 3.4 if rings else 2.4, (0, 0, 0, 255))
+                circle(x, y, far, 1.8 if rings else 1, (255, 255, 255, 255))
+    layer = layer.reduce(fine)
+    if opacity < 1:
+        layer.putalpha(layer.getchannel("A").point(lambda a: round(a * opacity)))
+    picture = Image.alpha_composite(picture.convert("RGBA"), layer)
+    if chosen:
+        layer = Image.new("RGBA", (picture.width * fine, picture.height * fine), (0, 0, 0, 0))
+        draw, size = ImageDraw.Draw(layer), 1.5 * (chosen["size"] or 4) * scale
+        r = (ring_size * max(4 if scale < 0.5 else 6, size) + 8) if rings else max(8.0, size + 3)
+        circle(*chosen["point"], r, 5, (0, 0, 0, 255))
+        circle(*chosen["point"], r, 2.6, (255, 212, 0, 255))
+        picture = Image.alpha_composite(picture, layer.reduce(fine))
+    return picture.convert("RGB")
 
 
 # ---------------------------------------------------------------- figure panels

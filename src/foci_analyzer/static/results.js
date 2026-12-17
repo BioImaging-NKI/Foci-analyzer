@@ -22,7 +22,7 @@ const HELP = {
   coloc: "Per pair of foci channels: the share of the foci of one channel that colocalize with a focus of the other, per cell (boxes) with the mean per image (dots). Gray: the share expected when the foci of the other channel lay at random places in the same cell (the chance control). A share clearly above the gray box means real colocalization.",
   unit: "What counts as one independent value in the test, and in the SEM of the condition means in the graphs. Cells of one image are not independent of each other, so a test per cell easily gives very small p-values. Per image or per folder (one folder = one experiment) tests the means, which is the careful choice. Per cell uses Mann-Whitney, means use the Welch t-test; all pairwise p-values are Holm-corrected.",
   tracking: "A track is one cell followed over the frames. In all frames: tracks from the first to the last frame of their image. Divisions: a new track that splits off from a track (its parent); with overlap tracking a cell that the segmentation splits in two counts as a division too. Appear: tracks that start later without a parent (a cell moving in, or a track that broke). Disappear: tracks that end early without dividing (a cell moving out, dying, or a track that broke).\n\nPer track measures (the measure list, Per track): the number of foci at the start and the end of the track, its mean and its peak, the frame of the peak, the time from the start of the track to the peak, the time from the peak until the count is at most half the peak (empty when it does not drop that far), and the count just before the cell divides. Which of these make sense depends on the experiment: a peak and a half-time fit foci that come and go after damage, not foci that stay. Times are in minutes when the time between frames is known, otherwise in frames.\n\nSave track table writes tracks.tsv (one row per track, with all these values) to the results folder.",
-  cell: "The cell selected in a graph (a click on a track, a point, or in a row of the table): its picture as the analysis found it, with its outline (white), its neighbors (gray) and its foci, in the frame shown; below, its values and, in a time-lapse, its track over time against the cells of its condition (the median and the middle 50 %). Step through the frames of the track with the arrows or the slider (or ← and → on the keyboard), or play them. Open in viewer shows the cell on the Analyze page. The picture is shown as the viewer shows it: its colors and overlays, and its contrast when the viewer shows the same image. Of a stack, Max shows the max projection and Slice one slice: step through the slices with the slider, ↑ and ↓, or the mouse wheel over the picture (P switches). Esc clears the selection.",
+  cell: "The cell selected in a graph (a click on a track, a point, or in a row of the table): its picture as the analysis found it, with its outline (white), its neighbors (gray) and its foci, in the frame shown; below, its values and, in a time-lapse, its track over time against the cells of its condition (the median and the middle 50 %). Step through the frames of the track with the arrows or the slider (or ← and → on the keyboard), or play them. Open in viewer shows the cell on the Analyze page. The picture is shown as the viewer shows it: its colors and overlays, and its contrast when the viewer shows the same image. Of a stack, Max shows the max projection and Slice one slice: step through the slices with the slider, ↑ and ↓, or the mouse wheel over the picture (P switches). A focus clicked in the table (Foci) gets a yellow ring, and Slice shows its slice. Esc clears the selection.",
 };
 const PLOTS = { points: "Points and box", violin: "Violin", histogram: "Histogram", scatter: "Scatter", time: "Over time", division: "Around division", coloc: "Colocalization" };
 const SHOWS = { mean: "Mean ± SEM", lines: "Each track and the mean", bands: "Median and spread (bands)" };
@@ -1111,12 +1111,13 @@ function index() {
   R.idx = { rows, tracks, trackRow };
   return R.idx;
 }
-// select the cell of row i of the cells table
-function selectCellRow(i) {
+// select the cell of row i of the cells table; focus: one of its foci ({ channel, focus, row in the foci table })
+function selectCellRow(i, focus = null) {
   const c = R.cells;
   if (i === undefined || i < 0) return;
   const track = c.track && c.track[i] > 0 ? c.track[i] : 0;
-  R.sel = { row: i, cond: c.condition[i], path: c.path[i], frame: c.frame[i], cell: c.cell[i], track, key: track ? `${c.condition[i]}|${c.path[i]}|${track}` : null };
+  R.sel = { row: i, cond: c.condition[i], path: c.path[i], frame: c.frame[i], cell: c.cell[i], track, key: track ? `${c.condition[i]}|${c.path[i]}|${track}` : null, focus };
+  if (focus) CZ.z = "focus";  // in a slice: that of the focus
   selectionChanged();
 }
 function selectTrack(cond, path, track, frame) {
@@ -1130,7 +1131,7 @@ function selectRow(table, t, i) {
   if (table === "tracks") return selectTrack(t.condition[i], t.path[i], t.track[i], t.first_frame[i]);
   if (table === "foci") {  // the cell of the focus
     const path = pathOf(t, i), j = index().rows.get(`${t.condition[i]}|${path}|${t.frame[i]}|${t.cell[i]}`);
-    if (j !== undefined) selectCellRow(j); else openRow(t, i);
+    if (j !== undefined) selectCellRow(j, { channel: t.channel[i], focus: t.focus[i], row: i }); else openRow(t, i);
   }
 }
 function setFrame(frame) {
@@ -1183,7 +1184,8 @@ function pictureUrl(path, frame, cell, z = cardZ(path)) {
   // the channels and overlays as the viewer shows them (of another image: as it would show it on opening)
   const d = hooks.display ? hooks.display(path) : null, look = !d && hooks.look ? hooks.look() : null;
   const o = hooks.overlays ? hooks.overlays() : null, enc = (v) => encodeURIComponent(JSON.stringify(v));
-  return `/api/results/cell?path=${encodeURIComponent(path)}&frame=${frame}&cell=${cell}&size=264&z=${z}`
+  const s = R.sel, f = s && s.focus && s.path === path && s.frame === frame && s.cell === cell ? `&focus=${s.focus.channel}:${s.focus.focus}` : "";
+  return `/api/results/cell?path=${encodeURIComponent(path)}&frame=${frame}&cell=${cell}&size=264&z=${z}${f}`
     + `${d ? `&display=${enc(d)}` : ""}${look ? `&look=${enc(look)}` : ""}${o ? `&overlays=${enc(o)}` : ""}`;
 }
 function setCardZ(z) {  // a slice (clamped), or "mip"
@@ -1245,9 +1247,9 @@ function drawCell() {
   const of = s.key || `${s.path}|${s.frame}|${s.cell}`;
   if (slices > 1 && CZ.mode === null) {  // as the viewer shows it: the projection, or its slice of this image
     const v = hooks.view ? hooks.view(s.path) : null;
-    CZ.mode = v && v.mode === "slice" ? "slice" : "mip"; CZ.z = v && typeof v.z === "number" ? v.z : "cell"; CZ.of = of;
+    CZ.mode = v && v.mode === "slice" ? "slice" : "mip"; CZ.z = s.focus ? "focus" : v && typeof v.z === "number" ? v.z : "cell"; CZ.of = of;
   }
-  if (CZ.of !== of) { CZ.of = of; if (!s.key || typeof CZ.z !== "number") CZ.z = "cell"; }  // another cell: its own slice
+  if (CZ.of !== of) { CZ.of = of; if (!s.focus && (!s.key || typeof CZ.z !== "number")) CZ.z = "cell"; }  // another cell: its own slice
   head.append(el("span", { class: "muted small", textContent: s.track ? ` track ${s.track}` : ` ${c.cell[i]}` }),
     el("button", { class: "gp-btn gp-x cc-close", textContent: "×", title: "Clear the selection (Esc)", onclick: clearSelection }));
   const pic = el("div", { class: "cc-pic" }), img = el("img", { alt: `cell ${c.cell[i]}` });
@@ -1258,7 +1260,7 @@ function drawCell() {
   picture(pictureUrl(s.path, s.frame, s.cell)).then((p) => {
     if (R.sel !== s) return;
     img.src = p.u; img.style.opacity = "";
-    if (zAsked === "cell" && CZ.mode === "slice" && CZ.z === "cell" && p.z >= 0) { CZ.z = p.z; syncZ(); }
+    if (typeof zAsked === "string" && zAsked === CZ.z && CZ.mode === "slice" && p.z >= 0) { CZ.z = p.z; syncZ(); }
   }).catch((e) => { if (R.sel === s) pic.replaceChildren(el("p", { class: "hint small", textContent: `No picture: ${e.message}.` })); });
   for (const d of [1, 2, -1]) {  // the next frames of the track, ahead
     const j = rows[k + d];
@@ -1309,6 +1311,10 @@ function drawCell() {
   const vals = [["Image", c.image[i]], ["Condition", el("span", {}, dotOf(s.cond), s.cond)]];
   if (frames > 1) vals.push(["Frame", `${s.frame} of ${frames}`]);
   vals.push(["Cell", String(c.cell[i])]);
+  if (s.focus) {  // the one clicked, with the yellow ring
+    const size = R.foci && R.foci.size ? R.foci.size[s.focus.row] : NaN;
+    vals.push(["Focus", el("span", { class: "cc-focus", title: "The yellow ring in the picture" }, `${s.focus.focus} in channel ${s.focus.channel}${num(size) ? `, ${fmt(size)} ${sizeUnit()}` : ""}`)]);
+  }
   if (s.track) {
     const tr = R.tracks ? index().trackRow.get(s.key) : undefined, T = R.tracks;
     let what = `${rows.length} frame${rows.length === 1 ? "" : "s"} (${c.frame[rows[0]]}–${c.frame[rows[rows.length - 1]]})`;

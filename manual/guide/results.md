@@ -59,12 +59,13 @@ in, a track its first frame, and an image opens in the viewer.
 The card under the settings on the left shows the selected cell as the analysis found it:
 
 - its **picture** in the frame shown: the image around the cell, its outline in white, its neighbors in gray and
-  its foci in the color of their channel. It is shown as the viewer on the Analyze page shows it: the channels
+  its own foci in the color of their channel. It is shown as the viewer on the Analyze page shows it: the channels
   in the same colors (also *Foci Analyzer* or *the image's* colors, and colors picked by hand) and, when the
   viewer shows the same image, with the same contrast and channels on or off, otherwise with the contrast the
-  viewer would start with. The overlays follow the viewer as well: **Cells** off leaves out the neighbors,
-  **Foci outlines** and **Foci markers** both off, or a foci channel switched off, leaves out those foci (they are always
-  drawn as outlines here), **Colocalization** outlines the foci that colocalize (with *overlap* as the method), and **Smooth outlines** draws smooth lines. The picture comes from the results folder
+  viewer would start with. The overlays follow the viewer as well: the foci as
+  outlines, dots or rings (with their *Ring size*), white rings and outlines for colocalizing foci, smooth outlines, and
+  the *Opacity*. **Cells** off leaves out the neighbors. A cell
+  removed by hand has a red outline. The picture comes from the results folder
   of the analysis shown (its folder `.viewer`), so it shows that analysis even when the current settings
   differ; the image itself must be in the experiment.
 - of a stack: **Max** shows the max projection, **Slice** one slice; the slider, **↑** and **↓**, or the
@@ -149,7 +150,8 @@ The table under the tests holds the numbers behind the graphs. The buttons above
 
 **Click the name of a column** to sort by it, and again to turn the order around. **Click a condition or an image**
 to see what is in it: the name then stands above the table, and **×** there shows everything again. **Click a cell,
-focus or track** to select that cell: the [Cell card](#the-cell-card) shows it and the graphs mark it. It works the
+focus or track** to select that cell: the [Cell card](#the-cell-card) shows it and the graphs mark it. A **focus** also gets a yellow ring in
+the picture of the card, and *Slice* shows the slice it is in. It works the
 other way as well: a cell selected in a graph is marked in the table. With the table active, **↑** and **↓** go on to
 the next row, and **Enter** or a double click opens the cell in the viewer. **Open**, which appears when you point at
 an image, opens that image.

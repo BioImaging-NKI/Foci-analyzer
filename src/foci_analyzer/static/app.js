@@ -370,7 +370,7 @@ function stepImage(d) {
 $("image-prev").onclick = () => stepImage(-1);
 $("image-next").onclick = () => stepImage(1);
 // Cells removed by hand, in this image and in all images, with buttons to put them all back
-var removedCounts = { all: 0, images: 0 }, removedAsk = 0;  // var: tintSelect can run before this line
+var removedCounts = { all: 0, images: 0 }, removedShown = 0, removedAsk = 0;  // var: tintSelect can run before this line
 async function refreshRemoved() {
   const ask = ++removedAsk;
   try {
@@ -380,6 +380,7 @@ async function refreshRemoved() {
 }
 function shownId() { return $("image-select").value || ""; }  // set before V.id while an image opens
 function showRemoved(c) {
+  removedShown++;
   const box = $("removed-cells");
   box.hidden = !c || !c.all;
   if (box.hidden) return;
@@ -2870,8 +2871,12 @@ initResults({
   // of an image that is not open: how the viewer would show it on opening (its color choice, the contrast kept)
   look: () => ({ mode: colorMode(), picked: store("fa.colors") || {}, kept: store("fa.display") || null }),
   // the overlays as chosen in the viewer (also without a preview)
-  overlays: () => ({ cells: $("show-cells").checked, smooth: $("smooth").checked, coloc: $("show-coloc").checked && fociShown(),
-    foci: fociShown() ? [...Array(16).keys()].map((c) => c + 1).filter((c) => V.fociOn[c] !== false) : [] }),
+  overlays: () => {
+    const on = [...Array(16).keys()].map((c) => c + 1).filter((c) => V.fociOn[c] !== false);
+    return { cells: $("show-cells").checked, smooth: $("smooth").checked, coloc: $("show-coloc").checked, opacity: viewer.opacity,
+      foci: $("show-foci").checked ? on : [], markers: $("show-markers").checked ? on : [], rings: viewer.rings, ring_size: viewer.ringSize,
+      removed: removedShown };  // asks for a new picture after a cell was removed or restored (it is red then)
+  },
   // the projection or slice the viewer shows (the slice only of that image)
   view: (id) => ({ mode: V.mode === "slice" ? "slice" : "mip", z: V.id === id && V.mode === "slice" ? V.z : null }),
   // its settings: the viewer shows what that run found in the image
