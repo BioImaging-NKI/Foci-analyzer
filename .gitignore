@@ -23,3 +23,6 @@ CLAUDE.md
 Foci-analyzer.code-workspace
 tools/decon_benchmark/real_results/
 bioformats-env/
+
+# the window (Electron), installed by installer/install.py --window-only
+/electron/

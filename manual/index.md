@@ -13,7 +13,7 @@ hide: [navigation, toc]
 <p class="fa-tagline">Detection, quantification and colocalization of foci in nuclei and cells, in 2D and 3D.</p>
 <p>Foci Analyzer segments the nuclei or cells, finds the foci of one or more channels (for example DNA-damage foci
 of γH2AX, 53BP1 or RPA), measures their number, size and intensity per cell, and compares conditions with
-statistics. It runs in your web browser, on your own computer: images and results never leave it.</p>
+statistics. It runs on your own computer, in a window of its own: images and results never leave it.</p>
 <p><a class="md-button md-button--primary" href="start/install/">Get started</a>
 <a class="md-button" href="https://github.com/BioImaging-NKI/Foci-analyzer/releases/latest">Download</a></p>
 </div>

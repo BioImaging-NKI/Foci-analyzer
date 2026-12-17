@@ -4,19 +4,28 @@ Something else, or none of this helps? Save a problem report (Preferences page,
 [Problem report](../guide/settings-page.md#problem-report)) and send it to whoever helps you, or attach it
 to an issue on GitHub.
 
-## Foci Analyzer does not open in the browser
+## The window of Foci Analyzer does not open
 
-Open `http://127.0.0.1:8770/` yourself. **Quit** at the top right stops Foci Analyzer. When you close its window
-(or tab) instead, it stops by itself a minute later, unless *Analyze all images* or an update is running.
-A window that you leave open keeps it running, also when the browser lets the window sleep after hours in the
-background: the window continues where it was when you use it again. Only when the browser ends without closing
-its windows (a crash) does Foci Analyzer wait 12 hours before it stops. Started a second time, it opens the window
-that is already running in a new tab.
+Foci Analyzer has a window of its own (made with [Electron](https://www.electronjs.org/)); it does not run in your web
+browser.
 
-## Foci Analyzer is open in another tab
+- *The window of Foci Analyzer (Electron) is not installed or not complete*: run the setup again and choose **Update it,
+  or add networks**. Your settings, experiments and results stay.
+- *The window of Foci Analyzer could not be opened*: a security program or a rule of your institute may block it. The
+  message names the file that has to be allowed; ask your IT department. Foci Analyzer is not signed.
+- *Port 8770 cannot be used*: another program uses it. Start Foci Analyzer with `--port 8771` (or another number), for
+  example in the properties of its shortcut.
 
-Only one tab of Foci Analyzer works at a time: the one opened last. Older tabs say *Foci Analyzer is open in
-another tab*; close them, or click **Use this tab** to work there again (the other tab then waits).
+## Does Foci Analyzer keep running when I close its window?
+
+No. Closing the window stops it. While *Analyze all images* is running it first asks whether to finish the analysis
+without the window; it then stops when the analysis is done. The installation of a network or an update is finished as
+well. Starting Foci Analyzer a second time shows the window that is already open.
+
+## The text in the window is too small or too large
+
+**View → Larger text and buttons** and **Smaller text and buttons** (++ctrl+plus++ and ++ctrl+minus++); **Normal size**
+(++ctrl+0++) goes back.
 
 ## The first analysis takes long
 

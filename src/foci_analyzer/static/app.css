@@ -40,7 +40,7 @@ header { display: flex; align-items: center; gap: 18px; padding: 8px 16px; backg
 #settings-files button, #save-buttons button { flex: 1; }
 nav button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 6px 4px; margin-right: 10px; }
 nav button.on { border-bottom-color: var(--accent); font-weight: 600; }
-#fullscreen { margin-left: auto; }
+nav { margin-right: auto; }
 /* the keyboard shortcuts: a list under "Keys" at the top */
 details.menu { position: relative; } details.menu > summary { list-style: none; cursor: pointer; }
 details.menu > summary::-webkit-details-marker { display: none; }
@@ -62,7 +62,7 @@ details.menu > summary::-webkit-details-marker { display: none; }
 @keyframes busy { from { margin-left: -35%; } to { margin-left: 100%; } }
 kbd { font: 11px/1 ui-monospace, Consolas, monospace; color: var(--muted); border: 1px solid var(--line);
   border-bottom-width: 2px; border-radius: 4px; padding: 1px 4px; margin-left: 2px; background: var(--bg); }
-#fullscreen, #theme, #quit { font-size: 12.5px; padding: 3px 9px; }
+#fullscreen, #theme, #results-window { font-size: 12.5px; padding: 3px 9px; }
 
 .page { flex: 1; min-height: 0; overflow: auto; padding: 16px; }
 .page[hidden] { display: none; }
@@ -527,3 +527,7 @@ dialog.ask > input[type=text] { margin-bottom: 4px; }
 .an-card .row button { padding: 3px 9px; font-size: 12px; }
 .an-card.other-folder { justify-content: center; align-items: flex-start; border-style: dashed; background: none; }
 #kept-info.warn { color: var(--danger); }
+
+/* the Results page in a window of its own (results-window.js) */
+body.apart #tabs, body.apart #keys, body.apart #results-window { display: none; }
+body.apart .brand { margin-right: auto; }

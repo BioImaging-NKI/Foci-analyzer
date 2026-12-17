@@ -7,6 +7,13 @@ have changed since that analysis, a banner says so: the results then belong to t
 
 ![The Results page](../images/results.png)
 
+## In a window of its own
+
+**⧉ Own window** at the top right of the page (or ++ctrl+shift+r++) shows the Results page in a second window, for example
+on a second screen, next to the images on the Analyze page. What you open in the viewer from there (**Open in viewer** on the Cell card, a
+double click on a row of the table) appears in the main window. Close the second window to have
+the Results page in the main window again.
+
 ## The graphs
 
 The page opens with an overview: small graphs of the main measures of the analysis, made from its tables, and

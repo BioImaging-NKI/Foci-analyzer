@@ -1,18 +1,20 @@
 // Foci Analyzer window: pages, the experiment, the settings form (drawn from the schema), the viewer with
 // the live preview, and the batch run. The Results page is in results.js, the viewer in viewer.js.
 
-import { $, el, api, status, fmt, helpIcon, store, reloadOnce, condColor, condDot, ask, askText, choose as chooseWay } from "./util.js";
+import { $, el, api, apiChoosing, pickPaths, shell, tellWindows, onWindows, setTheme, status, fmt, helpIcon, store, reloadOnce, condColor, condDot, ask, askText, choose as chooseWay } from "./util.js";
 import { Viewer, parsePolys, inside } from "./viewer.js";
-import { initResults, loadResults } from "./results.js";
+import { initResults, loadResults, reloadChoices } from "./results.js";
 
 const S = { schema: [], settings: {}, conditions: [], images: [], remarks: [], output: "", models: {}, batch: {},
   catalog: { models: {}, docs: {} }, installed: null, analyzed: { ids: [], current: false } };
 
 // ---------------------------------------------------------------- pages
+let resultsApart = false;  // the Results page is in a window of its own (see "the Results window")
 function showPage(name) {
+  if (name === "results" && resultsApart) { shell.openResults(); return; }  // to the front; this window keeps its page
   for (const b of $("tabs").children) b.classList.toggle("on", b.dataset.page === name);
   for (const p of document.querySelectorAll(".page")) p.hidden = p.id !== `page-${name}`;
-  $("keys").hidden = name !== "analyze";
+  $("keys").hidden = name !== "analyze"; $("results-window").hidden = !shell || name !== "results";
   if (name === "analyze") viewer.requestDraw();
   if (name === "results") loadResults();
   if (name === "settings") loadProgram();
@@ -61,40 +63,23 @@ function pathsIn(text) {
     .map((s) => s.startsWith("file:///") ? decodeURIComponent(s.slice(8)) : s)
     .filter((s) => /^([A-Za-z]:[\\/]|\\\\|\/)/.test(s));
 }
-// A drop: the browser gives the names and sizes of the files, not where they are; they are looked up by name
-// and size: first in what is selected or shown in the open Explorer / Finder windows, then near the
-// experiment's folders and in the folders chosen recently (finder.py on the server)
-let dragAsked = 0;
-document.addEventListener("dragenter", (e) => {  // ask the file windows now, so they are known at the drop
-  if (!(e.dataTransfer?.types || []).includes("Files") || Date.now() - dragAsked < 5000) return;
-  dragAsked = Date.now();
-  api("/api/experiment/drag", {}).catch(() => {});
-});
-async function resolveDrop(dt, hints) {
-  const typed = pathsIn(dt.getData("text/uri-list") || dt.getData("text/plain"));  // some file managers give paths
-  const items = [...(dt.items || [])].map((it) => it.webkitGetAsEntry && it.webkitGetAsEntry()).filter(Boolean);
-  const files = items.length ? items.map((en) => ({ name: en.name, dir: en.isDirectory, size: en.isFile ? ([...dt.files].find((f) => f.name === en.name)?.size || 0) : 0 }))
-    : [...dt.files].map((f) => ({ name: f.name, size: f.size, dir: false }));
-  if (typed.length) return { r: await (await api("/api/experiment/find", { paths: typed })).json(), files };
-  if (!files.length) return null;
-  status(`Looking for ${files.length === 1 ? files[0].name : `${files.length} files`} on the disk…`, false, -1);
-  return { r: await (await api("/api/experiment/find", { files, hints })).json(), files };
+// What was dropped: where the files and folders are (the window knows), or the paths in dropped text
+async function droppedPaths(dt) {
+  const files = [...dt.files], at = files.map((f) => (shell ? shell.pathOf(f) : ""));
+  const paths = files.length ? at.filter(Boolean) : pathsIn(dt.getData("text/uri-list") || dt.getData("text/plain"));
+  if (!paths.length && !files.length) return null;
+  const r = paths.length ? await (await api("/api/experiment/find", { paths })).json() : { found: [], missing: [], folders: [] };
+  r.missing.push(...files.filter((_f, i) => !at[i]).map((f) => f.name));  // of an e-mail, a zip file, a web page
+  return r;
 }
+const notOnDisk = ({ missing: m }) => (m.length ? `; not a file on a disk: ${m.slice(0, 3).join(", ")}${m.length > 3 ? ` and ${m.length - 3} more` : ""} (save it in a folder first)` : "");
 async function dropOn(c, dt) {
   try {
-    const got = await resolveDrop(dt, S.conditions.flatMap((x) => x.folders));
+    const got = await droppedPaths(dt);
     if (!got) return;
-    const { r, files } = got;
-    const n = addTo(c, r.found);
+    const n = addTo(c, got.found);
     if (n) { renderConditions(); await scan(); }
-    const amb = Object.keys(r.ambiguous || {}), miss = r.missing || [];
-    if (!amb.length && !miss.length) { status(`${n} added to ${c.name}`); return; }
-    const names = [...amb, ...miss];
-    status(`${n ? `${n} added to ${c.name}; ` : ""}${names.slice(0, 3).join(", ")}${names.length > 3 ? ` and ${names.length - 3} more` : ""}: `
-      + (amb.length && !miss.length ? "in more than one folder" : "not found")
-      + "; choose them in the dialog (a browser does not tell where dropped files are)");
-    const dirs = files.filter((f) => f.dir && names.includes(f.name)).length;
-    setTimeout(() => addPaths(c, dirs && dirs === names.length ? "folder" : "files"), 600);
+    status(`${n} added to ${c.name}${notOnDisk(got)}`, !n && got.missing.length > 0);
   } catch (e) { status(e.message, true); }
 }
 // Ctrl+V of paths (Explorer: Ctrl+Shift+C, Copy as path) on the Experiment page: into the condition clicked last
@@ -114,8 +99,8 @@ document.addEventListener("paste", async (e) => {
     status(`${n} pasted into ${c.name}` + (r.missing.length ? `; not there: ${r.missing.slice(0, 3).join(", ")}` : ""), !!r.missing.length);
   } catch (err) { status(err.message, true); }
 });
-async function pick(kind) {
-  try { return (await (await api("/api/pick", { kind })).json()).paths; }
+async function pick(kind, start = "") {
+  try { return await pickPaths(kind, start); }
   catch (e) { status(e.message, true); return null; }
 }
 async function addPaths(c, kind) {
@@ -537,7 +522,7 @@ function adoptExperiment(r) {
 async function openExperiment(body) {
   try {
     status("Opening the experiment…", false, -1);
-    const r = await (await api("/api/experiments/open", body)).json();
+    const r = await apiChoosing("/api/experiments/open", body);
     if (r.canceled) { status(""); return; }
     const missing = adoptExperiment(r);
     status(`Opened “${r.opened}”: ${imgs(S.images.length)}${missing ? ` (${missing} not found)` : ""}`);
@@ -553,16 +538,15 @@ async function newExperiment(conditions) {
 // dropped on the start screen: a new experiment, one condition per folder (files: per folder they are in)
 async function dropNew(dt) {
   try {
-    const got = await resolveDrop(dt, []);
+    const got = await droppedPaths(dt);
     if (!got) return;
-    const { r, files } = got;
-    if (!r.found.length) { status("The dropped files were not found (a browser does not tell where they are): New experiment, then Add folder chooses them in the dialog"); return; }
-    const dirs = new Set(files.filter((f) => f.dir).map((f) => f.name));
+    if (!got.found.length) { status(`Nothing was opened${notOnDisk(got)}`, true); return; }
+    const dirs = new Set(got.folders);
     const base = (p) => p.replace(/[\\/]+$/, "").split(/[\\/]/).pop();
     const parent = (p) => p.replace(/[\\/][^\\/]*$/, "");
     const groups = new Map();
-    for (const p of r.found) {
-      const folder = dirs.has(base(p)) ? p : parent(p);
+    for (const p of got.found) {
+      const folder = dirs.has(p) ? p : parent(p);
       if (!groups.has(folder)) groups.set(folder, []);
       if (folder !== p) groups.get(folder).push(p);
     }
@@ -574,6 +558,7 @@ async function dropNew(dt) {
       conditions.push({ name, folders: list.length ? list : [folder], pattern: "*", recursive: false });
     }
     await newExperiment(conditions);
+    if (got.missing.length) status(`The other files were not opened${notOnDisk(got)}`, true);
   } catch (e) { status(e.message, true); }
 }
 $("exp-all").onclick = () => showHome(true);
@@ -740,7 +725,7 @@ function modelControl(f, group, id, sectionKey, index) {
   };
   const path = el("input", { type: "text", value: known ? "" : v, placeholder: "The folder or file of your model", "aria-label": "Path of your own model", onchange: (e) => save(e.target.value.trim()) });
   const browse = el("button", { textContent: "Browse…", onclick: async () => {
-    const p = await pick(net === "cellpose" || net === "instanseg" ? "files" : "folder");
+    const p = await pick(net === "cellpose" || net === "instanseg" ? "file" : "folder");
     if (p && p[0]) { path.value = p[0]; save(p[0]); } } });
   const own = el("div", { class: "row own-model" }, path, browse);
   own.hidden = known;
@@ -1732,7 +1717,7 @@ async function undoCells(redo) {
   } catch (e) { status(e.message, true); }
 }
 document.addEventListener("keydown", (e) => {
-  if (otherTab || $("page-analyze").hidden || !(e.ctrlKey || e.metaKey) || e.altKey) return;
+  if ($("page-analyze").hidden || !(e.ctrlKey || e.metaKey) || e.altKey) return;
   const tag = e.target.tagName;
   if (tag === "TEXTAREA" || (tag === "INPUT" && !["checkbox", "range", "color"].includes(e.target.type))) return;
   const k = e.key.toLowerCase();
@@ -2149,7 +2134,7 @@ const KEYS = [
 const MOUSE = [["Wheel", "zoom"], ["Ctrl + wheel", "slice"], ["Alt + wheel", "frame"], ["Drag", "move the image"], ["Click", "a cell: its numbers"],
   ["Ctrl + click", "add or drop a cell"], ["Shift + drag", "the cells in a box"]];
 document.addEventListener("keydown", (e) => {
-  if (otherTab || $("page-analyze").hidden || e.ctrlKey || e.metaKey || e.altKey) return;
+  if ($("page-analyze").hidden || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key === "Escape" && (V.multi.size || V.sel)) { V.multi.clear(); selectCell(0, null); return; }
   const t = e.target, tag = t.tagName, type = t.type;
   if (tag === "SELECT" || tag === "TEXTAREA" || t.isContentEditable || (tag === "INPUT" && !["checkbox", "range", "color"].includes(type))) return;
@@ -2231,6 +2216,7 @@ function showProgress(b) {
   $("progress-bar").style.width = `${100 * far}%`;
   const parts = [b.current, ...(b.steps || []), b.reused ? `${b.reused} from before` : "", timeLeft(b.left)].filter(Boolean).join(" · ");
   if (b.running) status(`Analyzing ${b.total === (S.images.length || b.total) ? "all images" : "images"}: ${b.done} of ${b.total}${parts ? ` · ${parts}` : ""}`, false, b.total ? far : -1, true);
+  if (shell) shell.progress(b.running ? (b.total ? far : -1) : null);  // on the taskbar
   if (b.running) $("progress-text").textContent = `${b.done} of ${b.total} images${parts ? ` · ${parts}` : ""}`;
   else $("progress-text").replaceChildren(...runErrors(b));
 }
@@ -2259,6 +2245,7 @@ async function poll() {
     const b = await (await api("/api/batch")).json(); showProgress(b);
     if (b.running) { S.batchRunning = true; pollTimer = setTimeout(poll, 600); return; }
     const ended = S.batchRunning; S.batchRunning = false;
+    tellWindows({ type: "results" });
     if (b.stop) status("Stopped");
     else if (b.total) {
       const failed = (b.errors || []).length, analyzed = b.done - failed - (b.reused || 0);
@@ -2269,29 +2256,13 @@ async function poll() {
       const a = S.analyzed, where = a.name ? `; the analysis “${a.name}” holds ${imgs(a.ids.length)}` : "";
       status(text + where, !!failed);
       if (ended) tellDone(failed ? "The analysis is done, with errors" : "The analysis is done", text + where);
-      if (!failed) showPage("results");
+      if (!failed && !resultsApart) showPage("results");
     }
   } catch (e) { status(e.message, true); }
 }
 // a long task is done: a notice of the system and a short sound, when the window is not in front
-// Asked once, in the window, before the browser's own small question (which says "http://127.0.0.1:8770 wants
-// to show notifications" in the corner): what it is for, and No is remembered, so the browser never asks.
-async function askToTell() {
-  if (!("Notification" in window) || Notification.permission !== "default" || store("fa.notify.asked")) return;
-  store("fa.notify.asked", true);
-  const yes = await ask("Foci Analyzer can show a notice in the corner of the screen when a long task (an analysis, "
-    + "an installation) is done, also when its window is behind other windows.\n\nIf you choose Yes, the browser asks "
-    + "once more: choose Allow there.", { title: "A notice when it is done?", ok: "Yes", cancel: "No" });
-  if (yes) Notification.requestPermission().catch(() => {});
-}
-function tellDone(title, body) {
-  if (!document.hidden && document.hasFocus()) return;
-  try {
-    if ("Notification" in window && Notification.permission === "granted") {
-      const n = new Notification(title, { body, icon: "/static/favicon.png" });
-      n.onclick = () => { window.focus(); n.close(); };
-    }
-  } catch { /* no notices in this browser */ }
+async function tellDone(title, body) {
+  if (!shell || !await shell.notify(title, body)) return;
   try {
     const ac = new AudioContext(), o = ac.createOscillator(), g = ac.createGain();
     o.frequency.value = 880; g.gain.setValueAtTime(0.0001, ac.currentTime);
@@ -2302,7 +2273,6 @@ function tellDone(title, body) {
   } catch { /* no sound */ }
 }
 async function run(images, how0 = null) {  // how0: which analysis, decided already (else asked when needed)
-  await askToTell();
   // first what would make the run useless: settings that cannot work, images that do not fit them
   let plan = null;
   try {
@@ -2368,7 +2338,7 @@ async function saved(what, request, button) {
 }
 $("load-settings").onclick = async () => {
   try {
-    const r = await (await api("/api/settings/load", {})).json();
+    const r = await apiChoosing("/api/settings/load", {});
     if (r.canceled) return;
     S.settings = r.settings; renderSettings(); updateChannelColors();
     status(`Settings loaded from ${r.path}`);
@@ -2376,7 +2346,10 @@ $("load-settings").onclick = async () => {
     if (V.id && (V.preview || ofShown(previewNow)) && $("live").checked) runPreview(lastKind());
   } catch (e) { status(e.message, true); }
 };
-$("save-settings").onclick = () => saved("the settings", () => api("/api/settings/save", { settings: S.settings }));
+$("save-settings").onclick = () => saved("the settings", async () => {
+  const r = await apiChoosing("/api/settings/save", { settings: S.settings });
+  return { json: () => r };
+});
 function shownZ() { return V.mode === "slice" ? V.z : V.mode; }
 $("save-view").onclick = () => {
   if (!V.info) return status("Choose an image first", true);
@@ -2466,7 +2439,7 @@ async function loadProgram(change) {
     if (seq !== programSeq) return;  // a newer answer (after Apply or Use) is coming: this one would undo it
     const inputs = {};
     S.installed = p.installed; S.gpu = p.gpu_ready; renderSettings();
-    $("opt-gpu").checked = p.gpu !== false; $("opt-workers").value = p.workers || ""; $("opt-window").checked = p.window !== false;
+    $("opt-gpu").checked = p.gpu !== false; $("opt-workers").value = p.workers || "";
     const version = (n) => n.version ? n.version : !p.can_install ? "not installed"
       : el("button", { textContent: p.install.running && p.install.network === n.name ? "Installing…" : "Install", disabled: p.install.running,
         title: "Download and install this network into the folder of Foci Analyzer (a few GB; takes minutes)", onclick: () => installNetwork(n.name, n.label) });
@@ -2480,7 +2453,7 @@ async function loadProgram(change) {
     const browse = (input) => el("button", { class: "browse", textContent: "Browse…", title: "Choose the folder of the environment",
       onclick: async () => {
         try {
-          const got = (await (await api("/api/pick", { kind: "env", start: input.value })).json()).paths;
+          const got = await pickPaths("env", input.value);
           if (got && got[0]) { input.value = got[0]; apply(); }
         } catch (e) { status(e.message, true); }
       } });
@@ -2523,7 +2496,7 @@ let envFound = null, envSearched = false;
 async function searchEnvs(body) {
   status(body.browse ? "Choose the folder…" : "Looking for environments with networks on this computer…", false, -1);
   try {
-    const r = await (await api("/api/program/search", body)).json();
+    const r = await apiChoosing("/api/program/search", body);
     if (r.canceled) { status(""); return; }
     envFound = r;
     status(r.found.length ? `${r.found.length} environments with networks found` : `No environments with networks found${r.folder ? ` in ${r.folder}` : ""}`);
@@ -2609,7 +2582,6 @@ function watchUpgrades() {
 }
 
 async function installNetwork(name, label, body = { network: name }) {
-  await askToTell();
   try { await api("/api/program/install", body); } catch (e) { status(e.message, true); return; }
   const poll = async () => {
     try {
@@ -2644,9 +2616,8 @@ async function keptFolder(folder) {
 $("kept-choose").onclick = async () => { const p = await pick("folder"); if (p && p[0]) keptFolder(p[0]); };
 $("kept-default").onclick = () => keptFolder("");
 $("opt-apply").onclick = () => loadProgram({ gpu: $("opt-gpu").checked, workers: parseInt($("opt-workers").value, 10) || 0 });
-$("opt-window").onchange = () => loadProgram({ window: $("opt-window").checked });
 
-// The program stopped without this tab (closed by the setup, or ended otherwise): say so instead of a window
+// The program stopped without this window (closed by the setup, or ended otherwise): say so instead of a window
 // that no longer answers, and load the window again as soon as Foci Analyzer runs again.
 let leaving = false;
 setInterval(() => {
@@ -2657,30 +2628,14 @@ setInterval(() => {
     if (leaving) return;
     leaving = true;
     document.body.replaceChildren(el("div", { style: "margin:60px auto;max-width:560px;font-size:16px;line-height:1.5" },
-      el("p", { textContent: "Foci Analyzer has stopped (for example closed by its setup)." }),
-      el("p", { style: "color:var(--muted)", textContent: "This tab comes back by itself when Foci Analyzer starts again." })));
+      el("p", { textContent: "Foci Analyzer has stopped (for example closed by its setup, or because of a problem)." }),
+      el("p", { style: "color:var(--muted)", textContent: "Start Foci Analyzer again to go on where you were." })));
     const back = () => fetch("/", { cache: "no-store" }).then((r) => { if (r.ok) location.reload(); else setTimeout(back, 1000); }).catch(() => setTimeout(back, 1000));
     back();
   });
 }, 3000);
 
-// One working tab: a page cannot bring an open tab to the front, so a start that finds Foci Analyzer running opens a
-// new tab, and that newest tab takes over. The older ones wait behind a notice (all tabs share one analysis).
-let otherTab = false;
-if ("BroadcastChannel" in window) {
-  const tabs = new BroadcastChannel("foci-analyzer");
-  tabs.onmessage = (e) => {
-    if (e.data !== "here" || otherTab || leaving) return;
-    otherTab = true;
-    document.body.append(el("div", { class: "dialog", id: "other-tab" }, el("div", { class: "dialog-box" },
-      el("h2", { textContent: "Foci Analyzer is open in another tab" }),
-      el("p", { textContent: "Only one tab works at a time. Close this one, or use it here instead (the other tab then waits)." }),
-      el("div", { class: "row" }, el("button", { class: "primary", textContent: "Use this tab", onclick: () => location.reload() })))));
-  };
-  tabs.postMessage("here");
-}
-
-// Full screen: the button and F11 use the page's full screen (the browser's own F11 looks the same).
+// Full screen: the button, the menu and F11.
 function toggleFullscreen() {
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   else document.documentElement.requestFullscreen().catch((e) => status(`Full screen is not possible here: ${e.message}`, true));
@@ -2688,15 +2643,8 @@ function toggleFullscreen() {
 $("fullscreen").onclick = toggleFullscreen;
 document.addEventListener("fullscreenchange", () => { $("fullscreen").textContent = document.fullscreenElement ? "Exit full screen" : "Full screen"; });
 document.addEventListener("keydown", (e) => {
-  if (e.key === "F11" && !otherTab && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); toggleFullscreen(); }
+  if (e.key === "F11" && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); toggleFullscreen(); }
 });
-
-$("quit").onclick = async () => {
-  if (S.batch.running && !await ask("An analysis is running. Stop Foci Analyzer anyway?", { ok: "Stop", danger: true })) return;
-  leaving = true;
-  try { await api("/api/quit", {}); } catch { /* it is stopping */ }
-  document.body.replaceChildren(el("p", { style: "margin:60px auto;font-size:16px", textContent: "Foci Analyzer has stopped. You can close this tab." }));
-};
 
 // ---------------------------------------------------------------- updates (updates.py)
 let U = null, updateLater = false;
@@ -2796,9 +2744,9 @@ async function problemReport() {
 $("report-save").onclick = async () => {
   try {
     const text = await problemReport(), name = `foci-analyzer-report-${new Date().toISOString().slice(0, 16).replace(/[T:]/g, "-")}.txt`;
-    const a = el("a", { href: URL.createObjectURL(new Blob([text], { type: "text/plain" })), download: name });
-    document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-    status(`Saved ${name} in your downloads folder: read it, then send it to whoever helps you`);
+    if (!shell) throw new Error("Saving needs the window of Foci Analyzer: use Copy instead");
+    const path = await shell.saveText(name, text);
+    status(path ? `Saved ${path}: read it, then send it to whoever helps you` : "");
   } catch (e) { status(e.message, true); }
 };
 $("report-copy").onclick = async () => {
@@ -2812,11 +2760,10 @@ $("report-issue").onclick = () => {
 };
 
 // ---------------------------------------------------------------- start
-/* Opened as a window of its own (?window, from the program): as high as the screen and as wide as makes the
-   viewer square, in the middle. Once: the browser would otherwise keep the size it remembered. */
+/* The first time the window opens (later it opens where it was, electron/main.js): as high as the screen and as wide
+   as makes the viewer square. Then the window is shown: it waits for the page to be drawn. */
 async function fitWindow() {
-  if (!new URLSearchParams(location.search).has("window")) return;
-  history.replaceState(null, "", location.pathname + location.hash);
+  if (!shell) return;
   const viewerBox = () => {  // the viewer of the Analyze page, also while another page is shown (no repaint in between)
     const pages = [...document.querySelectorAll(".page")], was = pages.map((p) => p.hidden);
     pages.forEach((p) => { p.hidden = p.id !== "page-analyze"; });
@@ -2824,24 +2771,21 @@ async function fitWindow() {
     pages.forEach((p, i) => { p.hidden = was[i]; });
     return r;
   };
-  const sw = screen.availWidth, sh = screen.availHeight, left = screen.availLeft || 0, top = screen.availTop || 0;
-  const settle = () => new Promise((ok) => setTimeout(ok, 300));
-  try {
-    let w = Math.min(sw, window.outerWidth);
-    window.moveTo(left, top); window.resizeTo(w, sh); await settle();
-    for (let i = 0; i < 3; i++) {  // again when the bar above the viewer wraps differently at the new width
-      const r = viewerBox();
-      const want = Math.round(Math.max(900, Math.min(sw, window.outerWidth + r.height - r.width)));
-      if (Math.abs(want - window.outerWidth) < 4) break;
-      w = want;
-      window.resizeTo(w, sh); window.moveTo(left + Math.round((sw - w) / 2), top); await settle();
-    }
-  } catch { /* a browser tab cannot be resized: it stays as it is */ }
+  let w = await shell.fit();  // null: it has a place already
+  for (let i = 0; w && i < 4; i++) {  // again when the bar above the viewer wraps differently at the new width
+    const r = viewerBox(), want = Math.round(w + r.height - r.width);
+    if (i && Math.abs(want - w) < 4) break;
+    const now = await shell.fit(want);
+    if (i && now === w) break;  // not wider than the screen, nor narrower than the page needs
+    w = now; await new Promise((ok) => setTimeout(ok, 150));
+  }
+  shell.reveal();
 }
-fitWindow();
 
-window.FA = { viewer, V, S };  // for looking at the state from the browser console
-initResults({
+// ---------------------------------------------------------------- the Results window, next to this one
+// What the Results page needs of this window, and may ask of it: the same when it is a window of its own
+// (results-window.js), which then gets what the viewer shows as messages, and sends what it asks.
+const forResults = {
   openCell: async (id, frame, x, y, width, z) => {  // from a clicked point on the Results page
     showPage("analyze");
     if (V.id !== id) await openImage(id);
@@ -2888,7 +2832,101 @@ initResults({
     if (V.id && !S.images.some((i) => i.id === V.id)) closeImage();
     settingsBefore = null; useAnalysisSettings(settings);
   },
+};
+initResults(forResults);
+window.FA = { viewer, V, S };  // for looking at the state from the developer tools, and for the tools of the manual
+$("results-window").onclick = () => openResultsWindow();
+function openResultsWindow() {
+  if (!shell) return;
+  shell.openResults();
+  if (!$("page-results").hidden) showPage("analyze");  // the graphs there, the images here
+}
+let toldView = "";
+function tellView(again) {  // what the viewer shows (channels, overlays, slice), for the pictures of the Cell card
+  if (!resultsApart) return;
+  const message = { type: "view", id: V.id, display: V.id ? forResults.display(V.id) : null, look: forResults.look(), overlays: forResults.overlays(), view: forResults.view(V.id) };
+  const text = JSON.stringify(message);
+  if (text !== toldView || again) { toldView = text; tellWindows(message); }
+}
+setInterval(tellView, 500);
+onWindows((m) => {
+  if (m.type === "hello") tellView(true);  // the Results window has opened (or was loaded again)
+  if (m.type !== "ask" || !Object.hasOwn(forResults, m.what)) return;
+  if (shell) shell.raiseMain(m.what !== "openCell" && m.what !== "runChanged");
+  forResults[m.what](...m.args);
 });
+
+// ---------------------------------------------------------------- the menu bar and closing (electron/main.js)
+// A choice in the menu: the same as the button on the page
+function press(id) {
+  const b = $(id);
+  if (b.disabled) status(b.title || "Not possible now", true); else b.click();
+}
+const COMMANDS = {
+  "page-experiment": () => showPage("experiment"), "page-analyze": () => showPage("analyze"), "page-results": () => showPage("results"), "page-settings": () => showPage("settings"),
+  "new-experiment": () => { showPage("experiment"); press("home-new"); },
+  "all-experiments": () => { showPage("experiment"); showHome(true); },
+  "open-experiment": () => { showPage("experiment"); press("home-open"); },
+  "open-images": () => { showPage("experiment"); showHome(false); press("quick-files"); },
+  "open-folder": () => { showPage("experiment"); showHome(false); press("quick-folder"); },
+  "load-settings": () => { showPage("analyze"); press("load-settings"); },
+  "save-settings": () => press("save-settings"),
+  "results-folder": async () => { try { await api("/api/results/open", {}); } catch (e) { status(e.message, true); } },
+  "results-window": () => openResultsWindow(),
+  "analyze-now": () => { showPage("analyze"); if (V.id) press("analyze-now"); else status("Choose an image first", true); },
+  "analyze-all": () => { showPage("analyze"); press("run"); },
+  stop: () => { if ($("cancel").hidden) status("Nothing is being analyzed"); else press("cancel"); },
+  keys: () => { showPage("analyze"); $("keys").open = true; },
+  "check-updates": () => { showPage("settings"); press("upd-check"); },
+  report: () => { showPage("settings"); $("report-save").scrollIntoView({ block: "center" }); $("report-save").focus(); },
+  fullscreen: () => toggleFullscreen(),
+  undo: () => undoCommand(false), redo: () => undoCommand(true),
+  "theme-dark": () => setTheme("dark"), "theme-light": () => setTheme("light"), "theme-auto": () => setTheme("auto"),
+};
+function undoCommand(redo) {  // in a text box: of the typing; else of removing cells
+  const a = document.activeElement, typing = a && (a.tagName === "TEXTAREA" || (a.tagName === "INPUT" && ["text", "number"].includes(a.type)));
+  if (typing) shell.undoText(redo);
+  else if ($("page-analyze").hidden) status(`Nothing to ${redo ? "redo" : "undo"} on this page`);
+  else undoCells(redo);
+}
+const DURING_QUESTION = ["fullscreen", "theme-dark", "theme-light", "theme-auto", "undo", "redo"];
+if (shell) {
+  shell.onCommand((name) => {
+    if (leaving || !COMMANDS[name] || (document.querySelector("dialog[open]") && !DURING_QUESTION.includes(name))) return;
+    COMMANDS[name]();
+  });
+  shell.onResults((open) => {
+    resultsApart = open;
+    if (!open) reloadChoices();  // its graphs and choices, when the page is shown here again
+  });
+  shell.resultsOpen().then((open) => { resultsApart = open; });
+  let asking = false;
+  shell.onClosing(async () => {
+    shell.closingSeen();
+    if (asking) return;
+    asking = true;
+    try { if (leaving || await mayClose()) shell.close(); } finally { asking = false; }
+  });
+}
+// Closing the window stops Foci Analyzer: while something runs, that is asked first
+async function mayClose() {
+  let b = S.batch || {}, installing = false;
+  try {
+    b = await (await api("/api/batch")).json();
+    installing = (await (await api("/api/program/install")).json()).running;
+  } catch { return true; }  // the program has stopped already
+  if (b.running && !b.stop) {
+    const way = await chooseWay(`${b.done} of ${b.total} images are analyzed.`, { title: "An analysis is running", ok: "Close", options: [
+      { value: "go", label: "Finish the analysis without the window", detail: "Foci Analyzer stops when it is done. Starting Foci Analyzer again before that brings the window back." },
+      { value: "stop", label: "Stop the analysis", detail: "The images analyzed so far are kept in the analysis; the others can be analyzed later." }] });
+    if (!way) return false;
+    if (way.value === "go") { shell.hide(); return false; }
+    await api("/api/batch/stop", {}).catch(() => {});
+  } else if (installing) {
+    return ask("An installation is running (see the Preferences page). It is finished first; then Foci Analyzer stops.", { title: "Close Foci Analyzer?", ok: "Close" });
+  }
+  return true;
+}
 (async () => {
   try {
     Object.assign(S, await (await api("/api/state")).json());
@@ -2902,16 +2940,14 @@ initResults({
       if (list.experiments.length) showHome(true);
     }
   } catch (e) { status(e.message, true); }
+  fitWindow().catch(() => shell && shell.reveal());
   /* the check runs in the background on the server (at start, and when asked here, at most every 6 hours) */
   loadUpdate(); setTimeout(loadUpdate, 20000); setInterval(loadUpdate, 3600 * 1000);
-  /* the program stops a minute after the last window says goodbye on closing, and 12 hours after the last word of any
-     window without one (a crashed browser). A window that the browser froze in the background asks nothing for
-     hours, without a goodbye: the program waits, and the window simply continues when it is used again */
+  /* the program stops with the window (cli.py). When it cannot see that (a page that another process shows): a minute
+     after this goodbye, or 12 hours after the last word */
   const alive = () => api("/api/alive").catch(() => {});
   setInterval(alive, 30000);
   addEventListener("pagehide", () => { if (!leaving) navigator.sendBeacon(`/api/bye?token=${encodeURIComponent(window.TOKEN)}`); });
-  addEventListener("pageshow", (e) => { if (e.persisted) alive(); });  /* back from the browser's page cache */
-  document.addEventListener("resume", alive);  /* unfrozen */
 })();
 
 $("kept-clear").onclick = async () => {

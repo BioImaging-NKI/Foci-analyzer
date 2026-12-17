@@ -1,4 +1,4 @@
-"""Foci Analyzer: foci in nuclei and cells, with a browser window."""
+"""Foci Analyzer: foci in nuclei and cells, in a window of its own."""
 
 __version__ = "2.0.0b28"
 

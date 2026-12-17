@@ -166,8 +166,12 @@ export function drawTable() {
   view = { tab, data, cols, rows, body, box };
   if (!rows.length) return;
   box.addEventListener("scroll", () => requestAnimationFrame(paint), { passive: true });
-  box.addEventListener("click", (e) => { const r = rowAt(e); if (r !== null) { view.at = r; view.data.pick(view.rows[r]); } });
-  box.addEventListener("dblclick", (e) => { const r = rowAt(e); if (r !== null && !["conditions", "images"].includes(view.tab)) view.data.open(view.rows[r]); });
+  box.addEventListener("click", (e) => {  // twice: opens it in the viewer (no dblclick event: the first click draws the rows again)
+    const r = rowAt(e);
+    if (r === null) return;
+    view.at = r;
+    if (e.detail === 2 && !["conditions", "images"].includes(view.tab)) view.data.open(view.rows[r]); else view.data.pick(view.rows[r]);
+  });
   box.addEventListener("keydown", onKey);
   box.scrollTop = keep[0]; box.scrollLeft = keep[1];
   paint(true); markTable();

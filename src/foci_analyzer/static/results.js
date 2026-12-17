@@ -5,7 +5,7 @@
 // viewer. The tables come as columns of numbers (columnar.py) and are read again only when they change; graphs
 // over time are drawn on a canvas (plots.js), the others with Plotly, and a graph is drawn again only when it changed.
 
-import { $, el, api, status, fmt, pvalue, helpIcon, isDark, store, condColor, ask, askText } from "./util.js";
+import { $, el, api, apiChoosing, status, fmt, pvalue, helpIcon, isDark, store, condColor, ask, askText } from "./util.js";
 import { trackColor } from "./viewer.js";
 import { initTable, drawTable, markTable } from "./table.js";
 import { Geom, drawBase, drawSelection, drawHover, pick, quantiles, legendHeight, SvgCtx, nearestIndex } from "./plots.js";
@@ -37,10 +37,19 @@ const LAYERS = {
   coloc: [["box", "cells (box)", true], ["chance", "by chance", true], ["img", "image means", true]],
 };
 const R = { cells: null, foci: null, tracks: null, images: null, summary: null, meta: {}, loaded: false, runs: [], key: null, version: "", idx: null, sel: null };
-const C = Object.assign({ unit: "image", off: [], removed: [], edits: {}, added: [], big: null }, store("fa.results") || {});
-for (const k of ["removed", "added", "off"]) if (!Array.isArray(C[k])) C[k] = [];
-for (const k of ["table", "measure", "plot", "x", "channel", "log"]) delete C[k];  // the page before the overview
-if (!C.edits || typeof C.edits !== "object") C.edits = {};
+const C = {};  // the choices on this page: the graphs, what they show
+function readChoices() {
+  for (const k of Object.keys(C)) delete C[k];
+  Object.assign(C, { unit: "image", off: [], removed: [], edits: {}, added: [], big: null }, store("fa.results") || {});
+  for (const k of ["removed", "added", "off"]) if (!Array.isArray(C[k])) C[k] = [];
+  for (const k of ["table", "measure", "plot", "x", "channel", "log"]) delete C[k];  // the page before the overview
+  if (!C.edits || typeof C.edits !== "object") C.edits = {};
+}
+readChoices();
+// made in the Results window, which has closed: this page goes on with them
+export function reloadChoices() { readChoices(); FIGS.clear(); CARDS.clear(); if (R.loaded && !$("page-results").hidden) render(); }
+// the viewer (in the other window) shows something else: the picture of the Cell card follows it
+export function lookChanged() { if (R.loaded && R.sel) drawCell(); }
 let hooks = {}, statsRun = 0;
 const put = (node, ...kids) => node.replaceChildren(...kids.flat().filter((k) => k !== null && k !== undefined));
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -273,7 +282,7 @@ function drawAnalyses() {
 }
 async function openRun(body) {
   try {
-    const r = await (await api("/api/results/run", body)).json();
+    const r = await apiChoosing("/api/results/run", body);
     if (r.canceled) { render(); return; }
     await loadResults(); hooks.runChanged && hooks.runChanged();
     status(`Shown: the ${r.name}${r.when ? ` (last analyzed ${shortWhen(r.when)})` : ""}`);
@@ -476,7 +485,7 @@ function render() {
 function changed() { store("fa.results", C); render(); }
 async function compareWith(body) {
   try {
-    const r = await (await api("/api/results/other", body)).json();
+    const r = await apiChoosing("/api/results/other", body);
     if (r.canceled) return;
     C.off = []; store("fa.results", C);
     await loadResults();

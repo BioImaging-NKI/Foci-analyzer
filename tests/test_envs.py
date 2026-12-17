@@ -1,10 +1,9 @@
-"""Sharing the networks of another environment (envs.py), and dropped files found on the disk (finder.py)."""
+"""Sharing the networks of another environment (envs.py)."""
 
-import os
 import sys
 from pathlib import Path
 
-from foci_analyzer import envs, finder
+from foci_analyzer import envs
 
 
 def _env(root: Path, packages: dict[str, str], conda: bool = True) -> Path:
@@ -50,7 +49,7 @@ def test_settings_take_a_folder(tmp_path, monkeypatch):
     monkeypatch.setenv("FOCI_ANALYZER_HOME", str(tmp_path / "home"))
     py = _env(tmp_path / "cp", {"cellpose": "3.1.1"})
     app = server.App.__new__(server.App)
-    app.program = {"pythons": {}, "gpu": True, "workers": 0, "window": True}
+    app.program = {"pythons": {}, "gpu": True, "workers": 0}
     monkeypatch.setattr(server.App, "_apply_program", lambda self: None)
     monkeypatch.setattr(server.App, "program_info", lambda self: self.program)
     app._warming = set()
@@ -123,65 +122,3 @@ def test_deconvolution_takes_a_pytorch_built_for_the_graphics_card(tmp_path, mon
         assert models.python_for("deconvolve") == installed
     finally:
         models.set_pythons("", {})
-
-
-def test_dropped_files_found_by_name_and_size(tmp_path, monkeypatch):
-    monkeypatch.setattr(Path, "home", lambda: tmp_path / "nobody")
-    data = tmp_path / "data"
-    (data / "exp1").mkdir(parents=True)
-    (data / "exp2" / "day2").mkdir(parents=True)
-    (data / "exp1" / "a.czi").write_bytes(b"x" * 10)
-    (data / "exp2" / "day2" / "b.czi").write_bytes(b"y" * 20)
-    (data / "exp2" / "day2" / "same.tif").write_bytes(b"z" * 5)
-    (data / "exp1" / "same.tif").write_bytes(b"z" * 5)
-    (data / "exp2" / "other.tif").write_bytes(b"q" * 7)
-    hints = [str(data / "exp1" / "a.czi")]  # the experiment has an image of exp1: exp1 and data are looked in
-    r = finder.find([{"name": "b.czi", "size": 20}, {"name": "other.tif", "size": 99}, {"name": "same.tif", "size": 5},
-                     {"name": "gone.tif", "size": 1}, {"name": "day2", "dir": True}], hints, tmp_path / "home")
-    assert sorted(r["found"]) == sorted([str(data / "exp2" / "day2" / "b.czi"), str(data / "exp2" / "day2")])
-    assert sorted(r["missing"]) == ["gone.tif", "other.tif"]  # other.tif: the size does not match
-    assert set(r["ambiguous"]) == {"same.tif"}
-
-
-def test_recent_folders_are_searched(tmp_path, monkeypatch):
-    monkeypatch.setattr(Path, "home", lambda: tmp_path / "nobody")
-    far = tmp_path / "far" / "away"
-    far.mkdir(parents=True)
-    (far / "c.lif").write_bytes(b"c" * 3)
-    home = tmp_path / "home"
-    assert finder.find([{"name": "c.lif", "size": 3}], [], home)["missing"] == ["c.lif"]
-    finder.remember(home, [str(far / "c.lif")])  # chosen once in the dialog
-    assert finder.find([{"name": "c.lif", "size": 3}], [], home)["found"] == [str(far / "c.lif")]
-
-
-def test_pasted_paths(tmp_path):
-    (tmp_path / "x.tif").write_bytes(b"")
-    r = finder.existing([f'"{tmp_path / "x.tif"}"', str(tmp_path / "nope.tif"), ""])
-    assert r == {"found": [str(tmp_path / "x.tif")], "missing": [str(tmp_path / "nope.tif")]}
-
-
-def test_dropped_files_found_in_the_open_file_windows(tmp_path, monkeypatch):
-    """What is selected in an Explorer / Finder window, or in the folder it shows, wins: also far from the
-    experiment, and also when a file of the same name is near it."""
-    monkeypatch.setattr(Path, "home", lambda: tmp_path / "nobody")
-    share = tmp_path / "share" / "lab" / "2026"
-    (share / "plate1").mkdir(parents=True)
-    (share / "plate1" / "a.czi").write_bytes(b"a" * 4)
-    (share / "b.czi").write_bytes(b"b" * 6)
-    near = tmp_path / "near"
-    near.mkdir()
-    (near / "b.czi").write_bytes(b"b" * 6)  # the same name and size near the experiment
-    files = [{"name": "a.czi", "size": 4}, {"name": "b.czi", "size": 6}, {"name": "plate1", "dir": True}]
-    before = finder.find(files, [str(near / "x.tif")], tmp_path / "home")  # without the windows
-    assert "a.czi" in before["missing"] and set(before["ambiguous"]) == {"b.czi"}
-    shown = {"folders": [str(share)], "selected": [str(share / "plate1" / "a.czi"), str(share / "plate1") + os.sep]}
-    r = finder.find(files, [str(near / "x.tif")], tmp_path / "home", shown)
-    assert sorted(r["found"]) == sorted([str(share / "plate1" / "a.czi"), str(share / "b.czi"), str(share / "plate1")])
-    assert r["missing"] == [] and r["ambiguous"] == {}
-
-
-def test_file_windows_never_fail(monkeypatch):
-    def broken(*a, **k):
-        raise OSError("no shell")
-    monkeypatch.setattr(finder.subprocess, "run", broken)
-    assert finder.file_windows() == {"folders": [], "selected": []}

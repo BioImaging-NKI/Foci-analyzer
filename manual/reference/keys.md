@@ -35,6 +35,24 @@ all of them under **Keys** at the top of the Analyze page.
 Mouse: wheel to zoom, drag to move, click a cell to select it. **Ctrl** + wheel: Z slice; **Alt** + wheel: time
 frame (with only slices or only frames, both wheels step through those). **Ctrl** + click: add a cell to the selection or drop it; **Shift** + drag: select the cells in a box.
 
+## Everywhere
+
+These work on every page, and also when a text box has the focus. The menu bar at the top shows them too. On macOS, use
+++cmd++ instead of ++ctrl++.
+
+| Key | What it does |
+|---|---|
+| ++ctrl+1++ ++ctrl+2++ ++ctrl+3++ | the Experiment, Analyze and Results page |
+| ++ctrl+comma++ | the Preferences page |
+| ++ctrl+n++ | new experiment |
+| ++ctrl+o++ | open images; with ++shift++: a folder of images |
+| ++ctrl+s++ | save the settings to a file |
+| ++ctrl+shift+r++ | the Results page in a window of its own |
+| ++ctrl+plus++ ++ctrl+minus++ ++ctrl+0++ | larger or smaller text and buttons, and back to the normal size |
+| ++ctrl+r++ | load the window again |
+| ++f1++ | this manual |
+| ++ctrl+q++ | quit (Windows, Linux; macOS ++cmd+q++) |
+
 ## Results page
 
 When a cell is selected (see [The Cell card](../guide/results.md#the-cell-card)) and no text box has the focus:

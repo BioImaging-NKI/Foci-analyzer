@@ -28,6 +28,7 @@ EXAMPLE = Path(os.environ.get("FA_EXAMPLE", "C:/PythonProjects/Foci-Analyzer/dat
 HOME = EXAMPLE / "home"
 PORT = int(os.environ.get("FA_PORT", "8772"))
 URL = f"http://127.0.0.1:{PORT}/"
+PAGE = URL + "?browser"  # the page as in the window (Electron), but in a browser: without ?browser it says to use the window
 VIEW = {"width": 1440, "height": 900}
 
 
@@ -61,7 +62,7 @@ def start() -> subprocess.Popen:
     results = EXAMPLE / "results"
     if (results / "run.json").is_file() or (results / ".segmentation").is_dir():
         shutil.rmtree(results)  # of an earlier run of this script: Analyze all images would ask what to do with them
-    proc = subprocess.Popen([PYTHON, "-m", "foci_analyzer", "--port", str(PORT), "--no-browser", "--home", str(HOME)],
+    proc = subprocess.Popen([PYTHON, "-m", "foci_analyzer", "--port", str(PORT), "--no-window", "--home", str(HOME)],
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     for _ in range(100):
         try:
@@ -101,11 +102,10 @@ def main(want_prefixes: list[str]) -> None:
         with sync_playwright() as pw:
             browser = pw.chromium.launch(channel="msedge")
             page = browser.new_page(viewport=VIEW, device_scale_factor=1.5, color_scheme="light")
-            page.add_init_script("localStorage.setItem('fa.notify.asked', 'true')")  # else Analyze all images asks first
-            page.goto(URL)
+            page.goto(PAGE)
             page.wait_for_function("window.FA")
             setup(page)
-            page.goto(URL)  # the page reads the settings and the experiment when it opens
+            page.goto(PAGE)  # the page reads the settings and the experiment when it opens
             page.wait_for_function("window.FA && window.FA.S.images.length === 2")
             if want("experiment"):
                 # the pictures of the images, made in the background (the first time from the files)
@@ -191,13 +191,16 @@ def main(want_prefixes: list[str]) -> None:
                 if want("foci_filtered"):
                     save(page.locator("#canvas-wrap"), "foci_filtered")
                 page.click("#filter-mode [data-f=raw]")
-                threshold = page.locator('input[type=range][aria-label="Threshold"]').first
-                threshold.evaluate("(r) => { r.value = 3; r.dispatchEvent(new Event('input', { bubbles: true })); }")
+                # the number next to the slider (the slider itself is logarithmic)
+                threshold = page.locator('.field:has(input[type=range][aria-label="Threshold"]) .control input').first
+                threshold.fill("3")
+                threshold.press("Enter")
                 page.wait_for_timeout(1500)
                 wait_preview(page)
                 if want("foci_low"):
                     save(page.locator("#canvas-wrap"), "foci_low")
-                threshold.evaluate("(r) => { r.value = 8; r.dispatchEvent(new Event('input', { bubbles: true })); }")
+                threshold.fill("8")
+                threshold.press("Enter")
                 page.wait_for_timeout(1500)
                 wait_preview(page)
                 page.check("#ch0")
@@ -211,6 +214,7 @@ def main(want_prefixes: list[str]) -> None:
                                    timeout=900_000)
             page.wait_for_timeout(3000)
             if want("results"):
+                page.evaluate("document.getElementById('results-window').hidden = false")  # the button that only the window has
                 save(page, "results")
                 home_crop("results")
             if want("analyses"):

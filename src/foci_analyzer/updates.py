@@ -6,7 +6,7 @@ only releases with the Windows setup attached (`FociAnalyzer-Setup-*.exe`) count
 
 The update downloads the release's source archive into the installation folder and runs its
 `installer/install.py --update` detached, with the networks that are installed now. That script waits until
-this program has stopped, shows its progress on the window's port (the browser tab follows it), installs,
+this program has stopped, shows its progress on the window's port (the window follows it), installs,
 and starts the new version. The user's settings, experiment and results are not touched.
 
 Only an installation made by the setup or install.sh can update itself (it has `bin/uv` and the program

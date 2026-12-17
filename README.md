@@ -73,6 +73,7 @@ done.
 
 ```
 uv sync
+uv run --no-project --python 3.12 installer/install.py --window-only --target .   # the window (Electron), once
 uv run foci-analyzer
 uv run pytest -q
 ```
@@ -85,7 +86,10 @@ The networks live in separate environments next to the program environment: `mod
 InstanSeg, Spotiflow, Trackastra) and `stardist-env` (TensorFlow 2.15: StarDist). Another Python can be given
 on the Preferences page, or with `FOCI_ANALYZER_MODELS_PYTHON`. To check an installation:
 `<install folder>/.venv/Scripts/python.exe installer/check.py` (on macOS and Linux `.venv/bin/python`) runs
-every installed network on a made-up image.
+every installed network on a made-up image, and `python tools/check_window.py <that python>` opens and closes the window.
+
+The window is Electron (`src/foci_analyzer/electron/`, started by `window.py`); the rest is the Python program and its
+page (`static/`). `python tools/electron_version.py <version>` changes the version of Electron.
 
 ## How to cite
 

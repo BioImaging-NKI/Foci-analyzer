@@ -38,7 +38,6 @@ from . import (
     envs,
     experiment,
     export,
-    finder,
     keep,
     models,
     pipeline,
@@ -47,33 +46,12 @@ from . import (
     stats,
     thumbs,
     updates,
+    window,
 )
 from . import analysis as an
 from .imagestore import ImageStore
 from .io import read_image
 from .stages import KeyLocks, StageCache, held, memory
-
-_PICK = """
-import sys, tkinter as tk
-from tkinter import filedialog
-root = tk.Tk(); root.withdraw(); root.attributes("-topmost", True)
-if sys.argv[1] == "files":
-    out = filedialog.askopenfilenames(title="Choose images", filetypes=[("Images", sys.argv[3]), ("Bio-Formats files", sys.argv[4]),
-                                                                                ("All files", "*.*")])
-    sys.stdout.write("\\n".join(out))
-elif sys.argv[1] == "open-settings":
-    sys.stdout.write(filedialog.askopenfilename(title="Load analysis settings", initialdir=sys.argv[2] or None,
-                     filetypes=[("Settings", "*.toml"), ("All files", "*.*")]) or "")
-elif sys.argv[1] == "save-settings":
-    sys.stdout.write(filedialog.asksaveasfilename(title="Save analysis settings", initialdir=sys.argv[2] or None,
-                     initialfile="foci_analyzer_settings.toml", defaultextension=".toml",
-                     filetypes=[("Settings", "*.toml")]) or "")
-elif sys.argv[1] == "env":
-    sys.stdout.write(filedialog.askdirectory(title="Choose the folder of a Python environment (or a folder with several)",
-                                             initialdir=sys.argv[2] or None, mustexist=True) or "")
-else:
-    sys.stdout.write(filedialog.askdirectory(title="Choose a folder") or "")
-"""
 
 
 def _env_stamp(py: str) -> list:
@@ -183,7 +161,6 @@ class App:
         self._showing_now: dict[int, list] = {}  # what is being made for the viewer (text, start time, how far)
         self.last: OrderedDict[tuple, pipeline.FrameResult] = OrderedDict()  # what the viewer shows, per image and frame
         self.program = {"pythons": {}, "gpu": True, "workers": 0,  # of this computer, not of an analysis
-                        "window": True,  # a browser window of its own (cli.open_window), else a tab
                         "cache_dir": "", "cache_gb": None}  # the kept deconvolutions: where, and at most how much
         self.moving = {"running": False, "done": 0, "total": 0}  # kept deconvolutions moving to another folder
         self.warm = False  # start the networks ahead of their first use (the window does, tests do not)
@@ -216,6 +193,7 @@ class App:
         self.last_seen: float | None = None  # the last request of a window (time.monotonic), for stopping unused
         self.closed = False  # that last request was a window's goodbye (closed or reloading)
         self.port = 0
+        self.quit_when_idle = False  # its window has ended (cli.main): stop when nothing runs any more
         self.stop_server = None  # set by cli.main: stops serving (after handing over to the update)
         self._set_env: set[str] = set()
         self._load()
@@ -226,7 +204,7 @@ class App:
             saved = json.loads((home() / "program.json").read_text(encoding="utf-8"))
             self.program = {"pythons": dict(saved.get("pythons", {})),
                             "gpu": bool(saved.get("gpu", True)), "workers": int(saved.get("workers", 0) or 0),
-                            "window": bool(saved.get("window", True)), "cache_dir": str(saved.get("cache_dir") or ""),
+                            "cache_dir": str(saved.get("cache_dir") or ""),
                             "cache_gb": float(saved["cache_gb"]) if saved.get("cache_gb") is not None else None}
             if _general_to_own(str(saved.get("python") or ""), self.program["pythons"]):
                 (home() / "program.json").write_text(json.dumps(self.program), encoding="utf-8")
@@ -489,7 +467,6 @@ class App:
         self.program = {"pythons": {k: resolve(v) for k, v in pythons.items() if k in models.NETWORKS and str(v).strip()}
                         if "pythons" in body else self.program["pythons"],
                         "gpu": bool(body.get("gpu", self.program.get("gpu", True))), "workers": workers,
-                        "window": bool(body.get("window", self.program.get("window", True))),
                         "cache_dir": self.program.get("cache_dir", ""), "cache_gb": self.program.get("cache_gb")}
         if "cache_gb" in body:
             try:
@@ -541,10 +518,9 @@ class App:
         """Environments with networks on this computer (envs.py), or in the folder the user chose."""
         folder = str(body.get("folder") or "").strip().strip('"')
         if body.get("browse"):
-            chosen = pick("env", folder)
-            if not chosen:
-                return {"found": [], "folder": "", "canceled": True}
-            folder = chosen[0]
+            if not body.get("chosen"):
+                return choose("env", folder)
+            folder = str(body["chosen"])
         if folder and not Path(folder).is_dir():
             raise ApiError(f"there is no such folder: {folder}")
         return {"found": envs.search(folder), "folder": folder}
@@ -697,10 +673,9 @@ class App:
         if self.progress.running:
             raise ApiError("an analysis is running: open another experiment when it is done")
         if body.get("browse"):
-            start = str(Path(self.results_folder() or ".").parent)
-            folder = next(iter(pick("folder", start)), "")
+            folder = str(body.get("chosen") or "")
             if not folder:
-                return {"canceled": True}
+                return choose("folder", self._beside_results())
             for name in ("Foci_Analyzer_results", "results"):  # the folder of the images: its results folder
                 if not (Path(folder) / "experiment.json").is_file() and not (Path(folder) / "run.json").is_file() \
                         and (Path(folder) / name).is_dir():
@@ -1522,10 +1497,16 @@ class App:
         return {"iterations": step5(mean), "channels": channels, "notes": notes, "coarse": coarse,
                 "per_channel": per_channel}
 
+    def busy_without_window(self) -> bool:
+        """Work that is finished first when the window has closed: Analyze all images (or its last image, when it was
+        stopped), the installation of a network, kept deconvolutions that move, and an update."""
+        return (self.progress.running or self.install["running"] or self.moving["running"]
+                or self.updating["state"] in ("downloading", "restarting"))
+
     def unused_for(self) -> float:
         """Seconds since the last request of a window: 0 while there has never been one (started without a window,
-        so nobody can close it), while Analyze all images runs, and during an update."""
-        if self.last_seen is None or self.progress.running or self.updating["state"] in ("downloading", "restarting"):
+        so nobody can close it), and while it is busy (busy_without_window)."""
+        if self.last_seen is None or self.busy_without_window():
             return 0.0
         return time.monotonic() - self.last_seen
 
@@ -2232,10 +2213,9 @@ class App:
         """Show another run on the Results page (and in the viewer): one of the results folder, or of a folder chosen
         (browse). settings: also take over its settings, so the viewer shows its stored outlines."""
         if body.get("browse"):
-            start = str(Path(self.results_folder() or ".").parent)
-            folder = next(iter(pick("folder", start)), "")
+            folder = str(body.get("chosen") or "")
             if not folder:
-                return {"canceled": True}
+                return choose("folder", self._beside_results())
         else:
             folder = body.get("path") or self.results_folder()
         if self.progress.running:
@@ -2250,6 +2230,10 @@ class App:
         if body.get("settings"):
             out["settings"] = self.set_settings(r.meta.get("settings") or {})
         return out
+
+    def _beside_results(self) -> str:
+        """The folder a dialog for another results folder starts in: the one that holds this experiment's."""
+        return str(Path(self.results_folder()).parent) if self.results_folder() else ""
 
     def use_run_images(self, body: dict) -> dict:
         """The analysis on the Results page (of any folder) becomes what is worked on: its images, per condition, are
@@ -2292,10 +2276,9 @@ class App:
         if body.get("clear"):
             self.other = None
             return {"other": None}
-        start = str(Path(self.results_folder() or ".").parent)
-        folder = body.get("path") or next(iter(pick("folder", start)), "")
+        folder = body.get("path") or body.get("chosen")
         if not folder:
-            return {"canceled": True}
+            return choose("folder", self._beside_results())
         if not len(self.results.cells):
             raise ApiError("there is no analysis shown yet to compare with")
         if Path(folder).resolve() == Path(self.results.folder or self.results_folder()).resolve():
@@ -2869,9 +2852,9 @@ class App:
         return {"path": str(path), "outlines": n, "frames": len(frames), "of": im.info.frames}
 
     def load_settings(self, body: dict) -> dict:
-        path = body.get("path") or next(iter(pick("open-settings", self.results.meta.get("folder") or self.results_folder())), "")
+        path = body.get("path") or body.get("chosen")
         if not path:
-            return {"canceled": True}
+            return choose("open-settings", self.results.meta.get("folder") or self.results_folder())
         try:
             s = config.load(Path(path))
         except (OSError, ValueError, TypeError) as e:
@@ -2881,9 +2864,9 @@ class App:
     def save_settings(self, body: dict) -> dict:
         if "settings" in body:
             self.set_settings(body["settings"])
-        path = body.get("path") or next(iter(pick("save-settings", self.results.meta.get("folder") or self.results_folder())), "")
+        path = body.get("path") or body.get("chosen")
         if not path:
-            return {"canceled": True}
+            return choose("save-settings", self.results.meta.get("folder") or self.results_folder())
         config.save(self.settings, Path(path))
         return {"path": path}
 
@@ -2901,24 +2884,19 @@ class App:
         return {"folder": folder}
 
 
-def pick(kind: str, start: str = "") -> list[str]:
-    """Folders or files chosen in a normal dialog (a browser cannot give the path of a folder)."""
-    try:
-        from .io import (
-            EXTENSIONS,  # every file type that can be read: our own first, Bio-Formats as a second filter
-        )
-        own = " ".join(f"*{e}" for e in EXTENSIONS if not bioformats.handles(f"x{e}"))
-        other = " ".join(f"*{e}" for e in bioformats.EXTENSIONS)
-        out = subprocess.run([sys.executable, "-c", _PICK, kind, start, own, other], capture_output=True, text=True,
-                             timeout=600, check=False)
-    except (OSError, subprocess.TimeoutExpired) as e:
-        raise ApiError(f"the dialog could not be opened: {e}", 500) from e
-    if out.returncode != 0:
-        raise ApiError("the dialog could not be opened; type or paste the folder instead", 500)
-    paths = [line for line in out.stdout.splitlines() if line.strip()]
-    if kind in ("files", "folder") and paths:
-        finder.remember(home(), paths)  # where files dropped on the window are looked for (finder.py)
-    return paths
+def choose(kind: str, start: str = "") -> dict:
+    """The answer when the user has to choose a folder or file first: the page shows that dialog of the window
+    (util.js: ask for a path) and asks again, with the path as `chosen`."""
+    return {"choose": {"kind": kind, "start": start if start and Path(start).exists() else ""}}
+
+
+def file_types() -> list[dict]:
+    """What the dialog for images offers: the types Foci Analyzer reads itself first, then those of Bio-Formats."""
+    from .io import EXTENSIONS
+    own = [e.lstrip(".") for e in EXTENSIONS if not bioformats.handles(f"x{e}")]
+    return [{"name": "Images", "extensions": own},
+            {"name": "Bio-Formats files", "extensions": [e.lstrip(".") for e in bioformats.EXTENSIONS]},
+            {"name": "All files", "extensions": ["*"]}]
 
 
 def make_handler(app: App):
@@ -2983,7 +2961,17 @@ def make_handler(app: App):
             url = urllib.parse.urlsplit(self.path)
             q = dict(urllib.parse.parse_qsl(url.query))
             if url.path == "/":
+                # the page belongs in our window (window.py); /?browser: in a browser all the same (tests, tools)
+                ours = "Electron/" in (self.headers.get("User-Agent") or "")
+                if not ours and "browser" not in url.query:
+                    return self._send(200, window.ELSEWHERE.encode(), "text/html; charset=utf-8")
                 page = (static / "app.html").read_text(encoding="utf-8").replace("{{TOKEN}}", app.token)
+                page = page.replace("{{FILE_TYPES}}", json.dumps(file_types()))
+                # only for the page itself: the starting window also asks for "/", to see whether the program is there
+                shown = ours and self.headers.get("Sec-Fetch-Mode") == "navigate"
+                page = page.replace("<!--choices-->", window.choices_script(home()) if shown else "")
+                if q.get("view") == "results":  # the Results page in a window of its own
+                    page = page.replace("/static/app.js", "/static/results-window.js").replace("<title>Foci Analyzer", "<title>Results - Foci Analyzer")
                 return self._send(200, page.encode(), "text/html; charset=utf-8")
             if url.path == "/static/plotly.min.js":
                 import plotly
@@ -3051,8 +3039,6 @@ def make_handler(app: App):
                 "/api/experiment/rename": lambda: app.rename_experiment(body),
                 "/api/results/rename": lambda: app.rename_run(body),
                 "/api/results/use-all": lambda: app.set_use_all(body),
-                "/api/pick": lambda: {"paths": pick(body.get("kind") if body.get("kind") in ("files", "env") else "folder",
-                                                    str(body.get("start") or ""))},
                 "/api/preview": lambda: app.preview(body),
                 "/api/cancel": app.cancel,
                 "/api/program": lambda: app.set_program(body),
@@ -3060,9 +3046,7 @@ def make_handler(app: App):
                 "/api/program/upgrades": lambda: app.check_upgrades(body),
                 "/api/program/search": lambda: app.search_envs(body),
                 "/api/program/clear-kept": lambda: {"freed": keep.clear()},
-                "/api/experiment/find": lambda: finder.existing(body.get("paths") or []) if body.get("paths")
-                else finder.find(body.get("files") or [], body.get("hints") or [], home(), finder.windows_now()),
-                "/api/experiment/drag": lambda: finder.prefetch() or {},
+                "/api/experiment/find": lambda: experiment.existing(body.get("paths") or []),
                 "/api/update/check": lambda: app.check_updates(),
                 "/api/update/choice": lambda: app.update_choice(body),
                 "/api/update/start": lambda: app.start_update(),

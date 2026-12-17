@@ -252,7 +252,7 @@ def _tail(path: Path, chars: int) -> str:
 
 def build(app, home: Path) -> str:
     """The problem report as text (see the top of this file)."""
-    from . import __version__, config, models
+    from . import __version__, config, models, window
     from . import build as build_of
 
     lines: list[str] = []
@@ -265,6 +265,7 @@ def build(app, home: Path) -> str:
     add("## Program")
     add(f"- Foci Analyzer {__version__} ({build_of() or 'from source'})")
     add(f"- Python {sys.version.split()[0]} at {sys.executable}")
+    add(f"- Window: Electron {window.version()} ({window.executable() or 'not installed'})")
     add(f"- Settings and log folder: {home}")
     add("")
     add("## Computer")

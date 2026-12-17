@@ -4,7 +4,8 @@ Run by the installers (setup.exe on Windows, install.sh on macOS and Linux, inst
     uv run --no-project --python 3.12 installer/install.py [options]
 It needs only the standard library and uv. Without --networks and with a terminal it asks its questions.
 
-Everything goes into one folder (--target): the program environment (.venv), the network environments
+Everything goes into one folder (--target): the program environment (.venv), the window (electron/<version>:
+Electron, fetched from its releases on GitHub and checked), the network environments
 (models-env: PyTorch networks; cellpose4-env: Cellpose 4, which cannot live next to Cellpose 3; stardist-env:
 StarDist, which needs TensorFlow), the Python versions and the
 download cache. Removing that folder removes the program. The program finds the network environments next
@@ -43,6 +44,7 @@ IMPORTS = {"stardist": "stardist", "cellpose": "cellpose", "cellpose4": "cellpos
 LOG: Path | None = None
 # disk space in GB once installed (measured on Windows; the setup shows the same numbers)
 SIZE_PROGRAM = 0.5
+SIZE_WINDOW = 0.4
 SIZE_TORCH = {"gpu": 4.4, "cpu": 1.0}
 SIZE = {"cellpose": 0.1, "instanseg": 0.3, "spotiflow": 0.2, "trackastra": 0.2, "stardist": 1.6, "cellpose4": 0.1}
 
@@ -270,8 +272,34 @@ def _pe_end(data: bytes) -> int:
     return end
 
 
-def branded_launcher(src: Path, dst: Path, ico: Path) -> bool:
-    """A copy of uv's launcher `src` with the icon of `ico` (Windows). Older uv launchers find their Python and
+def version_resource(name: str, version: str, file: str) -> bytes:
+    """The version information of a Windows program (VS_VERSIONINFO): what the Task Manager, the taskbar and the
+    file's properties call it."""
+    import struct
+
+    def node(key: str, value: bytes, words: int, kind: int, kids: bytes = b"") -> bytes:
+        body = key.encode("utf-16-le") + b"\0\0"
+        for part in (value, kids):  # each on a multiple of four bytes, counted with the six of the head
+            if part:
+                body += b"\0" * (-(6 + len(body)) % 4) + part
+        return struct.pack("<HHH", 6 + len(body), words, kind) + body
+
+    def row(nodes: list[bytes]) -> bytes:
+        return b"".join(n + b"\0" * (-len(n) % 4) for n in nodes)
+
+    numbers = ([int(x) for x in re.findall(r"\d+", version)] + [0, 0, 0, 0])[:4]
+    high, low = numbers[0] << 16 | numbers[1], numbers[2] << 16 | numbers[3]
+    fixed = struct.pack("<13I", 0xFEEF04BD, 0x10000, high, low, high, low, 0x3F, 0, 0x40004, 1, 0, 0, 0)
+    strings = {"CompanyName": "Netherlands Cancer Institute", "FileDescription": name, "FileVersion": version,
+               "InternalName": name, "OriginalFilename": file, "ProductName": name, "ProductVersion": version}
+    table = node("040904b0", b"", 0, 1, row([node(k, v.encode("utf-16-le") + b"\0\0", len(v) + 1, 1) for k, v in strings.items()]))
+    return node("VS_VERSION_INFO", fixed, len(fixed), 0, row([
+        node("StringFileInfo", b"", 0, 1, row([table])),
+        node("VarFileInfo", b"", 0, 1, row([node("Translation", struct.pack("<HH", 0x409, 1200), 4, 0)]))]))
+
+
+def branded_launcher(src: Path, dst: Path, ico: Path, info: bytes | None = None) -> bool:
+    """A copy of uv's launcher `src` with the icon of `ico` (Windows), and the version information `info`. Older uv launchers find their Python and
     script in data appended after the program part: that part is set aside while the icon is replaced, and
     appended again. Newer ones keep it in their resources, which stay (only the icon resources are added).
     Returns False (and leaves a plain copy) when the icon cannot be set."""
@@ -305,6 +333,8 @@ def branded_launcher(src: Path, dst: Path, ico: Path) -> bool:
             group += struct.pack("<BBBBHHIH", w, hh, colors, res, planes, bits, size, 100 + i)
         for name in (1, 101):  # the group icon that Windows shows: the first one, by number
             k32.UpdateResourceW(h, 14, name, 0, group, len(group))  # RT_GROUP_ICON
+        if info:
+            k32.UpdateResourceW(h, 16, 1, 0x409, info, len(info))  # RT_VERSION
         if not k32.EndUpdateResourceW(h, False):
             raise OSError(ctypes.get_last_error())
         if appended:
@@ -315,6 +345,104 @@ def branded_launcher(src: Path, dst: Path, ico: Path) -> bool:
         say(f"  (the program icon could not be set: {e})")
         dst.write_bytes(data)
         return False
+
+
+# ---- the window: Electron (foci_analyzer/window.py starts it)
+
+def electron_platform() -> str:
+    """The name of the Electron build for this computer, as in its releases."""
+    machine = platform.machine().lower()
+    return f"{sys.platform}-{'arm64' if machine in ('arm64', 'aarch64') else 'x64'}"
+
+
+def unpack(archive: Path, folder: Path) -> None:
+    """A zip file with its links and permissions (zipfile itself loses them; macOS needs them)."""
+    import stat
+    import zipfile
+    root = folder.resolve()
+    with zipfile.ZipFile(archive) as z:
+        for item in z.infolist():
+            mode, to = item.external_attr >> 16, folder / item.filename
+            if not (folder / Path(item.filename).parent).resolve().is_relative_to(root):
+                raise SystemExit(f"the download holds a file outside its folder: {item.filename}")
+            if stat.S_ISLNK(mode) and not WINDOWS:
+                to.parent.mkdir(parents=True, exist_ok=True)
+                to.symlink_to(z.read(item).decode())
+                continue
+            z.extract(item, folder)
+            if mode and not WINDOWS and not item.is_dir():
+                to.chmod(mode & 0o777)
+
+
+def fetch(url: str, to: Path, name: str) -> None:
+    """Download a file, with the messages the progress bar follows; a few tries."""
+    import urllib.error
+    import urllib.request
+    for attempt in range(4):
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "Foci-Analyzer-setup"})
+            with urllib.request.urlopen(req, timeout=60) as r, to.open("wb") as f:
+                size = int(r.headers.get("Content-Length") or 0)
+                if attempt == 0:
+                    say(f"Downloading {name} ({size / 2**20:.1f}MiB)")
+                shutil.copyfileobj(r, f, 1 << 20)
+            if size and to.stat().st_size != size:
+                raise OSError("the download is not complete")
+            say(f" Downloaded {name}")
+            return
+        except (OSError, urllib.error.URLError) as e:
+            if attempt == 3:
+                raise SystemExit(f"{name} could not be downloaded from {url} ({e}); an internet connection is needed.") from e
+            say(f"  {name}: {e}; trying again")
+            time.sleep(3 * (attempt + 1))
+
+
+def install_window(target: Path, source: Path) -> Path:
+    """Electron in {target}/electron/<version>, unless that version is there; the version and the checksums belong to
+    the program (electron/version.json). Complete or not at all: made in a .part folder, renamed at the end. The
+    versions of before stay (one may be in use); the program removes them when it runs (window.remove_old)."""
+    import hashlib
+    want = json.loads((source / "src" / "foci_analyzer" / "electron" / "version.json").read_text(encoding="utf-8"))
+    version, here = want["version"], electron_platform()
+    folder = target / "electron" / version
+    if folder.is_dir():
+        say(f"The window is there already (Electron {version})")
+        return folder
+    if here not in want["sha256"]:
+        raise SystemExit(f"there is no window (Electron) for this computer ({here})")
+    part = folder.with_name(version + ".part")
+    shutil.rmtree(part, ignore_errors=True)
+    part.mkdir(parents=True, exist_ok=True)
+    archive = folder.with_name(version + ".zip")
+    # ELECTRON_MIRROR: another address with the same files, for a network that does not reach GitHub
+    place = os.environ.get("ELECTRON_MIRROR") or "https://github.com/electron/electron/releases/download/"
+    try:
+        fetch(f"{place.rstrip('/')}/v{version}/electron-v{version}-{here}.zip", archive, "electron")
+        digest = hashlib.sha256()
+        with archive.open("rb") as f:
+            while chunk := f.read(1 << 20):
+                digest.update(chunk)
+        if digest.hexdigest() != want["sha256"][here]:
+            raise SystemExit("the downloaded window (Electron) is not the file it should be (wrong checksum): try again later")
+        say("  Unpacking the window")
+        unpack(archive, part)
+        if WINDOWS:  # under the name and with the logo of Foci Analyzer
+            info = version_resource("Foci Analyzer", version, "Foci Analyzer.exe")
+            branded_launcher(part / "electron.exe", part / "Foci Analyzer.exe", HERE / "FociAnalyzer.ico", info)
+            (part / "electron.exe").unlink()
+        for attempt in range(30):
+            try:
+                part.rename(folder)
+                break
+            except OSError:  # a virus scanner looks at the new files
+                if attempt == 29:
+                    raise
+                time.sleep(1)
+    finally:
+        archive.unlink(missing_ok=True)
+        shutil.rmtree(part, ignore_errors=True)
+    say(f"The window: Electron {version} in {folder}")
+    return folder
 
 
 def shortcuts(target: Path, desktop: bool, menu: bool = True) -> None:
@@ -385,6 +513,9 @@ white-space:pre-wrap;max-height:40vh;overflow:auto}</style></head><body><main><h
 <p id="s">Starting</p><div class="bar"><div id="b"></div></div><pre id="l"></pre>
 <p><small>Your settings, experiment and results stay as they are. The window comes back by itself.</small></p>
 </main><script>
+(function(){if(window.fociShell)return;try{const c={};for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);
+if(k.startsWith("fa."))c[k]=localStorage.getItem(k);}if(Object.keys(c).length)fetch("/window-choices",{method:"POST",
+body:JSON.stringify(c)}).catch(()=>{});}catch(e){}})();
 function back(){fetch("/",{cache:"no-store"}).then(r=>r.text()).then(t=>{if(t.indexOf("(updating)")<0)
 location.reload();else setTimeout(back,1000);}).catch(()=>setTimeout(back,1000));}
 (function poll(){fetch("/update-progress",{cache:"no-store"}).then(r=>r.json()).then(p=>{
@@ -394,9 +525,11 @@ setTimeout(poll,700);}).catch(()=>back());})();
 </script></body></html>"""
 
 
-def serve_progress(port: int) -> None:
-    """While updating, the window's port shows the progress (the browser tab that started the update is
-    there). Stopped just before the new version starts on the same port."""
+def serve_progress(port: int, home: Path) -> None:
+    """While updating, the window's port shows the progress (the window that started the update is
+    there). Stopped just before the new version starts on the same port; its window takes the place of this one.
+    An update from a version with its window in Edge or Chrome: that window hands over the choices made in it
+    (the colors, the graphs on the Results page), for the new window (window.py: keep_choices)."""
     import http.server
 
     class Handler(http.server.BaseHTTPRequestHandler):
@@ -419,6 +552,20 @@ def serve_progress(port: int) -> None:
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
             self.wfile.write(body)
+
+        def do_POST(self):
+            kept, n = home / "window-choices.json", int(self.headers.get("Content-Length") or 0)
+            try:
+                if (self.path == "/window-choices" and self.headers.get("Origin") == f"http://127.0.0.1:{port}" and 0 < n < 4_000_000
+                        and not kept.exists()):
+                    got = {k: v for k, v in json.loads(self.rfile.read(n)).items() if k.startswith("fa.") and isinstance(v, str)}
+                    home.mkdir(parents=True, exist_ok=True)
+                    kept.write_text(json.dumps({"choices": got}), encoding="utf-8")
+            except (OSError, ValueError, AttributeError):
+                pass  # the new window starts with its defaults
+            self.send_response(200)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
 
     class Server(http.server.ThreadingHTTPServer):
         allow_reuse_address = not WINDOWS
@@ -466,14 +613,16 @@ def program_version(source: Path) -> str:
     return m[1] if m else "?"
 
 
-def set_windows_version(version: str) -> None:
-    """The version shown under Apps (the setup wrote it at installation)."""
+def set_windows_version(target: Path, version: str) -> None:
+    """The version shown under Apps (the setup wrote it at installation), when that entry is of this installation."""
     if not WINDOWS:
         return
     import winreg
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\" + APP_ID,
-                            0, winreg.KEY_SET_VALUE) as key:
+                            0, winreg.KEY_QUERY_VALUE | winreg.KEY_SET_VALUE) as key:
+            if Path(winreg.QueryValueEx(key, "InstallLocation")[0]).resolve() != target.resolve():
+                return  # another copy of Foci Analyzer
             winreg.SetValueEx(key, "DisplayVersion", 0, winreg.REG_SZ, version)
     except OSError:
         pass  # installed with install.bat or install.sh
@@ -507,7 +656,7 @@ def put_back(target: Path, names: list[str]) -> None:
 
 def finish_update(target: Path, ok: bool) -> None:
     """Stop showing the progress and start Foci Analyzer (the new version, or after a failure the one that
-    is there), on the same port; the browser tab reloads into it."""
+    is there), on the same port; its window takes the place of the one that is open."""
     if not ok:
         time.sleep(20)  # time to read what went wrong
     server = UPDATE.get("server")
@@ -590,6 +739,8 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--home", default=os.environ.get("FOCI_ANALYZER_HOME") or str(Path.home() / ".foci_analyzer"),
                    help="the user's Foci Analyzer folder (for program.json)")
     p.add_argument("--networks-only", action="store_true", help="only install the networks (the program is there already)")
+    p.add_argument("--window-only", action="store_true", help="only install the window (Electron), for example in a developer's "
+                   "checkout: --target . (the folder that holds .venv)")
     p.add_argument("--shortcut", action="store_true", help="add the program to the start menu / Applications")
     p.add_argument("--desktop", action="store_true", help="also put a shortcut on the desktop (Windows)")
     p.add_argument("--progress", help="a file in which the Windows setup follows the installation")
@@ -604,14 +755,14 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--serve", type=int, help="with --update: show the progress on this port (the window's)")
     args = p.parse_args(argv)
     if args.networks is None:
-        if sys.stdin.isatty() and not (args.check_upgrades or args.upgrade or args.back):
+        if sys.stdin.isatty() and not (args.check_upgrades or args.upgrade or args.back or args.window_only):
             ask(args)
         else:
             args.networks = "none"
 
     target = Path(args.target).resolve()
     target.mkdir(parents=True, exist_ok=True)
-    LOG = target / "install.log"
+    LOG = None if args.window_only else target / "install.log"
     PROGRESS = Progress(Path(args.progress) if args.progress else None)
     own = {}
     for item in args.own:
@@ -636,11 +787,14 @@ def main(argv: list[str] | None = None) -> None:
     if args.upgrade or args.back:
         change_env(args, target, env)
         return
+    if args.window_only:
+        install_window(target, SOURCE)
+        return
     gpu = nvidia() if args.device == "auto" else args.device == "gpu"
     card = versions.gpu() if gpu else None
     torch_size = SIZE_TORCH["gpu" if gpu else "cpu"]
     torch_nets = sorted(wanted & set(TORCH_NETWORKS))
-    weights = ([] if args.networks_only else [SIZE_PROGRAM]) + (
+    weights = ([] if args.networks_only else [SIZE_WINDOW, SIZE_PROGRAM]) + (
         [torch_size + sum(SIZE[n] for n in torch_nets)] if torch_nets else []) + (
         [torch_size + SIZE["cellpose4"]] if "cellpose4" in wanted else []) + (
         [SIZE["stardist"]] if "stardist" in wanted else []) + ([0.01] if own else []) + (
@@ -658,7 +812,10 @@ def main(argv: list[str] | None = None) -> None:
     if args.update:
         UPDATE.update(port=args.serve, target=target)
         if args.serve:
-            serve_progress(args.serve)
+            serve_progress(args.serve, Path(args.home))
+        # the window first: without it the new version cannot start, and the one that works is not touched yet
+        next_step("The window (Electron)", "The window")
+        install_window(target, SOURCE)
         if args.wait:
             PROGRESS.status = "Waiting for Foci Analyzer to close"
             wait_for(args.wait)
@@ -673,6 +830,9 @@ def main(argv: list[str] | None = None) -> None:
         aside = []
     say(f"Foci Analyzer: {'updating' if args.update else 'installing'} in {target} ({platform.system()} {platform.machine()})")
     if not args.networks_only:
+        if not args.update:
+            next_step("The window (Electron)", "The window")
+            install_window(target, source)
         next_step("The program", "Python and the program")
         if (target / ".venv").exists() and not healthy(target / ".venv"):
             say("Removing the incomplete program environment")
@@ -767,13 +927,13 @@ def main(argv: list[str] | None = None) -> None:
     exe = target / "Foci Analyzer.exe" if WINDOWS else python_of(target / ".venv").parent / "foci-analyzer"
     if args.update:
         version = program_version(source)
-        set_windows_version(version)
+        set_windows_version(target, version)
         say(f"\nUpdated to Foci Analyzer {version}.")
         PROGRESS.done()
         finish_update(target, ok=True)
         return
     say(f"\nReady. Start Foci Analyzer {'from the start menu' if args.shortcut and WINDOWS else 'from Applications' if args.shortcut and MAC else 'from the applications menu' if args.shortcut else 'with'}"
-        f"{'' if args.shortcut else ' ' + str(exe)}; it opens in the browser.")
+        f"{'' if args.shortcut else ' ' + str(exe)}.")
     PROGRESS.done()
 
 

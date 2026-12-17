@@ -40,15 +40,8 @@ A condition is a group of images that belong together, for example *control* and
 Results page compares conditions.
 
 - **Add condition** adds a group; type its name in the first box.
-- **Add folder** and **Add images** add folders or single files to a condition. Without a file dialog
-  (for example on a server) an empty box appears in which a path can be typed or pasted.
-- **Drop** image files or folders from the Explorer (macOS: the Finder) onto a condition to add them. A browser
-  does not tell where a dropped file is, so Foci Analyzer looks it up by its name and size: first among what is
-  selected in the open Explorer windows and in the folders they show (that is where it was dragged from), then
-  near the folders of the experiment, in the folders chosen recently with **Add folder** or **Add images**, and
-  in Desktop, Downloads, Documents and Pictures. A file it does not find (or finds in more than one folder) is
-  chosen in the file dialog, which then opens. On macOS, the first drop asks whether Foci Analyzer may look at
-  the Finder windows; on Linux only the other places are searched.
+- **Add folder** and **Add images** add folders or single files to a condition.
+- **Drop** image files or folders from the Explorer (macOS: the Finder) onto a condition to add them.
 - **Paste** paths: in the Explorer, select files or folders and press Ctrl+Shift+C (*Copy as path*); then
   click a condition and press Ctrl+V.
 - Every condition has its own light color, also in the list of images.

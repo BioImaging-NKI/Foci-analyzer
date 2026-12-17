@@ -1,0 +1,8 @@
+{
+  "name": "foci-analyzer-window",
+  "productName": "Foci Analyzer",
+  "version": "1.0.0",
+  "description": "The window of Foci Analyzer (started by foci_analyzer/window.py)",
+  "main": "main.js",
+  "private": true
+}

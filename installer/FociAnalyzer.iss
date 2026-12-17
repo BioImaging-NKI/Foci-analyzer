@@ -2,7 +2,7 @@
 ; files in installer\build\payload and passes the version.
 ;
 ; The setup holds the program and uv. After copying them it runs installer\install.py (through
-; run-install.cmd), which downloads Python and the packages, and the networks the user chose. Everything
+; run-install.cmd), which downloads the window (Electron), Python and the packages, and the networks the user chose. Everything
 ; ends up in one folder per user ({localappdata}\FociAnalyzer, no administrator rights); uninstalling
 ; removes that folder. The user's settings (%USERPROFILE%\.foci_analyzer) stay.
 ;
@@ -53,8 +53,8 @@ Source: "build\payload\*"; DestDir: "{app}\program"; Flags: ignoreversion recurs
 Source: "build\uv.exe"; DestDir: "{app}\bin"; Flags: ignoreversion
 
 [Icons]
-Name: "{userprograms}\Foci Analyzer"; Filename: "{app}\Foci Analyzer.exe"; WorkingDir: "{app}"; IconFilename: "{app}\program\installer\FociAnalyzer.ico"; Comment: "Foci in nuclei and cells"
-Name: "{userdesktop}\Foci Analyzer"; Filename: "{app}\Foci Analyzer.exe"; WorkingDir: "{app}"; IconFilename: "{app}\program\installer\FociAnalyzer.ico"; Tasks: desktopicon
+Name: "{userprograms}\Foci Analyzer"; Filename: "{app}\Foci Analyzer.exe"; WorkingDir: "{app}"; IconFilename: "{app}\program\installer\FociAnalyzer.ico"; Comment: "Foci in nuclei and cells"; AppUserModelID: "NKI.FociAnalyzer"
+Name: "{userdesktop}\Foci Analyzer"; Filename: "{app}\Foci Analyzer.exe"; WorkingDir: "{app}"; IconFilename: "{app}\program\installer\FociAnalyzer.ico"; Tasks: desktopicon; AppUserModelID: "NKI.FociAnalyzer"
 
 [UninstallDelete]
 ; the environments, Python, the download cache and the log were made by install.py, not copied by the setup
@@ -66,8 +66,8 @@ Filename: "{app}\Foci Analyzer.exe"; Parameters: "--after-update"; Description: 
 [Code]
 const
   NetCount = 6;
-  { disk space in tenths of a GB once installed (the same numbers as SIZE in install.py) }
-  SizeProgram = 5;
+  { disk space in tenths of a GB once installed (the same numbers as SIZE in install.py; the program with its window) }
+  SizeProgram = 9;
   SizeTorchGpu = 44;
   SizeTorchCpu = 10;
   EM_SCROLLCARET = $00B7;
@@ -698,7 +698,7 @@ begin
   if not DirExists(Dir) or (RunningCount(Dir, False) = 0) then Exit;
   if not Silent then
     Result := MsgBox('Foci Analyzer is running from ' + Dir + '. Setup closes it first (your experiment and ' +
-                     'settings are kept; its browser tab waits and comes back when Foci Analyzer starts again).', mbConfirmation, MB_OKCANCEL) = IDOK;
+                     'settings are kept; start it again afterwards).', mbConfirmation, MB_OKCANCEL) = IDOK;
   if Result then
     RunningCount(Dir, True);
 end;

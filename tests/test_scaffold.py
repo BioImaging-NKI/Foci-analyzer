@@ -155,7 +155,7 @@ def test_window_goodbye(server):
 
 def test_server_end_to_end(server, tmp_path):
     base, app = server
-    page = urllib.request.urlopen(base + "/").read().decode()
+    page = urllib.request.urlopen(base + "/?browser").read().decode()
     assert app.token in page and "{{TOKEN}}" not in page
     with pytest.raises(urllib.error.HTTPError) as e:  # no token, no access
         _call(base, "/api/state", "wrong")

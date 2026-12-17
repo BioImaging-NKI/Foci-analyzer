@@ -146,10 +146,13 @@ images with the same problem together, one problem per line.
 [The Preferences page](settings-page.md)). A progress bar shows how far it is and about how long it will still take
 (from the images done so far), and what each image is doing now (reading, finding the nuclei, deconvolving, finding
 the foci). When **Analysis preview** is still busy in the viewer, the analysis waits for it and says so. **Cancel**
-in the status bar stops it. When it is done while the window is not in
-front, a short sound and a notice of the system say so; the same after installing or upgrading a network. The
-first time, Foci Analyzer asks whether you want those notices. With **Yes**, the browser asks once more in its
-own small box (choose **Allow**); with **No** neither asks again.
+in the status bar stops it. The button of Foci Analyzer in the taskbar shows the progress as well. When the analysis is
+done while the window is not in front, a short sound and a notice of the system say so; the same after installing or
+upgrading a network.
+
+You can close the window while the analysis is running: Foci Analyzer asks whether to finish the analysis without the
+window, or to stop it. Finishing without the window, it tells you when it is done and then stops by itself. Start Foci
+Analyzer again to see the window while it is still busy.
 
 An analysis that is stopped, or that ends because the computer or the program stopped, continues where it was:
 **Analyze all images** again with the same settings takes over the images that were done, and analyzes the

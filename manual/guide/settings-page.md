@@ -59,10 +59,6 @@ used for the Cellpose 4 models as well when there is no Cellpose 4 environment o
 - **Images at a time (Analyze all images)**: how many images are analyzed side by side. Empty (auto): half
   the CPU processors (at most 6), or 3 when a neural network or deconvolution is used. Lower it when the computer
   runs out of memory on large images.
-- **Open Foci Analyzer in a window of its own** (on by default): Foci Analyzer starts in a window of its own,
-  Edge or Chrome as an app window without tabs or address bar, like a normal program. Off: in a tab of your
-  browser. It takes effect the next time Foci Analyzer starts; without Edge or Chrome it always opens in a tab.
-
 - **Kept deconvolutions**: deconvolutions that took 3 s or more are kept on disk, so the same image with the
   same deconvolution settings is not deconvolved again, also not after a restart. The line says how much they
   use; **Clear** deletes them. Results do not change. None are kept when less than 5 GB would be left free on the
@@ -86,10 +82,12 @@ while it runs (at most every 6 hours) if **Automatically check for updates** is 
 A newer version is offered in a window with its release notes:
 
 - **Update now** downloads it, closes Foci Analyzer, installs the new version and starts it again. The
-  browser tab shows the progress and turns into the new window by itself; this takes a minute or a few
+  window shows the progress, and the window of the new version takes its place; this takes a minute or a few
   (longer when a network needs a newer version). Your settings, experiment, results and networks stay.
 - **Later** asks again the next time Foci Analyzer starts; **Not for a week** waits a week; **Skip this
   version** only offers a version newer than this one.
+
+When the update cannot be downloaded or installed, the version you have stays and starts again.
 
 A copy that was not installed with the setup or `install.sh` (a developer's copy) shows the release notes and
 a link instead; update it with `git pull`.

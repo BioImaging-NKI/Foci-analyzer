@@ -2,6 +2,27 @@
 
 Every entry says whether results change.
 
+## Unreleased
+
+Results do not change.
+
+- **Foci Analyzer has a window of its own** (Electron) instead of one of Edge, Chrome or your browser. The setup and the
+  update download it (150 MB; 0.4 GB on the disk). It looks and works the same on every computer, has the icon of Foci
+  Analyzer in the taskbar, and opens at the place and size you left it. The page no longer opens in a browser, and the
+  setting *Open Foci Analyzer in a window of its own* is gone. Updating takes over the choices made in the page (theme,
+  colors, graphs); installing with the setup starts with the default ones.
+- **Menu bar**: File, Edit, View, Analysis and Help, with keys that work everywhere (Ctrl+O open images, Ctrl+1 to Ctrl+3
+  for the pages, F1 for the manual; see Keys in the manual). View also makes the text larger or smaller.
+- **Results in a window of its own**: with **Own window** at the top, for example on a second screen next to the images.
+  **Open in viewer** shows the cell in the main window.
+- **Dropped files and folders are always found**, also on a network drive: Foci Analyzer now gets their real place and no
+  longer searches for them by name.
+- **File and folder dialogs** open at once, and in front of the window.
+- **Closing the window stops Foci Analyzer** right away; the button Quit is gone. While Analyze all images is running it
+  asks first: finish without the window (it tells you when it is done), or stop.
+- The taskbar shows the progress of Analyze all images. The notice when it is done no longer needs permission.
+- **Fixed**: a double click on a row of the table opens the cell in the viewer again.
+
 ## 2.0.0b28 (2026-12-17)
 
 - **Fixed: Remove objects on the image edge** did not work with StarDist, Cellpose and InstanSeg on images with small

@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Foci Analyzer</title>
+<!--choices-->
 <script>try { const t = localStorage.getItem("fa.theme") || "dark"; if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch { document.documentElement.dataset.theme = "dark"; }</script>
 <link rel="icon" type="image/png" href="/static/favicon.png">
 <link rel="stylesheet" href="/static/app.css">
@@ -17,10 +18,10 @@
     <button data-page="results">Results</button>
     <button data-page="settings">Preferences</button>
   </nav>
+  <button id="results-window" hidden title="Show the results in a window of their own, next to the images (Ctrl+Shift+R)">&#x29C9; Own window</button>
   <button id="fullscreen" title="Use the whole screen (F11). Esc or F11 goes back.">Full screen</button>
   <details id="keys" class="menu" hidden><summary title="All keyboard shortcuts of the Analyze page">&#9000; Keys</summary><div id="keys-menu"></div></details>
   <button id="theme" title="Dark, as the computer (auto), or light">Theme: dark</button>
-  <button id="quit" title="Stop Foci Analyzer. Closing the browser tab alone leaves it running.">Quit</button>
 </header>
 
 <main id="page-experiment" class="page">
@@ -262,10 +263,6 @@
       <button id="opt-apply">Apply</button>
     </div>
     <div class="row">
-      <label><input type="checkbox" id="opt-window"> Open Foci Analyzer in a window of its own</label>
-      <span class="help" data-help="On: Foci Analyzer starts in a window of its own (Edge or Chrome as an app window, without tabs or address bar), like a normal program. Off: in a tab of your browser. Takes effect the next time Foci Analyzer starts. Needs Edge or Chrome; otherwise it opens in a tab."></span>
-    </div>
-    <div class="row">
       <span id="kept-info">Kept deconvolutions</span>
       <button id="kept-clear">Clear</button>
       <span class="help" data-help="A deconvolution of a large stack takes minutes. Foci Analyzer keeps the deconvolved images on disk (never when the disk has less than 5 GB free; the ones used longest ago go first), so that changing a setting after the deconvolution (the cell border shift, the threshold, the foci size), a restart, or Analyze all images afterwards does not deconvolve again. Clear removes them; nothing else changes. At most: how many GB are kept (empty = 10 GB, 0 = keep nothing). Folder: where they are kept; the default is in your user folder, which can be small: choose a folder on a large disk instead. Choose… offers to move what is kept to the new folder."></span>
@@ -307,7 +304,7 @@
 </footer>
 
 <div id="help-pop" hidden></div>
-<script>window.TOKEN = "{{TOKEN}}";</script>
+<script>window.TOKEN = "{{TOKEN}}"; window.FILE_TYPES = {{FILE_TYPES}};</script>
 <script src="/static/plotly.min.js" defer></script>
 <script type="module" src="/static/app.js"></script>
 </body>

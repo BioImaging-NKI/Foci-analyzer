@@ -18,6 +18,10 @@ export const condColor = (i) => COND_COLORS[Math.max(0, i) % COND_COLORS.length]
 export const condDot = (i) => el("span", { class: "cond-dot", style: `--g: ${condColor(i)}` });
 export const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
+// The window (electron/preload.js): the dialogs of the system, the menu bar, the taskbar, a second window. Not there
+// when the page is shown in a browser (/?browser: the tests and the tools of the manual), where those do nothing.
+export const shell = window.fociShell || null;
+
 export async function api(path, body) {
   const r = await fetch(path, {
     method: body ? "POST" : "GET",
@@ -26,9 +30,37 @@ export async function api(path, body) {
   });
   if (r.status === 403) reloadOnce();
   if (!r.ok) { let m = r.statusText; try { m = (await r.json()).error; } catch { /* not JSON */ } throw new Error(m); }
+  if (body && CHANGES_RESULTS.test(path)) tellWindows({ type: "results" });
   return r;
 }
-// The program was started again (reinstalled, updated, restarted) while this tab stayed open: the tab's key no
+// The main window and the Results window tell each other what changed (results-window.js; app.js: the Results window)
+const CHANGES_RESULTS = /^\/api\/(cells\/|experiments\/(open|new)|experiment\/(leave-out|rename)|results\/(rename|use|other|run)|experiment$|settings)/;
+const windows = new BroadcastChannel("foci-analyzer");
+export function tellWindows(message) { windows.postMessage(message); }
+export function onWindows(call) { windows.addEventListener("message", (e) => call(e.data)); }
+
+// ---- the dialogs of the system: the paths chosen ([] when canceled)
+const DIALOGS = {
+  files: () => ({ title: "Choose images", many: true, filters: window.FILE_TYPES }),
+  file: () => ({ title: "Choose a file" }),
+  folder: () => ({ title: "Choose a folder", folder: true }),
+  env: () => ({ title: "Choose the folder of a Python environment (or a folder with several)", folder: true }),
+  "open-settings": () => ({ title: "Load analysis settings", filters: [{ name: "Settings", extensions: ["toml"] }, { name: "All files", extensions: ["*"] }] }),
+  "save-settings": (start) => ({ title: "Save analysis settings", save: true, start: `${start ? `${start}/` : ""}foci_analyzer_settings.toml`, filters: [{ name: "Settings", extensions: ["toml"] }] }),
+};
+export async function pickPaths(kind, start = "") {
+  if (!shell) throw new Error("A dialog needs the window of Foci Analyzer: type or paste the path instead");
+  return shell.pick({ start, ...DIALOGS[kind](start) });
+}
+// A request that needs a folder or file the user still has to choose: the server answers which dialog (choose),
+// and gets the request again with the path. { canceled: true } when nothing was chosen.
+export async function apiChoosing(path, body) {
+  const r = await (await api(path, body)).json();
+  if (!r.choose) return r;
+  const [chosen] = await pickPaths(r.choose.kind, r.choose.start);
+  return chosen ? (await api(path, { ...body, chosen })).json() : { canceled: true };
+}
+// The program was started again (reinstalled, updated, restarted) while this window stayed open: its key no
 // longer fits, so it loads the window again (at most once a minute, so a real problem cannot make it loop).
 export function reloadOnce() {
   let last = 0;
@@ -99,13 +131,15 @@ export function isDark() { const t = theme(); return t === "dark" || (t === "aut
 function applyTheme(t) {
   if (t === "auto") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t;
   $("theme").textContent = `Theme: ${t}`;
+  if (shell) shell.theme(t);  // the title bar, the menu and the dialogs
   document.dispatchEvent(new Event("themechange"));
 }
-$("theme").onclick = () => {
-  const t = THEMES[(THEMES.indexOf(theme()) + 1) % 3];
+export function setTheme(t) {
   try { localStorage.setItem("fa.theme", t); } catch { /* private window */ }
   applyTheme(t);
-};
+}
+$("theme").onclick = () => setTheme(THEMES[(THEMES.indexOf(theme()) + 1) % 3]);
+window.addEventListener("storage", (e) => { if (e.key === "fa.theme") applyTheme(theme()); });  // chosen in the other window
 applyTheme(theme());
 
 export function store(key, value) {
@@ -116,7 +150,7 @@ export function store(key, value) {
   return null;
 }
 
-// A question in the window itself, instead of the browser's confirm() (which says "127.0.0.1:8770 says" above it).
+// A question in the window itself, instead of confirm() (which looks foreign and blocks the page).
 // Resolves to true for the OK button, false for Cancel, Escape or a click beside the box. Paragraphs: an empty line.
 export function ask(text, { ok = "OK", cancel = "Cancel", title = "", danger = false } = {}) {
   return new Promise((resolve) => {

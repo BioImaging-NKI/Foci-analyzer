@@ -44,6 +44,17 @@ def conditions_from_dicts(items: list[dict]) -> list[Condition]:
     return out
 
 
+def existing(paths: list[str]) -> dict:
+    """Paths dropped or pasted (Explorer: Copy as path): those that are there ("folders": which of them are folders),
+    and those that are not."""
+    found, missing = [], []
+    for p in paths:
+        q = str(p).strip().strip('"').strip()
+        if q:
+            (found if Path(q).exists() else missing).append(q)
+    return {"found": found, "missing": missing, "folders": [p for p in found if Path(p).is_dir()]}
+
+
 def scan(conditions: list[Condition]) -> tuple[list[ImageEntry], list[str]]:
     """The images of all conditions, and remarks about folders that could not be used."""
     images, remarks, seen = [], [], {}

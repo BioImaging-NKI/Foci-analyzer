@@ -1,7 +1,8 @@
 # Installation
 
 Foci Analyzer installs into one folder of its own, with its own Python and, if you choose them, the neural
-networks. Removing that folder removes everything. No administrator rights are needed.
+networks. Removing that folder removes everything. No administrator rights are needed. Without networks it takes about
+1 GB on the disk, of which 0.4 GB for its window.
 
 The neural networks are optional: without them Foci Analyzer segments nuclei with a threshold and detects
 foci with the watershed method. With them it finds nuclei and cells far more reliably. Cellpose, InstanSeg,
@@ -39,14 +40,13 @@ Once installed, Foci Analyzer looks for new versions itself: see [Updates](../gu
    You can also give the folder of a Python environment of your own there (for example your own Cellpose;
    **Browse…**). A venv and a conda environment both work. This page only appears when a network is left
    unticked. See also *On a server* under [Neural networks](../guide/settings-page.md#neural-networks).
-5. The setup downloads Python and the networks, and shows what it is doing; this takes 5 to 20 minutes.
+5. The setup downloads the window, Python and the networks, and shows what it is doing; this takes 5 to 20 minutes.
    Everything is also written to `install-output.log` in the installation folder. A Foci Analyzer that is
-   still running from that folder is closed first (your experiment and settings are kept). Its browser tab
-   then says that Foci Analyzer has stopped, and comes back by itself when Foci Analyzer starts again.
+   still running from that folder is closed first (your experiment and settings are kept); start it again afterwards.
 
 Start Foci Analyzer from the start menu, or with `Foci Analyzer.exe` in the installation folder
-(`%LOCALAPPDATA%\FociAnalyzer`). It opens in a window of your web browser: first a small starting window with the logo
-while the program starts, then the full window. Starting it a second time shows the window that is already open.
+(`%LOCALAPPDATA%\FociAnalyzer`). First a small starting window with the logo opens while the program starts, then the full window, at the place and size
+you left it. Starting it a second time shows the window that is already open.
 
 Running the setup when Foci Analyzer is installed already offers **Update it, or add networks** (into the
 same folder; installed networks are ticked and stay) or **Remove it**. Networks that Foci Analyzer takes
@@ -57,6 +57,9 @@ Analyzer itself: see [Updates](../guide/settings-page.md#updates).
 Silent installation, for example for several computers:
 `FociAnalyzer-Setup-<version>.exe /SILENT /NETWORKS=stardist,spotiflow`
 (`all`, `none`, or a list of `stardist`, `cellpose`, `cellpose4`, `instanseg`, `spotiflow`, `trackastra`).
+
+The window is [Electron](https://www.electronjs.org/), which the setup downloads from GitHub. On a network that does not
+reach GitHub, set the environment variable `ELECTRON_MIRROR` to an address that has the same files.
 
 ## macOS and Linux
 

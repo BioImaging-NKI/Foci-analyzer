@@ -14,7 +14,8 @@ Documentation tools live in an environment of their own, next to the others (not
 playwright 1.65.2, pillow. Make it on another computer with
 `uv venv docs-env --python 3.12` and `uv pip install --python docs-env/Scripts/python.exe mkdocs==1.6.1
 mkdocs-material==9.8.1 mkdocs-glightbox==0.5.3 playwright==1.65.2 pillow`. Playwright drives the installed
-Microsoft Edge (`channel="msedge"`): no browser download.
+Microsoft Edge (`channel="msedge"`): no browser download. The program shows its page only in its own window (Electron);
+the tools open `/?browser`, which shows it in a browser too (without the menu bar and the parts of the window).
 
 ## Which code goes with which pages
 
@@ -23,7 +24,8 @@ Microsoft Edge (`channel="msedge"`): no browser download.
 | `static/app.html`, `app.js`: Experiment page, the list of experiments (`recent.py`) | `guide/experiment.md`, `start/first-analysis.md` (step 1) |
 | `app.html`, `app.js`: settings panel, run box, Load/Save settings | `guide/analyze.md`, `start/first-analysis.md` (steps 3-5) |
 | `app.html`, `app.js`, `viewer.js`: viewer, channels, overlays, selected cell, removal, Save | `guide/viewer.md`, `reference/keys.md` |
-| keys (`keydown` in `app.js`) | `reference/keys.md`, `guide/viewer.md` |
+| keys (`keydown` in `app.js`), the menu bar (`buildMenu` in `electron/main.js`) | `reference/keys.md`, `guide/viewer.md` |
+| the window itself (`window.py`, `electron/`): starting, closing, the second window, notices | `start/install.md`, `help/faq.md`, `guide/analyze.md`, `guide/results.md` |
 | `static/results.js` | `guide/results.md` |
 | Preferences page (`loadProgram` in `app.js`, `server.program_info`) | `guide/settings-page.md` |
 | `config.py` (labels, help, defaults) | regenerate `reference/settings.md`; `grep -rn "<label>" manual/` |
