@@ -2666,13 +2666,13 @@ class App:
         return {"path": str(path), "tracks": len(tracks)}
 
     def save_graph_file(self, body: dict) -> dict:
-        """A graph of the Results page or its data as a file in the folder 'graphs' of the results folder: csv
+        """A graph of the Results page or its data as a file in the folder 'exported graphs and tables' of the results folder: csv
         (the text), png or svg (as Plotly makes them: a data URL)."""
         import base64
         kind = str(body.get("kind", ""))
         if kind not in ("csv", "png", "svg"):
             raise ApiError("a graph is saved as csv, png or svg")
-        path = self._free(self.output_folder("graphs"), export.safe_name(str(body.get("name", "graph"))) or "graph", f".{kind}")
+        path = self._free(self.output_folder("exported graphs and tables"), export.safe_name(str(body.get("name", "graph"))) or "graph", f".{kind}")
         data = str(body.get("data", ""))
         if kind == "csv":
             path.write_text(data, encoding="utf-8", newline="")

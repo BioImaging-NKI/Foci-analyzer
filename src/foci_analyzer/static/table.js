@@ -161,7 +161,7 @@ export function drawTable() {
       tab === "cells" && checks ? el("label", {}, el("input", { type: "checkbox", checked: st.check, onchange: (e) => { st.check = e.target.checked; H.changed(); drawTable(); } }), ` only cells to check (${checks})`) : null,
       el("span", { class: "muted small rt-count", textContent: rows.length === data.n ? "" : `${rows.length.toLocaleString("en")} shown` }),
       el("button", { class: "gp-btn", textContent: "Copy", title: "The rows shown, to paste in Excel", onclick: copy }),
-      el("button", { class: "gp-btn", textContent: "Save (CSV)", title: "The rows shown, as a file in the folder 'graphs' of the results folder", onclick: save })),
+      el("button", { class: "gp-btn", textContent: "Save (CSV)", title: "The rows shown, as a file in the folder 'exported graphs and tables' of the results folder", onclick: save })),
     rows.length ? box : el("p", { class: "hint", style: "margin:8px 0 0", textContent: st.check && tab === "cells" ? "No cells to check." : "Nothing to show." }));
   view = { tab, data, cols, rows, body, box };
   if (!rows.length) return;

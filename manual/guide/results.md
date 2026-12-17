@@ -43,7 +43,7 @@ a narrow window):
   mean ± SEM. The SEM is over the unit of **Test per** (cells, images or folders).
 - **Save**: **Data (CSV)** writes the values behind the graph as a comma-separated table, **PNG** and **SVG**
   the picture on a white background (SVG can be edited in Illustrator or Inkscape). They go to the folder
-  `graphs` in the results folder.
+  `exported graphs and tables` in the results folder.
 
 **+ Add graph** adds a graph with its own measure and kind; **×** removes a graph, and **Reset graphs** brings
 back the overview. The page remembers the graphs, also for the next analysis (a graph of a channel the
@@ -161,7 +161,7 @@ edge, much larger or smaller than the others, or with many foci. They are never 
 automatically: look at them, and remove a cell in the viewer if needed
 ([The viewer](viewer.md#removing-cells-from-the-analysis)).
 
-**Copy** puts the rows shown on the clipboard, to paste in Excel; **Save (CSV)** writes them to the folder `graphs` in
+**Copy** puts the rows shown on the clipboard, to paste in Excel; **Save (CSV)** writes them to the folder `exported graphs and tables` in
 the results folder. Both keep the order of the table. The conditions switched off on the left are left out. The
 complete tables are in the results folder ([Table columns](../reference/tables.md)).
 
@@ -247,5 +247,5 @@ they are the same images analyzed twice: read it as a rough measure of the diffe
 
 ## Saving
 
-**Save** under an enlarged graph writes its data (CSV) or its picture (PNG, SVG) to the folder `graphs` in the
+**Save** under an enlarged graph writes its data (CSV) or its picture (PNG, SVG) to the folder `exported graphs and tables` in the
 results folder; **Save track table** writes `tracks.tsv`. **Open results folder** opens that folder.

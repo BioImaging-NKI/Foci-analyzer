@@ -35,7 +35,8 @@ Results change only where an item says so.
 - Fixed: Estimate said that there were no nuclei while the viewer showed them.
 - Fixed: the white rings around colocalizing foci disappeared in the whole image after removing one cell.
 - Names and places: EDF projection is the name everywhere and always in View, Deconvolve the foci channels is no longer
-  under Advanced, and removed cells come back with **Restore these …** and **Restore all …**.
+  under Advanced, and removed cells come back with **Restore these …** and **Restore all …**. Graphs and tables saved on the
+  Results page go to the folder `exported graphs and tables` (was `graphs`).
 
 ## 2.0.0b26 (2026-12-16)
 

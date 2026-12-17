@@ -111,6 +111,7 @@ def test_results_page_serves_tracks(tmp_path, monkeypatch):
     out = app.save_tracks({})
     assert out["tracks"] == 4 and (folder / "tracks.tsv").is_file()
     saved = app.save_graph_file({"kind": "csv", "name": "a graph", "data": "a,b\n1,2\n"})
+    assert Path(saved["path"]).parent.name == "exported graphs and tables"
     assert Path(saved["path"]).read_text(encoding="utf-8") == "a,b\n1,2\n"
     svg = app.save_graph_file({"kind": "svg", "name": "a graph", "data": "data:image/svg+xml,%3Csvg%3E%3C%2Fsvg%3E"})
     assert Path(svg["path"]).read_text(encoding="utf-8") == "<svg></svg>"
