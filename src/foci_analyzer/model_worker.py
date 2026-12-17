@@ -247,7 +247,7 @@ def spotiflow(arrays, p):
     work = img
     if abs(s - 1) > 0.05:
         from scipy.ndimage import zoom
-        work = zoom(img, (1.0, s, s), order=1)
+        work = zoom(img, (1.0, s, s), order=1, mode="nearest")  # nearest: no black last row (rounding)
     else:
         s = 1.0
     if getattr(model.config, "is_3d", False):

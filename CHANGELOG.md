@@ -2,6 +2,16 @@
 
 Every entry says whether results change.
 
+## 2.0.0b28 (2026-12-17)
+
+- **Fixed: Remove objects on the image edge** did not work with StarDist, Cellpose and InstanSeg on images with small
+  pixels (below 0.2 µm; InstanSeg below about 0.5 µm; StarDist also with an Expected diameter above 40 pixels): the
+  outlines stopped 1 to 5 pixels before the edge, so nuclei cut by the edge stayed in the tables. **Results change** for such images: these nuclei are now removed (or, with the
+  setting off, outlined up to the edge and marked *on edge*), and outlines close to the edge can change slightly. The
+  nuclei are segmented once more. Analyze the images again to correct earlier tables.
+- **Spotiflow**: for some image sizes the last row and column of the image it got were black. Foci at the right and
+  bottom edge of the image can change slightly.
+
 ## 2.0.0b27 (2026-12-17)
 
 Results change only where an item says so.

@@ -424,8 +424,9 @@ def _scaled(net: str, method: str, img: np.ndarray, second, params: dict, f: flo
         note(meta)
         return out["labels"]
     zoom = (1, f, f)
-    small = ndi.zoom(img.astype(np.float32), zoom, order=1)
-    small2 = ndi.zoom(second.astype(np.float32), zoom, order=1) if second is not None else None
+    # nearest: else the last row and column are black for some sizes (rounding), and objects there end before the edge
+    small = ndi.zoom(img.astype(np.float32), zoom, order=1, mode="nearest")
+    small2 = ndi.zoom(second.astype(np.float32), zoom, order=1, mode="nearest") if second is not None else None
     p = {**params, "diameter": params["diameter"] * f, "anisotropy": params["anisotropy"] * f,
          "pixel_size": params["pixel_size"] / f if params.get("pixel_size") else None}
     out, meta = worker(net).call(method, {"img": small, "second": small2}, p, progress)
@@ -443,15 +444,17 @@ def enlarge_labels(lab: np.ndarray, shape: tuple, f: float, sigma: float = 1.0, 
     Every object is enlarged on its own: its mask is interpolated linearly and cut at half, and where two
     objects meet the pixel goes to the one with the higher value. Enlarging the labels pixel by pixel instead
     would leave steps of 1/f pixels in every outline (4 pixels at 0.065 µm per pixel), so that outlines and
-    areas follow those steps instead of the nucleus."""
+    areas follow those steps instead of the nucleus. An object on the edge of the small image reaches the edge of
+    the full one (Remove objects on the image edge looks there)."""
     out = np.zeros((lab.shape[0], *shape), lab.dtype)
     best = np.zeros((lab.shape[0], *shape), np.float32)
     ny, nx = lab.shape[1:]
 
-    def span(lo, hi, n_full):
-        # the full-size pixels whose center lies within small pixels lo .. hi - 1 (centers at (i + 0.5) f - 0.5)
-        a = max(0, int(np.ceil((lo + 0.5) / f - 0.5)))
-        b = min(n_full, int(np.floor((hi - 1 + 0.5) / f - 0.5)) + 1)
+    def span(lo, hi, n, n_full):
+        # the full-size pixels whose center lies within small pixels lo .. hi - 1 (centers at (i + 0.5) f - 0.5); at
+        # the image edge also those beyond the center of the last small pixel
+        a = 0 if lo == 0 else max(0, int(np.ceil((lo + 0.5) / f - 0.5)))
+        b = n_full if hi == n else min(n_full, int(np.floor((hi - 1 + 0.5) / f - 0.5)) + 1)
         return a, b, (np.arange(a, b) + 0.5) * f - 0.5 - lo
 
     # Slice by slice, with the box of each object in that slice: 2D networks number the nuclei of every slice
@@ -466,13 +469,13 @@ def enlarge_labels(lab: np.ndarray, shape: tuple, f: float, sigma: float = 1.0, 
                 continue
             y0, y1 = max(sl[0].start - 3, 0), min(sl[0].stop + 3, ny)
             x0, x1 = max(sl[1].start - 3, 0), min(sl[1].stop + 3, nx)
-            Y0, Y1, cy = span(y0, y1, shape[0])
-            X0, X1, cx = span(x0, x1, shape[1])
+            Y0, Y1, cy = span(y0, y1, ny, shape[0])
+            X0, X1, cx = span(x0, x1, nx, shape[1])
             if Y1 <= Y0 or X1 <= X0:
                 continue
             m = (lab[z, y0:y1, x0:x1] == i).astype(np.float32)
             if sigma:
-                m = ndi.gaussian_filter(m, sigma, mode="constant")
+                m = ndi.gaussian_filter(m, sigma, mode="nearest")  # goes on beyond the image edge (elsewhere 0 there)
             v = ndi.map_coordinates(m, np.meshgrid(cy, cx, indexing="ij"), order=1, mode="nearest")
             b = best[z, Y0:Y1, X0:X1]
             take = (v > 0.5) & (v > b)

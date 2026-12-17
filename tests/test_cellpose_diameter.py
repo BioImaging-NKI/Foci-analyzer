@@ -1,6 +1,7 @@
 """Cellpose with Expected diameter auto: the diameter it estimated is shown (as a remark of the image)."""
 
 import numpy as np
+import pytest
 
 from foci_analyzer import analysis as an
 from foci_analyzer import models
@@ -75,6 +76,45 @@ def test_labels_enlarged_smoothly():
                                    & (big[0] == 1)[1:-1, :-2] & (big[0] == 1)[1:-1, 2:], 1)
     left = edge & (X < 120)  # away from where it touches 2
     assert np.abs(r[left] - 100).max() < 3  # pixel by pixel: steps of 4 pixels
+
+
+@pytest.mark.parametrize("f", [0.206, 0.413, 0.5, 0.77])
+def test_labels_on_the_image_edge_stay_on_it(f):
+    """Enlarged labels reach the edge of the image where the small ones do, on all four sides, so that Remove objects
+    on the image edge removes them; those one small pixel from the edge do not."""
+    from foci_analyzer import analysis as an
+    from foci_analyzer.models import enlarge_labels
+    shape = (503, 611)
+    ny, nx = (round(n * f) for n in shape)
+    r = 40 * f  # 80 pixels at full size
+    yy, xx = np.mgrid[:ny, :nx]
+    small = np.zeros((1, ny, nx), np.int32)
+    for i, (y, x) in enumerate([(0, nx / 2), (ny - 1, nx / 2), (ny / 2, 0), (ny / 2, nx - 1), (ny / 2, nx / 2)], 1):
+        small[0][(yy - y) ** 2 + (xx - x) ** 2 < r ** 2] = i
+    big = enlarge_labels(small, shape, f)[0]
+    assert (big[0] == 1).any() and (big[-1] == 2).any() and (big[:, 0] == 3).any() and (big[:, -1] == 4).any()
+    kept = an.filter_labels(big[None], an.Calibration(0.1, 0.1, "µm"), 0, 0, True)[0]
+    assert kept.max() == 1 and np.array_equal(kept > 0, big == 5)
+    small[:, [0, -1]] = small[:, :, [0, -1]] = 0  # the same objects, just free of the edge
+    big = enlarge_labels(small, shape, f)
+    assert an.filter_labels(big, an.Calibration(0.1, 0.1, "µm"), 0, 0, True).max() == 5
+
+
+def test_the_network_sees_the_image_up_to_its_edge(monkeypatch):
+    """The image made smaller for a network has no black last row and column (2048 pixels of 0.103 µm had)."""
+    seen = []
+
+    class Worker:
+        def call(self, op, arrays, params, progress=None):
+            seen.extend([arrays["img"], arrays["second"]])
+            return {"labels": np.ones(arrays["img"].shape, np.int32)}, {}
+
+    monkeypatch.setattr(models, "worker", lambda *a, **k: Worker())
+    img = np.full((1, 2048, 2048), 100, np.uint16)
+    params = {"diameter": 0, "anisotropy": 1.0, "pixel_size": None}
+    lab = models._scaled("cellpose", "cellpose", img, img, params, 0.10317460317460317 / models.NETWORK_PIXEL)
+    assert len(seen) == 2 and all(x.shape[1] < 2048 and x.min() > 99 for x in seen)
+    assert lab.min() == 1  # and the labels cover all of the image
 
 
 def test_labels_enlarged_per_slice():
