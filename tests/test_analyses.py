@@ -3,19 +3,22 @@
 import json
 import os
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
 import pytest
 import tifffile
 
-from foci_analyzer import batch, config, keep, thumbs
+from foci_analyzer import batch, config, keep, models, thumbs
 from foci_analyzer.io import ImageInfo
 from test_analysis import PX, ZS, settings, synthetic
 
 
 def _app(tmp_path, monkeypatch, names=("one", "two", "three")):
     monkeypatch.setenv("FOCI_ANALYZER_HOME", str(tmp_path / "home"))
+    # in threads: starting processes takes 2 s per run (test_analysis.test_batch_writes_tables uses real ones)
+    monkeypatch.setattr(batch, "ProcessPoolExecutor", lambda n, mp_context: ThreadPoolExecutor(n))
     from foci_analyzer.server import App
     data, _, _ = synthetic()
     for n in names:
@@ -174,6 +177,7 @@ def test_kept_deconvolutions_folder_and_size(tmp_path, monkeypatch):
     monkeypatch.delenv("FOCI_ANALYZER_CACHE_DIR", raising=False)
     monkeypatch.delenv("FOCI_ANALYZER_CACHE_GB", raising=False)
     monkeypatch.setattr(keep.shutil, "disk_usage", lambda d: type("U", (), {"free": 10**12})())  # also on a full disk
+    monkeypatch.setattr(models, "python_for", lambda op: "")  # the networks of this computer are not asked
     from foci_analyzer.server import App
     app = App()
     keep.put("abc", np.ones((2, 8, 8), np.float32), "here")

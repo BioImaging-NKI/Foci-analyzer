@@ -175,14 +175,15 @@ def test_resolve_from_file_and_estimates():
     assert dv.wavelength_of_color("#00ff00") == 520 and dv.wavelength_of_color("#808080") is None
 
 
-def test_viewer_gets_the_deconvolved_image():
+def test_viewer_gets_the_deconvolved_image(monkeypatch):
+    monkeypatch.setattr(dv, "_torch_python", lambda: "")  # no wait for a network process to start
     from foci_analyzer import pipeline, server
     from foci_analyzer.stages import StageCache
     from test_analysis import settings
     data, info, _ = _synthetic()
     s = settings()
     s.foci_general.dimension = "max projection"
-    s.foci_general.deconvolve, s.foci_general.microscope = True, "widefield"
+    s.foci_general.deconvolve, s.foci_general.microscope, s.foci_general.iterations = True, "widefield", 5
     r = pipeline.analyze_frame(StageCache(), "k", data, info, s)
     summary = r.channels[0].summary()
     lo, hi, top = summary["deconvolved"]

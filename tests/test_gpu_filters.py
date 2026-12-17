@@ -1,4 +1,6 @@
 """The filters on the graphics card give what the CPU processor gives; and when they are used."""
+from functools import lru_cache
+
 import numpy as np
 import pytest
 
@@ -8,6 +10,7 @@ from foci_analyzer import gpu, models
 CAL = an.Calibration(0.1, 0.25, "µm")
 
 
+@lru_cache  # the same for every test that asks for it, and never changed
 def _image(shape=(9, 331, 402), seed=3):
     rng = np.random.default_rng(seed)
     z, y, x = np.indices(shape, np.float32)
@@ -15,8 +18,12 @@ def _image(shape=(9, 331, 402), seed=3):
     for _ in range(60):
         c = rng.uniform((0, 5, 5), np.array(shape) - (1, 5, 5))
         s = rng.uniform(1.2, 5)
-        img += rng.uniform(300, 2500) * np.exp(-((z - c[0]) ** 2 / 4 + ((y - c[1]) ** 2 + (x - c[2]) ** 2) / (2 * s * s)))
-    return rng.poisson(img).astype(np.uint16)
+        part = (slice(None), *(slice(max(0, int(v - 6 * s)), int(v + 6 * s) + 2) for v in c[1:]))  # nothing of it further away
+        img[part] += rng.uniform(300, 2500) * np.exp(
+            -((z[part] - c[0]) ** 2 / 4 + ((y[part] - c[1]) ** 2 + (x[part] - c[2]) ** 2) / (2 * s * s)))
+    img = rng.poisson(img).astype(np.uint16)
+    img.flags.writeable = False
+    return img
 
 
 def _cells(shape):
