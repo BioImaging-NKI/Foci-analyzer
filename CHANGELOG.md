@@ -4,7 +4,7 @@ Every entry says whether results change.
 
 ## Not released yet
 
-- Overlays of the viewer: **Foci outlines** is off at first (its last state is remembered). **Colocalization** now also switches
+- Overlays of the viewer: **Foci outlines** is off at first and **Smooth outlines** on (their last state is remembered). **Colocalization** now also switches
   the white rings around colocalizing foci, and shows their white outlines only with Foci outlines on and *overlap* as the
   Method. New slider **Opacity** for all overlays, also used in saved pictures. Results do not change.
 - **The Cell card** of the Results page draws the foci as the viewer does: as dots, rings or outlines, with the same ring size and

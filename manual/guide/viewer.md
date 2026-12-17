@@ -107,7 +107,7 @@ choice.
     - **Leading tail**: how many frames after it they go ahead, drawn fainter (default none).
 
     All the way to the right is the whole track. Both are kept for the next time.
-- **Smooth outlines** (++e++): outlines as smooth lines instead of along the pixel edges. The nuclei or cells
+- **Smooth outlines** (++e++; on at first): outlines as smooth lines instead of along the pixel edges. The nuclei or cells
   become splines: a neural network segments at a scale of its own, so their outlines often show the steps of
   a coarser grid, which the spline rounds off (it keeps the area of the outline). The saved overlays for Fiji
   always have these spline outlines. Only the drawing changes: the measurements use the pixels as segmented.

@@ -1904,8 +1904,8 @@ function syncTails() {
 for (const which of ["back", "ahead"]) $(`tail-${which}`).oninput = (e) => {
   store(`fa.tail-${which}`, +e.target.value >= +e.target.max ? ALL : +e.target.value); syncTracks();
 };
-for (const id of ["show-foci", "show-numbers", "smooth"]) {  /* off at first; kept for the next time */
-  $(id).checked = store(`fa.${id}`) === true;
+for (const [id, first] of [["show-foci", false], ["show-numbers", false], ["smooth", true]]) {  /* at first; kept for the next time */
+  $(id).checked = store(`fa.${id}`) ?? first;
   $(id).onchange = (e) => { store(`fa.${id}`, e.target.checked); syncLayers(); };
 }
 viewer.rings = $("rings").checked = store("fa.rings") === true;
