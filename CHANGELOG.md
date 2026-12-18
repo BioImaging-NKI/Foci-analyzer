@@ -22,6 +22,8 @@ Results do not change.
   asks first: finish without the window (it tells you when it is done), or stop.
 - The taskbar shows the progress of Analyze all images. The notice when it is done no longer needs permission.
 - **Fixed**: a double click on a row of the table opens the cell in the viewer again.
+- **Setup**: the folder page names the disk space the program needs (about 0.9 GB instead of 40 MB), and the last page
+  before installing lists in words what is installed and which networks come from your own environments.
 
 ## 2.0.0b28 (2026-12-17)
 

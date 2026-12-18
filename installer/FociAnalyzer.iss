@@ -44,6 +44,9 @@ ArchitecturesInstallIn64BitMode=x64compatible
 ; python\cpython-3.12-... to the patch version with a junction made without administrator rights, which
 ; RedirectionGuard refuses to follow: "untrusted mount point (os error 448)". So it stays off.
 RedirectionGuard=no
+; the folder page names the space needed: the copied files are only 40 MB, the program with its window
+; (downloaded by install.py) takes about 0.9 GB (SizeProgram). The networks page adds the networks.
+ExtraDiskSpaceRequired=900000000
 
 [Tasks]
 Name: "desktopicon"; Description: "Put a shortcut on the desktop"; GroupDescription: "Shortcuts:"
@@ -767,8 +770,29 @@ end;
 
 function UpdateReadyMemo(Space, NewLine, MemoUserInfoInfo, MemoDirInfo, MemoTypeInfo, MemoComponentsInfo,
   MemoGroupInfo, MemoTasksInfo: String): String;
+var
+  i: Integer;
+  Own: String;
 begin
-  Result := MemoDirInfo + NewLine + NewLine + 'Installation steps:' + NewLine + Space + InstallArguments;
+  { in words, not the arguments for install.py (InstallArguments) }
+  Result := MemoDirInfo + NewLine + NewLine;
+  if PrevDir <> '' then
+    Result := Result + 'Update:' + NewLine + Space + 'Foci Analyzer and its window'
+  else
+    Result := Result + 'Install:' + NewLine + Space + 'Foci Analyzer and its window';
+  Own := '';
+  for i := 0 to NetCount - 1 do
+    if NetPage.Values[i] then
+    begin
+      if Installed[i] then
+        Result := Result + NewLine + Space + Shown[i] + ' (installed already, stays)'
+      else
+        Result := Result + NewLine + Space + Shown[i];
+    end
+    else if OwnPython(i) <> '' then
+      Own := Own + NewLine + Space + Shown[i] + ': ' + OwnPython(i);
+  if Own <> '' then
+    Result := Result + NewLine + NewLine + 'Networks from your own environments:' + Own;
   if MemoTasksInfo <> '' then
     Result := Result + NewLine + NewLine + MemoTasksInfo;
 end;
