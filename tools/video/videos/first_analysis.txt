@@ -1,0 +1,58 @@
+# Your first analysis (manual/start/first-analysis.md)
+# One block per line of speech: [id], then the text. To record your own voice, save each line as
+# <work>/voice/first_analysis/<id>.wav (make.py first_analysis --lines prints them).
+
+[intro]
+Foci Analyzer finds the nuclei in your images and measures the foci in them.
+This video shows a first analysis, from two images to a graph.
+
+[folder]
+On the Experiment page, click Open a folder, and choose the folder with your images.
+
+[pictures]
+The images appear at the bottom of the page, as one condition called Images.
+
+[rename]
+You can give it another name, for example Irradiated.
+
+[open]
+Click an image to open it on the Analyze page.
+
+[settings]
+Nothing is analyzed yet. First check the settings on the left.
+Here, the nuclei are in channel 1, and the neural network StarDist finds them.
+
+[foci-channels]
+The foci are in channels 2 and 3. Each foci channel has its own foci size and threshold.
+
+[help]
+Every setting has a question mark with an explanation.
+
+[preview]
+Now click Analysis preview, or press A.
+The first time, starting the neural network takes up to a minute.
+
+[result]
+The nuclei are outlined in white, and the foci are marked in the colors of their channels.
+
+[zoom]
+Zoom in with the mouse wheel, and check whether the nuclei and foci are found well.
+
+[cell]
+Click a nucleus to see its numbers on the right.
+
+[run]
+When the settings are right, click Analyze all images.
+All images are analyzed with these settings, and the tables are written to the results folder.
+
+[results]
+Then the Results page opens. Every small dot is a nucleus, every large dot the mean of one image.
+
+[enlarge]
+Enlarge a graph to point at the dots and to change what it shows.
+
+[tables]
+The tables, cells.tsv and foci.tsv, open in Excel, R or Python.
+
+[end]
+That was your first analysis. The user manual explains every step in more detail.
