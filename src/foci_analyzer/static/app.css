@@ -439,6 +439,8 @@ button.chip.on { background: color-mix(in srgb, var(--accent) 22%, var(--panel))
 .st-failed { color: var(--danger); } .st-new { color: var(--muted); } .st-viewed { color: #2f7fc8; } .st-out { color: var(--muted); }
 #images td.st { white-space: nowrap; font-size: 13px; }
 #images tr.out td { opacity: .55; }
+#images .isize { white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
+.thumb .props { font-size: 11px; margin-top: -3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; min-height: 1.3em; }
 .thumb-group { border-left: 4px solid var(--g); padding: 4px 0 10px 12px; margin-bottom: 12px; }
 .thumb-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; font-size: 13px; }
 .thumb-head b { font-size: 15px; margin-right: 4px; }

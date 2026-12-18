@@ -21,6 +21,10 @@ Results do not change.
 - **Closing the window stops Foci Analyzer** right away; the button Quit is gone. While Analyze all images is running it
   asks first: finish without the window (it tells you when it is done), or stop.
 - The taskbar shows the progress of Analyze all images. The notice when it is done no longer needs permission.
+- **The size of every image on the Experiment page**: below each picture, and in the list, its width × height in
+  pixels, its number of slices (z) and its number of time points (t); of a file with several images, of each image.
+- **Delete a previous analysis**: **Delete…** on its card on the Results page removes it from the disk (its tables,
+  settings and outlines), after a warning that this cannot be undone.
 - **Fixed**: a double click on a row of the table opens the cell in the viewer again.
 - **Setup**: the folder page names the disk space the program needs (about 0.9 GB instead of 40 MB), and the last page
   before installing lists in words what is installed and which networks come from your own environments.

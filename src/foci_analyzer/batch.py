@@ -25,6 +25,7 @@ import json
 import multiprocessing
 import os
 import re
+import shutil
 import threading
 import time
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
@@ -445,6 +446,31 @@ def rename(folder: str | Path, path: str | Path, name: str) -> Path:
         path.rename(dest)
         return dest
     return path
+
+
+def delete(folder: str | Path, path: str | Path) -> list[str]:
+    """Delete a previous analysis (in `previous analyses` of the results folder `folder`) from the disk: its tables,
+    settings, run.json and outlines (.viewer), then its folder. Files of others in that folder are left, with the
+    folder; their names are returned. The latest analysis cannot be deleted here."""
+    folder, path = Path(folder), Path(path)
+    if path.resolve() == folder.resolve():
+        raise ValueError("the latest analysis cannot be deleted; only previous analyses can")
+    if path.parent.resolve() != (folder / EARLIER).resolve() or not (path / "run.json").is_file():
+        raise ValueError(f"{path} is not a previous analysis of {folder}")
+    for name in RUN_FILES:
+        p = path / name
+        if p.is_dir():
+            shutil.rmtree(p)
+        elif p.exists():
+            p.unlink()
+    left = sorted(p.name for p in path.iterdir())
+    if not left:
+        path.rmdir()
+        try:
+            path.parent.rmdir()  # the last previous analysis: no empty folder `previous analyses`
+        except OSError:
+            pass
+    return left
 
 
 def new_name(folder: str | Path) -> str:

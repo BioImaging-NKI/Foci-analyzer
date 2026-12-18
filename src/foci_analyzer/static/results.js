@@ -262,7 +262,17 @@ function analysisCard(r) {
         : el("button", { textContent: "Compare", title: "Show this analysis next to the one shown: its conditions get its name and a paler color", onclick: () => compareWith({ path: r.path }) }),
       r.current ? "" : el("button", { textContent: "Use its settings", title: "Make the settings of this analysis the current settings (save yours first if you want to keep them)", onclick: () => useRunSettings(r) }),
       n ? el("button", { class: "primary", textContent: `Analyze the other ${n}`, title: `Analyze the ${imgsText(n)} that are not in this analysis yet, with its settings${r.last ? "" : "; it becomes the latest analysis"}`,
-        onclick: () => hooks.analyzeInto && hooks.analyzeInto(r) }) : ""));
+        onclick: () => hooks.analyzeInto && hooks.analyzeInto(r) }) : "",
+      r.last ? "" : el("button", { textContent: "Delete…", title: "Delete this previous analysis from the disk", onclick: () => deleteRun(r) })));
+}
+async function deleteRun(r) {
+  if (!await ask(`“${r.name}” (${imgsText(r.images)}) is deleted from the disk: its tables (cells, foci, tracks), settings and outlines, in the folder:\n\n${r.path}\n\nThis cannot be undone. The images themselves are not deleted.`,
+    { title: "Delete the analysis permanently?", ok: "Delete permanently", danger: true })) return;
+  try {
+    const x = await (await api("/api/results/delete", { path: r.path })).json();
+    await loadResults(); hooks.runChanged && hooks.runChanged();
+    status(`The analysis “${x.name}” is deleted${x.left.length ? `; other files stay in its folder: ${x.left.join(", ")}` : ""}`);
+  } catch (e) { status(e.message, true); }
 }
 function drawAnalyses() {
   const box = $("analyses");

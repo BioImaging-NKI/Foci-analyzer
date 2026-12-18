@@ -173,9 +173,11 @@ function renderImages() {
   if (listView) for (const [i, im] of S.images.entries()) {
     if (!show(states[i])) continue;
     const st = states[i];
-    body.append(el("tr", { class: "click" + (chosen.has(im.id) ? " chosen" : "") + (st.key === "out" ? " out" : ""), onclick: () => { showPage("analyze"); openImage(im.id); } },
+    body.append(el("tr", { class: "click" + (chosen.has(im.id) ? " chosen" : "") + (st.key === "out" ? " out" : ""), "data-id": im.id, onclick: () => { showPage("analyze"); openImage(im.id); } },
       el("td", { class: "pick", onclick: (e) => e.stopPropagation() }, el("input", { type: "checkbox", checked: chosen.has(im.id), title: "Select this image (Shift+click: a range)", onclick: (e) => choose(e, i) })),
-      el("td", { class: analyzedMark(im.id), textContent: { failed: "✕", out: "⊘", "": "" }[analyzedMark(im.id)] ?? "✓", title: analyzedTitle(im.id) }), el("td", { textContent: im.name }), el("td", {}, condDot(condIndex(im.condition)), im.condition), el("td", { class: "path", textContent: im.folder, title: im.folder }),
+      el("td", { class: analyzedMark(im.id), textContent: { failed: "✕", out: "⊘", "": "" }[analyzedMark(im.id)] ?? "✓", title: analyzedTitle(im.id) }), el("td", { textContent: im.name }),
+      el("td", { class: "isize xy muted", textContent: "…" }), el("td", { class: "isize z muted", textContent: "…" }), el("td", { class: "isize t muted", textContent: "…" }),
+      el("td", {}, condDot(condIndex(im.condition)), im.condition), el("td", { class: "path", textContent: im.folder, title: im.folder }),
       el("td", { class: `st st-${st.key}`, title: stateTitle(st) }, `${STATE[st.key].mark} ${STATE[st.key].text}`, st.cells !== undefined ? el("span", { class: "muted", textContent: ` · ${st.cells} cells` }) : "")));
   }
   // the pictures, per condition
@@ -257,7 +259,19 @@ function thumbCard(im, i, st) {
   pic.title = `${im.name}\n${stateTitle(st)}`;
   const foci = Object.values(st.foci || {});
   return el("div", { class: "thumb" + (chosen.has(im.id) ? " chosen" : "") + (st.key === "out" ? " out" : "") + (st.key === "new" || st.key === "changed" ? " pale" : "") },
-    pic, el("div", { class: "cap", title: im.path }, el("span", { class: "name", textContent: im.name }), foci.length && st.key !== "out" ? el("span", { class: "muted", textContent: ` · ${foci[0]}` , title: "Mean number of foci per cell" }) : ""));
+    pic, el("div", { class: "cap", title: im.path }, el("span", { class: "name", textContent: im.name }), foci.length && st.key !== "out" ? el("span", { class: "muted", textContent: ` · ${foci[0]}` , title: "Mean number of foci per cell" }) : ""),
+    el("div", { class: "props muted", title: "Size in pixels (x × y), number of slices (z) and of time points (t)" }));
+}
+// the size of an image (from what its picture says): x × y in pixels, slices, time points
+function showProps(node, meta, error) {
+  if (node.tagName === "TR") {
+    const [xy, z, t] = node.querySelectorAll("td.isize");
+    xy.textContent = error ? "?" : `${meta.size[0]} × ${meta.size[1]}`; z.textContent = error ? "" : meta.slices; t.textContent = error ? "" : meta.of_frames;
+    xy.title = error || "";
+  } else {
+    const box = node.closest(".thumb")?.querySelector(".props");
+    if (box) box.textContent = error ? "" : `${meta.size[0]} × ${meta.size[1]} px · ${meta.slices} z · ${meta.of_frames} t`;
+  }
 }
 // pictures are asked when they come into view, a few at a time; kept per image (the colors as the viewer's)
 const THUMBS = new Map();  // image id → { meta, frames: [ImageData] } or a promise
@@ -270,19 +284,30 @@ function watchThumbs() {
   if (!thumbWatch) thumbWatch = new IntersectionObserver((entries) => {
     for (const e of entries) if (e.isIntersecting) { thumbWatch.unobserve(e.target); wantThumb(e.target); }
   }, { rootMargin: "300px" });
-  for (const pic of $("thumbs").querySelectorAll(".pic")) {
-    const have = THUMBS.get(pic.dataset.id);
-    if (have && have.frames) drawThumb(pic, have); else thumbWatch.observe(pic);
+  // the pictures, or the rows of the list (which show the size of each image, from its picture)
+  for (const node of thumbNodes()) {
+    const have = THUMBS.get(node.dataset.id);
+    if (have && have.frames) showThumb(node, have); else thumbWatch.observe(node);
   }
 }
+const thumbNodes = (id) => document.querySelectorAll(id === undefined ? "#thumbs .pic, #images tr[data-id]"
+  : `#thumbs .pic[data-id="${CSS.escape(id)}"], #images tr[data-id="${CSS.escape(id)}"]`);
+function showThumb(node, t) { if (node.tagName === "TR") showProps(node, t.meta); else drawThumb(node, t); }
 function wantThumb(pic) { thumbWait.push(pic); nextThumb(); }
 async function nextThumb() {
   while (thumbBusy < 3 && thumbWait.length) {
     const pic = thumbWait.shift();
     if (!pic.isConnected) continue;
     thumbBusy++;
-    loadThumb(pic.dataset.id).then((t) => { for (const p of document.querySelectorAll(`#thumbs .pic[data-id="${CSS.escape(pic.dataset.id)}"]`)) drawThumb(p, t); })
-      .catch((e) => { pic.classList.remove("loading"); pic.classList.add("broken"); pic.dataset.error = e.message; pic.title += `\n${e.message}`; })
+    const id = pic.dataset.id;
+    loadThumb(id).then((t) => { for (const p of thumbNodes(id)) showThumb(p, t); })
+      .catch((e) => {
+        for (const p of thumbNodes(id)) {
+          if (p.tagName === "TR") { showProps(p, null, e.message); continue; }
+          if (p.classList.contains("broken")) continue;
+          p.classList.remove("loading"); p.classList.add("broken"); p.dataset.error = e.message; p.title += `\n${e.message}`;
+        }
+      })
       .finally(() => { thumbBusy--; nextThumb(); });
   }
 }
@@ -320,6 +345,7 @@ function drawThumb(pic, t) {
   cv.width = meta.w; cv.height = meta.h;
   cv.getContext("2d").putImageData(frames[0], 0, 0);
   pic.classList.remove("loading");
+  showProps(pic, meta);
   const tags = [];
   if (meta.crop) tags.push(el("span", { class: "tag part", textContent: "part", title: `The part of the image with the most cells: ${meta.crop[2]} × ${meta.crop[3]} of ${meta.size[0]} × ${meta.size[1]} pixels` }));
   if (meta.slices > 1) tags.push(el("span", { class: "tag", textContent: `${meta.slices} z`, title: `A stack of ${meta.slices} slices: the maximum projection` }));

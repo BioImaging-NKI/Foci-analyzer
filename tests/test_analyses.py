@@ -94,6 +94,17 @@ def test_other_settings_update_new_or_switch(tmp_path, monkeypatch):
     r = app.rename_run({"path": runs[1]["path"], "name": "Narrow / old"})
     assert r["name"] == "Narrow / old" and Path(r["path"]).name == "Narrow old"
     assert batch.read_meta(r["path"])["name"] == "Narrow / old"
+    # deleted: shown and compared before, then gone from the disk; the latest is shown again and cannot be deleted
+    from foci_analyzer.server import ApiError
+    app.open_run({"path": r["path"]})
+    app.compare_with({"path": app.results_folder()})
+    with pytest.raises(ApiError):
+        app.delete_run({"path": app.results_folder()})
+    gone = app.delete_run({"path": r["path"]})
+    assert gone == {"name": "Narrow / old", "left": []}
+    assert not Path(r["path"]).exists() and not (Path(app.results_folder()) / batch.EARLIER).exists()
+    assert [x["name"] for x in app.runs()["runs"]] == ["Analysis 1"] and app.results.meta["name"] == "Analysis 1"
+    assert (Path(app.results_folder()) / "cells.tsv").is_file()
 
 
 def test_left_out_images_and_states(tmp_path, monkeypatch):

@@ -2209,6 +2209,27 @@ class App:
                 r.meta["name"] = " ".join(str(body.get("name", "")).split())
         return {"name": self._run_label(moved), "path": str(moved)}
 
+    def delete_run(self, body: dict) -> dict:
+        """Delete a previous analysis of the results folder from the disk. Shown on the Results page: the latest
+        analysis is shown instead; compared: comparing stops."""
+        path, folder = str(body.get("path") or ""), self.results_folder()
+        if not path or not folder:
+            raise ApiError("there is no previous analysis to delete")
+        if self.progress.running:
+            raise ApiError("Analyze all images is running: delete an analysis when it is done")
+        name = self._run_label(path)
+        same = lambda f: bool(f) and Path(f).resolve() == Path(path).resolve()
+        try:
+            left = batch.delete(folder, path)
+        except (ValueError, OSError) as e:
+            raise ApiError(f"the analysis could not be deleted: {e}") from e
+        if self.other is not None and same(self.other.folder):
+            self.other = None
+        if same(self.results.folder):
+            self.results = batch.Results()
+            self.results.load(folder)
+        return {"name": name, "left": left}
+
     def open_run(self, body: dict) -> dict:
         """Show another run on the Results page (and in the viewer): one of the results folder, or of a folder chosen
         (browse). settings: also take over its settings, so the viewer shows its stored outlines."""
@@ -3038,6 +3059,7 @@ def make_handler(app: App):
                 "/api/experiments/forget": lambda: app.forget_experiment(body),
                 "/api/experiment/rename": lambda: app.rename_experiment(body),
                 "/api/results/rename": lambda: app.rename_run(body),
+                "/api/results/delete": lambda: app.delete_run(body),
                 "/api/results/use-all": lambda: app.set_use_all(body),
                 "/api/preview": lambda: app.preview(body),
                 "/api/cancel": app.cancel,

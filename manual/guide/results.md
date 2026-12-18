@@ -205,6 +205,10 @@ Its buttons:
   your own settings first with **Save settings…** if you want to keep them.)
 - **Analyze the other *n***: analyzes the images of the experiment that it does not hold yet, with its
   settings, and adds them to it. A previous analysis becomes the latest one again.
+- **Delete…**, on a previous analysis: deletes it from the disk, after a warning: its tables, settings and
+  outlines in `previous analyses/<its name>`. This cannot be undone; the images themselves are not touched.
+  Files of your own in that folder stay. When it was shown, the page shows the latest analysis again. The
+  latest analysis cannot be deleted this way.
 
 **Fold** shows only the names. The last card, **Show…** and **Compare with…**, takes an analysis of another
 results folder.

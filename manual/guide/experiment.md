@@ -120,7 +120,10 @@ preview says so. Set the pixel size in Fiji (*Image › Properties*) and save th
 ## The images and their state
 
 Below the conditions, every image of the experiment is shown as a small picture, per condition. **List** shows
-them as a table instead (one row per image, with its condition, folder and state); **Pictures** goes back.
+them as a table instead (one row per image, with its size, condition, folder and state); **Pictures** goes back.
+Below each picture, and in the list, is the size of the image: its width × height in pixels, its number of
+slices (*z*) and its number of time points (*t*), such as *2048 × 2048 px · 12 z · 1 t*. Of a file with several
+images (series, scenes or positions) each image has its own size.
 
 A picture shows the maximum projection of the first frame, every channel stretched between its own darkest and
 brightest values, in the colors the viewer uses. Of a large image with many cells the picture shows only the
