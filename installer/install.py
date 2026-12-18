@@ -457,6 +457,14 @@ def shortcuts(target: Path, desktop: bool, menu: bool = True) -> None:
         if branded_launcher(exe, launcher, icons / "FociAnalyzer.ico"):
             say(f"Made {launcher}")
         exe = launcher
+        # For its notices Electron makes or rewrites the Start-menu shortcut "Foci Analyzer" itself, pointing at the
+        # program of that name one folder above its own (electron\Foci Analyzer.exe), or else at Electron: a copy of
+        # the launcher there keeps that shortcut starting Foci Analyzer, also after Electron is updated
+        if (target / "electron").is_dir():
+            try:
+                shutil.copy2(launcher, target / "electron" / "Foci Analyzer.exe")
+            except OSError as e:  # in use: started from that shortcut
+                say(f"  {target / 'electron' / 'Foci Analyzer.exe'} stays as it is ({e})")
     if not menu:
         return
     if WINDOWS:

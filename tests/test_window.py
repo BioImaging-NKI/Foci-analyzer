@@ -220,3 +220,22 @@ def test_version_information_can_be_read(tmp_path):
     block = ctypes.create_string_buffer(info + b"\0" * 2 * len(info))  # VerQueryValue wants some room after it
     assert ctypes.windll.version.VerQueryValueW(block, "\\StringFileInfo\\040904b0\\FileDescription", ctypes.byref(value), ctypes.byref(size))
     assert ctypes.wstring_at(value.value) == "Foci Analyzer"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the Start-menu shortcut of the notices (Windows)")
+def test_the_shortcut_of_the_notices_starts_foci_analyzer(tmp_path, monkeypatch):
+    """Electron makes or rewrites the Start-menu shortcut "Foci Analyzer" for its notices, pointing at the program of
+    that name one folder above its own; without one there, at Electron itself (its example page instead of Foci
+    Analyzer). So the launcher is also put there."""
+    target = tmp_path / "app"
+    (target / ".venv" / "Scripts").mkdir(parents=True)
+    (target / ".venv" / "Scripts" / "foci-analyzer-window.exe").write_bytes(b"launcher")
+    (target / "electron" / "1.2.3").mkdir(parents=True)
+    monkeypatch.setattr(install, "python_of", lambda venv: venv / "Scripts" / "python.exe")
+    monkeypatch.setattr(install, "branded_launcher", lambda src, dst, ico, info=None: dst.write_bytes(src.read_bytes()) or True)
+    install.shortcuts(target, desktop=False, menu=False)
+    assert (target / "electron" / "Foci Analyzer.exe").read_bytes() == b"launcher"
+    main = (window.APP / "main.js").read_text(encoding="utf-8")
+    assert "noticesAllowed() && Notification.isSupported()" in main  # only where that shortcut is ours
+    clsid = re.search(r'TOAST_CLSID = "(\{[0-9A-F-]+\})"', main)[1]  # the uninstaller removes its registration
+    assert clsid in (Path(install.__file__).parent / "FociAnalyzer.iss").read_text(encoding="utf-8")

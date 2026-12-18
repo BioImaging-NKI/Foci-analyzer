@@ -16,13 +16,19 @@ const ORIGIN = new URL(URL0).origin;
 const ICON = option("icon"), LAUNCHER = option("launcher"), ABOUT = option("about") || "Foci Analyzer";
 const WINDOWS = process.platform === "win32", MAC = process.platform === "darwin";
 const APP_ID = "NKI.FociAnalyzer";
+const TOAST_CLSID = "{79274976-0A6F-4AF7-BC90-B00555BCF3E8}";
 const HANDED_OVER = 87;  // the exit code when another window of this Foci Analyzer is there (window.py knows it)
 const REPOSITORY = "https://github.com/BioImaging-NKI/Foci-analyzer";
 const MANUAL = "https://bioimaging-nki.github.io/Foci-analyzer/";
 
 app.setName("Foci Analyzer");
 if (option("data")) app.setPath("userData", option("data"));
-if (WINDOWS) app.setAppUserModelId(APP_ID);
+if (WINDOWS) {
+  app.setAppUserModelId(APP_ID);
+  // the one Electron registers for clicks on its notices (HKCU\Software\Classes\CLSID\…): a fixed one, which the
+  // uninstaller removes (FociAnalyzer.iss), instead of a new random one
+  app.setToastActivatorCLSID(TOAST_CLSID);
+}
 // the viewer draws with WebGL: also on a computer without a graphics card and over a remote desktop, where
 // Chromium would otherwise refuse to draw in software. The only page shown is our own
 app.commandLine.appendSwitch("enable-unsafe-swiftshader");
@@ -186,7 +192,7 @@ const ASKS = {
     if (leave) setTimeout(() => { if (hidden) { closing = true; app.quit(); } }, 60000);
     if (!leave && BrowserWindow.getFocusedWindow()) return false;
     if (main && !leave) { main.flashFrame(true); main.once("focus", () => { if (main) main.flashFrame(false); }); }
-    if (Notification.isSupported()) {
+    if (noticesAllowed() && Notification.isSupported()) {
       const n = new Notification({ title: String(title), body: String(body), icon: ICON && !ICON.endsWith(".ico") ? ICON : undefined });
       n.on("click", () => show(main));
       n.show();
@@ -295,6 +301,24 @@ function tagShortcuts() {
       if (path.normalize(now.target).toLowerCase() === path.normalize(LAUNCHER).toLowerCase() && now.appUserModelId !== APP_ID) shell.writeShortcutLink(link, "update", { ...now, appUserModelId: APP_ID });
     } catch { /* no such shortcut */ }
   }
+}
+
+// A notice of Windows needs a Start-menu shortcut with the identity of the window. Electron makes or rewrites it
+// itself the first time it shows one: Programs\Foci Analyzer.lnk, pointing at "Foci Analyzer.exe" one folder above
+// its own (install.py puts a copy of the launcher there, electron\Foci Analyzer.exe), or else at Electron, which
+// without the program shows only its own example page. So notices only from an installed Foci Analyzer with that
+// copy, and not when the shortcut belongs to another Foci Analyzer (a second installation, a developer's checkout,
+// a test copy): that shortcut stays as it is. Otherwise the taskbar button flashes.
+function noticesAllowed() {
+  if (!WINDOWS) return true;
+  if (!LAUNCHER) return false;
+  const stub = path.join(path.dirname(path.dirname(process.execPath)), path.basename(process.execPath));
+  if (!fs.existsSync(stub)) return false;
+  const home = path.dirname(path.normalize(LAUNCHER)).toLowerCase() + path.sep;
+  try {
+    const now = shell.readShortcutLink(path.join(app.getPath("appData"), "Microsoft", "Windows", "Start Menu", "Programs", "Foci Analyzer.lnk"));
+    return path.normalize(now.target).toLowerCase().startsWith(home);
+  } catch { return true; }  // no such shortcut: Electron makes it
 }
 
 // ---------------------------------------------------------------- start

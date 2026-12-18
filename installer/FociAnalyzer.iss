@@ -718,6 +718,19 @@ begin
   Result := CloseRunning(ExpandConstant('{app}'), UninstallSilent);
 end;
 
+{ The window (Electron) registers itself for clicks on its notices (TOAST_CLSID in electron\main.js): removed with
+  the program, unless it belongs to another Foci Analyzer. }
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Key, Exe: String;
+begin
+  if CurUninstallStep <> usPostUninstall then Exit;
+  Key := 'Software\Classes\CLSID\{79274976-0A6F-4AF7-BC90-B00555BCF3E8}';
+  if RegQueryStringValue(HKCU, Key + '\LocalServer32', '', Exe) and
+     (Pos(Lowercase(AddBackslash(ExpandConstant('{app}'))), Lowercase(Exe)) = 1) then
+    RegDeleteKeyIncludingSubkeys(HKCU, Key);
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   Code, Ticks: Integer;
