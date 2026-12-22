@@ -23,6 +23,11 @@ CLAUDE.md
 Foci-analyzer.code-workspace
 tools/decon_benchmark/real_results/
 bioformats-env/
+# the network environments and the manual's environment, next to .venv
+/models-env
+/cellpose4-env
+/stardist-env
+/docs-env
 
 # the window (Electron), installed by installer/install.py --window-only
 /electron/
