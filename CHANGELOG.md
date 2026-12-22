@@ -31,6 +31,8 @@ Results do not change.
 - **About 4 GB less on the disk with Cellpose 4**: it now uses the same PyTorch as the other networks, stored once,
   when that PyTorch works with it. This applies to new installations of Cellpose 4: to free the space in an existing
   one, delete the folder `cellpose4-env` in the program folder and install Cellpose 4 again with the setup.
+- **Setup**: all networks are ticked, Cellpose 4 too. Untick one to use a network already installed in an environment
+  of your own (the next page), also one the setup found on this computer.
 
 ## 2.0.0b28 (2026-12-17)
 

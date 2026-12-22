@@ -415,16 +415,17 @@ begin
   NetPage := CreateInputOptionPage(wpSelectTasks, 'Neural networks',
     'Which networks should be installed?',
     'Foci Analyzer works without them (threshold segmentation, watershed foci), but they find nuclei and foci ' +
-    'better. Cellpose 3, InstanSeg, Spotiflow and Trackastra share one ' + Torch + '; Cellpose 4 has its own. ' +
-    'StarDist runs on the CPU processor. Networks you leave unticked can be taken from a Python environment of your ' +
-    'own on the next page, or added later.', False, False);
+    'better. All are ticked: untick a network to use one already installed in a Python environment of your own ' +
+    '(you choose it on the next page), or to add it later. StarDist runs on the CPU processor; the others share ' +
+    'one ' + Torch + '.', False, False);
   NetPage.Add('StarDist: nuclei, fast and robust (recommended) - ' + GB(Sizes[0]));
   NetPage.Add('Cellpose 3: nuclei or whole cells, also in 3D - ' + GB(Sizes[1]) + ' + PyTorch');
   NetPage.Add('InstanSeg: nuclei or whole cells, fast; also made for tissue - ' + GB(Sizes[2]) + ' + PyTorch');
   NetPage.Add('Spotiflow: foci detection by a network - ' + GB(Sizes[3]) + ' + PyTorch');
   NetPage.Add('Trackastra: tracking of cells in time-lapses - ' + GB(Sizes[4]) + ' + PyTorch');
   NetPage.Add('Cellpose 4: CellposeSAM, the newest model; slow without a modern graphics card - ' + GB(Sizes[5]) + ' + PyTorch');
-  for i := 0 to NetCount - 2 do
+  { a new installation: all networks; an update keeps what was chosen before }
+  for i := 0 to NetCount - 1 do
     NetPage.Values[i] := PrevDir = '';
   for i := 0 to NetCount - 1 do
     if Installed[i] then
@@ -440,13 +441,11 @@ begin
       if not Installed[i] then NetPage.Values[i] := False;
       NetPage.CheckListBox.ItemCaption[i] := NetPage.CheckListBox.ItemCaption[i] + ' - now from your own environment';
     end;
-  { found in another environment on this computer: offered on the next page instead of installing it again }
+  { found in another environment on this computer: still ticked; unticked, the next page offers that one }
   for i := 0 to NetCount - 1 do
     if (Found[i].Count > 0) and not Installed[i] and (OwnBefore[i] = '') then
-    begin
-      NetPage.Values[i] := False;
-      NetPage.CheckListBox.ItemCaption[i] := NetPage.CheckListBox.ItemCaption[i] + ' - found on this computer (next page)';
-    end;
+      NetPage.CheckListBox.ItemCaption[i] := NetPage.CheckListBox.ItemCaption[i] +
+        ' - also on this computer (untick to use that)';
   TotalLabel := TNewStaticText.Create(NetPage);
   TotalLabel.Parent := NetPage.Surface;
   TotalLabel.AutoSize := False;
@@ -470,7 +469,7 @@ begin
   OwnIntro.Width := OwnPage.SurfaceWidth;
   OwnIntro.Height := ScaleY(100);
   OwnIntro.Anchors := [akLeft, akTop, akRight];
-  OwnIntro.Caption := 'These networks are not installed. Foci Analyzer can use them from another Python ' +
+  OwnIntro.Caption := 'These networks are unticked. Foci Analyzer can use them from another Python ' +
     'environment: from another Foci Analyzer (for example one installed once for everybody on a server), or ' +
     'from a venv or conda environment of your own. What was found on this computer is filled in; the arrow ' +
     'lists all that were found. Give the folder of an environment, or leave a box empty; this can be changed ' +
