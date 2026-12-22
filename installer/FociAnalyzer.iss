@@ -141,7 +141,8 @@ begin
   if HasGpu then Result := SizeTorchGpu else Result := SizeTorchCpu;
 end;
 
-{ Cellpose, InstanSeg, Spotiflow and Trackastra (1 to 4) share one PyTorch; Cellpose 4 (5) has its own }
+{ Cellpose, InstanSeg, Spotiflow, Trackastra and Cellpose 4 (1 to 5) share one PyTorch on disk: Cellpose 4 has an
+  environment of its own, but install.py gives it the same PyTorch, which uv then links instead of copying }
 procedure NetsChanged(Sender: TObject);
 var
   i, Total: Integer;
@@ -155,10 +156,10 @@ begin
     if NetPage.Values[i] and not Installed[i] then
     begin
       Total := Total + Sizes[i];
-      if (i >= 1) and (i <= 4) then Torch := True;
-      if i = 5 then Total := Total + TorchSize;
+      if i >= 1 then Torch := True;
     end;
-  if Torch and not (Installed[1] or Installed[2] or Installed[3] or Installed[4]) then Total := Total + TorchSize;
+  if Torch and not (Installed[1] or Installed[2] or Installed[3] or Installed[4] or Installed[5]) then
+    Total := Total + TorchSize;
   if PrevDir = '' then
     TotalLabel.Caption := 'Together with the program: about ' + GB(Total) + ' on disk.'
   else
@@ -422,7 +423,7 @@ begin
   NetPage.Add('InstanSeg: nuclei or whole cells, fast; also made for tissue - ' + GB(Sizes[2]) + ' + PyTorch');
   NetPage.Add('Spotiflow: foci detection by a network - ' + GB(Sizes[3]) + ' + PyTorch');
   NetPage.Add('Trackastra: tracking of cells in time-lapses - ' + GB(Sizes[4]) + ' + PyTorch');
-  NetPage.Add('Cellpose 4: CellposeSAM, the newest model; slow without a modern graphics card - ' + GB(Sizes[5] + TorchSize));
+  NetPage.Add('Cellpose 4: CellposeSAM, the newest model; slow without a modern graphics card - ' + GB(Sizes[5]) + ' + PyTorch');
   for i := 0 to NetCount - 2 do
     NetPage.Values[i] := PrevDir = '';
   for i := 0 to NetCount - 1 do

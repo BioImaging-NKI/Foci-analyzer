@@ -6,8 +6,10 @@ networks. Removing that folder removes everything. No administrator rights are n
 
 The neural networks are optional: without them Foci Analyzer segments nuclei with a threshold and detects
 foci with the watershed method. With them it finds nuclei and cells far more reliably. Cellpose, InstanSeg,
-Spotiflow and Trackastra share one PyTorch (4.4 GB with an NVIDIA graphics card, 1 GB without); StarDist
-takes 1.6 GB and Cellpose 4, with a PyTorch of its own, 4.5 GB. The setup shows the total for your choice.
+Spotiflow, Trackastra and Cellpose 4 share one PyTorch (4.4 GB with an NVIDIA graphics card, 1 GB without);
+StarDist takes 1.6 GB. The setup shows the total for your choice. Windows Explorer shows the program folder
+larger than it is: the networks use the same files as the download cache in that folder, and Explorer counts them
+twice.
 The PyTorch networks use an NVIDIA graphics card when there is one, or the graphics chip of an Apple Silicon
 Mac; StarDist runs on the CPU processor. The setup installs the newest PyTorch that fits the NVIDIA card: it reads
 the driver version and the generation of the card, chooses the build for the newest CUDA that the driver runs

@@ -197,6 +197,26 @@ def choose_torch(uv: str, python: str, specs: list[str], env: dict, card: dict |
     return tested_torch(card, cpu, specs)
 
 
+def shared_torch(uv: str, python: str, specs: list[str], env: dict, others: list[Path], cpu: bool
+                 ) -> tuple[list[str], list[str], dict] | None:
+    """The PyTorch of another environment of the program, when it goes with these requirements: uv then links the
+    same files into both instead of a second copy (about 4 GB with CUDA). Only a build of the same kind (CUDA or
+    CPU); None when there is none or it does not fit."""
+    for envdir in others:
+        py = python_of(envdir)
+        if not py.is_file():
+            continue
+        there = installed(str(py), ["torch", "torchvision"])
+        tag = tag_of(there.get("torch"))
+        if "torchvision" not in there or tag is None or (tag == "cpu") != cpu:
+            continue
+        reqs = [f"torch=={there['torch']}", f"torchvision=={there['torchvision']}", *specs]
+        got = dry_run(uv, python, reqs, index_args(tag), env)
+        if got is not None:
+            return reqs, index_args(tag), got
+    return None
+
+
 def tested_torch(card: dict | None, cpu: bool, specs: list[str]) -> tuple[list[str], list[str], None]:
     torch, vision, tag = TESTED_TORCH
     tag = "cpu" if cpu or not card else tag

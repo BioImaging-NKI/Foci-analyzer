@@ -44,6 +44,26 @@ def test_torchvision_belongs_to_torch():
     assert versions.torchvision_for("2.15.0", "cu132", "3.12", VISION) is None
 
 
+@pytest.mark.skipif(sys.platform == "darwin", reason="no CUDA builds on a Mac")
+def test_the_pytorch_of_the_other_environment(tmp_path, monkeypatch):
+    """A second PyTorch environment takes the PyTorch of the first (one copy on disk), only of the same kind and
+    only when it goes with its networks."""
+    other = tmp_path / "models-env"
+    versions.python_of(other).parent.mkdir(parents=True)
+    versions.python_of(other).write_text("")
+    there = {"torch": "2.9.1+cu128", "torchvision": "0.24.1+cu128"}
+    monkeypatch.setattr(versions, "installed", lambda py, names: there)
+    fits = {"ok": True}
+    monkeypatch.setattr(versions, "dry_run", lambda *a, **k: {"torch": "2.9.1+cu128"} if fits["ok"] else None)
+    reqs, index, _ = versions.shared_torch("uv", "py", ["cellpose==4.2.1.1"], {}, [other], cpu=False)
+    assert reqs == ["torch==2.9.1+cu128", "torchvision==0.24.1+cu128", "cellpose==4.2.1.1"]
+    assert index == versions.index_args("cu128")
+    assert versions.shared_torch("uv", "py", [], {}, [other], cpu=True) is None        # a CUDA build for the CPU
+    assert versions.shared_torch("uv", "py", [], {}, [tmp_path / "none"], cpu=False) is None  # not installed
+    fits["ok"] = False
+    assert versions.shared_torch("uv", "py", [], {}, [other], cpu=False) is None       # does not go with Cellpose 4
+
+
 def test_build_of_an_installed_torch():
     if sys.platform == "darwin":
         assert versions.tag_of("2.6.0") is None

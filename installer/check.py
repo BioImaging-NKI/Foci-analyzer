@@ -46,7 +46,9 @@ def main() -> int:
             continue
         try:
             info = models.versions(python)
-            version = info.get("instanseg-torch" if name == "instanseg" else name)
+            version = info.get(models.DISTS[name])
+            if name == "cellpose4" and version and not version.startswith("4."):
+                version = None  # the Cellpose 3 of the other networks, not Cellpose 4
             if not version:
                 print(f"{name:10s}  not installed in {python}")
                 continue
@@ -64,7 +66,9 @@ def main() -> int:
                 frames = models.track([lab, lab], [img[0], img[0]])
                 found, ok = "tracked" if frames else "no tracks", bool(frames) and len(frames[1]) >= 10
             else:
-                seg = config.SegmentationSettings(method=name)
+                # Cellpose 4 is the method Cellpose with a model of Cellpose 4
+                seg = (config.SegmentationSettings(method="cellpose", model="cpsam_v2") if name == "cellpose4"
+                       else config.SegmentationSettings(method=name))
                 lab = models.segment(img, None, cal, seg)
                 n = len(np.unique(lab)) - 1
                 found, ok = f"{n} nuclei", 10 <= n <= 14

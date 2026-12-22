@@ -865,9 +865,13 @@ def main(argv: list[str] | None = None) -> None:
         for name in versions.clean_broken(envdir):
             say(f"  Removed the broken record {name} (an earlier installation stopped halfway)")
         there = versions.installed(py, ["torch", "torchvision"])
+        others = [target / n for n, s in versions.ENVS.items() if s["torch"] and n != envdir.name]
         if "torch" in there and "torchvision" in there:  # another network next to those there: their PyTorch stays
             reqs = [f"torch=={there['torch']}", f"torchvision=={there['torchvision']}", *specs]
             index = versions.index_args(versions.tag_of(there["torch"]))
+        elif shared := versions.shared_torch(args.uv, py, specs, full, others, cpu=not gpu):
+            reqs, index, _ = shared
+            say("  The PyTorch of the other networks (installed once, used by both)")
         elif gpu and not card and not MAC:  # the card asked for, but nvidia-smi does not answer: the tested build
             reqs, index, _ = versions.tested_torch({"driver": (0,), "cc": None, "name": ""}, False, specs)
         else:
@@ -895,7 +899,7 @@ def main(argv: list[str] | None = None) -> None:
         torch_env(target / "models-env", [pkg for n in torch_nets for pkg in PACKAGES[n]], torch_nets)
 
     if "cellpose4" in wanted:
-        next_step("Cellpose 4 (its own environment); this takes a while", "Cellpose 4 (with its own PyTorch)")
+        next_step("Cellpose 4 (its own environment); this takes a while", "Cellpose 4")
         torch_env(target / "cellpose4-env", CELLPOSE4, ["cellpose4"])
 
     if "stardist" in wanted:
