@@ -139,6 +139,8 @@ export function setTheme(t) {
   applyTheme(t);
 }
 $("theme").onclick = () => setTheme(THEMES[(THEMES.indexOf(theme()) + 1) % 3]);
+// in the window, the theme and full screen are in its menu (View)
+if (shell) for (const id of ["theme", "fullscreen"]) $(id).hidden = true;
 window.addEventListener("storage", (e) => { if (e.key === "fa.theme") applyTheme(theme()); });  // chosen in the other window
 applyTheme(theme());
 

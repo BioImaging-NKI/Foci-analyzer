@@ -205,6 +205,18 @@ const ASKS = {
     if (item) item.checked = true;
     for (const w of [main, results]) if (w) w.setBackgroundColor(background());
   },
+  menuState: (win, state) => {
+    if (win !== main || !state || typeof state !== "object") return;
+    menuState = { checked: { ...state.checked }, enabled: { ...state.enabled }, visible: { ...state.visible } };
+    applyMenuState();
+  },
+  recent: (win, list) => {
+    if (win !== main || !Array.isArray(list)) return;
+    const next = list.slice(0, 8).map((x) => ({ name: String(x.name || x.results), results: String(x.results), found: x.found !== false }));
+    if (JSON.stringify(next) === JSON.stringify(recentList)) return;
+    recentList = next;
+    setMenu();
+  },
   undoText: (win, redo) => { if (redo) win.webContents.redo(); else win.webContents.undo(); },
   openResults: () => openResults(),
   resultsOpen: () => !!results,
@@ -234,51 +246,102 @@ ipcMain.handle("fa", (e, what, ...args) => {
 });
 
 // ---------------------------------------------------------------- the menu bar
-let menu = null;
-const command = (name) => () => { if (main) main.webContents.send("command", name); };
+// Every key of the Analyze page is in it as well (app.js, KEYS): the menu sends "key:<the key>", which the page
+// handles as if it was pressed. The page tells which boxes are ticked and what is possible (menuState) and which
+// experiments were opened last (recent).
+let menu = null, menuState = { checked: {}, enabled: {}, visible: {} }, recentList = [];
+const send = (win, name, ...args) => { if (win && !win.isDestroyed()) win.webContents.send("command", name, ...args); };
+const command = (name, ...args) => () => send(main, name, ...args);
 // a command that shows something in the main window, also when chosen in the Results window
-const inMain = (name) => () => { if (main) { show(main); main.webContents.send("command", name); } };
+const inMain = (name, ...args) => () => { if (main) { show(main); send(main, name, ...args); } };
 // keys that the page handles itself (also in a text box, or depending on the page): only shown in the menu
 const shown = (accelerator) => ({ accelerator, registerAccelerator: false });
+const key = (label, k, accel, more = {}) => ({ label, id: `key-${k}`, ...shown(accel), click: inMain(`key:${k}`), ...more });
+const box = (label, k, accel) => key(label, k, accel, { type: "checkbox" });
+function applyMenuState() {
+  if (!menu) return;
+  for (const [field, values] of Object.entries(menuState)) {
+    for (const [id, v] of Object.entries(values || {})) { const item = menu.getMenuItemById(id); if (item) item[field] = !!v; }
+  }
+}
+function setMenu() {
+  menu = buildMenu();
+  Menu.setApplicationMenu(menu);
+  applyMenuState();
+  const item = menu.getMenuItemById(`theme-${nativeTheme.themeSource === "system" ? "auto" : nativeTheme.themeSource}`);
+  if (item) item.checked = true;
+}
 function buildMenu() {
   const line = { type: "separator" };
   const edit = (redo) => ({ label: redo ? "Redo" : "Undo", ...shown(redo ? "CmdOrCtrl+Y" : "CmdOrCtrl+Z"),
-    click: (_i, win) => { if (win) win.webContents.send("command", redo ? "redo" : "undo"); } });
+    click: (_i, win) => send(win, redo ? "redo" : "undo") });
+  const recentItems = recentList.length
+    ? recentList.map((x) => ({ label: x.name.replace(/&/g, "&&"), enabled: x.found !== false, click: inMain("open-recent", x.results) }))
+    : [{ label: "None yet", enabled: false }];
   return Menu.buildFromTemplate([
     ...(MAC ? [{ label: "Foci Analyzer", submenu: [{ label: "About Foci Analyzer", click: about }, line, { label: "Preferences", accelerator: "Cmd+,", click: inMain("page-settings") }, line,
       { role: "hide" }, { role: "hideOthers" }, { role: "unhide" }, line, { role: "quit", label: "Quit Foci Analyzer" }] }] : []),
     { label: "&File", submenu: [
       { label: "New experiment", accelerator: "CmdOrCtrl+N", click: inMain("new-experiment") },
+      { label: "Recent experiments", submenu: recentItems },
       { label: "All experiments", click: inMain("all-experiments") },
       { label: "Open a results folder…", click: inMain("open-experiment") }, line,
       { label: "Open images…", accelerator: "CmdOrCtrl+O", click: inMain("open-images") },
       { label: "Open a folder of images…", accelerator: "CmdOrCtrl+Shift+O", click: inMain("open-folder") }, line,
       { label: "Load settings…", click: inMain("load-settings") },
       { label: "Save settings…", accelerator: "CmdOrCtrl+S", click: inMain("save-settings") }, line,
+      { label: "Save the view as a picture", accelerator: "CmdOrCtrl+Shift+S", click: inMain("save-view") },
       { label: "Show the results folder", click: command("results-folder") },
       ...(MAC ? [] : [line, { label: "Preferences", accelerator: "Ctrl+,", click: inMain("page-settings") }, line, { label: "Quit", accelerator: "Ctrl+Q", click: () => { if (main) { if (hidden) show(main); main.close(); } } }]),
     ] },
-    { label: "&Edit", submenu: [edit(false), edit(true), line, { role: "cut" }, { role: "copy" }, { role: "paste" }, { role: "selectAll", label: "Select all" }] },
+    { label: "&Edit", submenu: [edit(false), edit(true), line, { role: "cut" }, { role: "copy" }, { role: "paste" }, { role: "selectAll", label: "Select all" }, line,
+      key("Remove the selected cells, or put them back", "x", "X"),
+      { label: "Clear the selection of cells", ...shown("Esc"), click: inMain("clear-cells") },
+    ] },
     { label: "&View", submenu: [
-      { label: "Experiment", accelerator: "CmdOrCtrl+1", click: inMain("page-experiment") },
-      { label: "Analyze", accelerator: "CmdOrCtrl+2", click: inMain("page-analyze") },
-      { label: "Results", accelerator: "CmdOrCtrl+3", click: command("page-results") },
+      { label: "Go to", submenu: [
+        { label: "Experiment", accelerator: "CmdOrCtrl+1", click: inMain("page-experiment") },
+        { label: "Analyze", accelerator: "CmdOrCtrl+2", click: inMain("page-analyze") },
+        { label: "Results", accelerator: "CmdOrCtrl+3", click: command("page-results") },
+        { label: "Preferences", ...shown("CmdOrCtrl+,"), click: inMain("page-settings") },
+      ] },
       { label: "Results in a window of its own", accelerator: "CmdOrCtrl+Shift+R", click: command("results-window") }, line,
+      key("Fit the whole image", "0", "0"), key("Zoom in", "+", "Plus"), key("Zoom out", "-", "-"),
+      { label: "Channels", submenu: [1, 2, 3, 4, 5, 6, 7, 8, 9].map((c) => box(`Channel ${c}`, String(c), String(c))) },
+      key("Raw, deconvolved or filtered image", "r", "R"),
+      key("Slice, max projection or EDF projection", "p", "P"),
+      { label: "Time and slices", submenu: [
+        key("Previous frame", "arrowleft", "Left"), key("Next frame", "arrowright", "Right"), key("Play or pause", " ", "Space"), line,
+        key("Next slice", "arrowup", "Up"), key("Previous slice", "arrowdown", "Down"),
+      ] },
+      { label: "Overlays", submenu: [
+        box("Cells", "c", "C"), box("Foci outlines", "f", "F"), box("Foci markers", "m", "M"), box("Rings instead of dots", "d", "D"),
+        box("Numbers", "n", "N"), box("Tracks", "t", "T"), box("Smooth outlines", "e", "E"), box("Colocalization", "o", "O"),
+      ] }, line,
       { label: "Theme", submenu: [["dark", "Dark"], ["light", "Light"], ["auto", "As the computer"]].map(([id, label]) => ({ id: `theme-${id}`, label, type: "radio", checked: id === "dark", click: command(`theme-${id}`) })) },
       { label: "Larger text and buttons", role: "zoomIn" }, { label: "Smaller text and buttons", role: "zoomOut" }, { label: "Normal size", role: "resetZoom" }, line,
-      { label: "Full screen", ...shown("F11"), click: (_i, win) => { if (win) win.webContents.send("command", "fullscreen"); } },
+      { label: "Full screen", ...shown("F11"), click: (_i, win) => send(win, "fullscreen") },
       { label: "Load the window again", accelerator: "CmdOrCtrl+R", click: (_i, win) => { if (win) win.reload(); } },
     ] },
-    { label: "&Analysis", submenu: [
-      { label: "Analysis preview", click: inMain("analyze-now") },
+    { label: "&Images", submenu: [
+      key("Previous image", "pageup", "PageUp"), key("Next image", "pagedown", "PageDown"), line,
+      key("Analysis preview", "a", "A"), key("Segment only", "s", "S"), box("Live", "l", "L"), line,
       { label: "Analyze all images", click: inMain("analyze-all") },
-      { label: "Stop", click: command("stop") },
+      { label: "Analyze the selected images", click: inMain("analyze-chosen") },
+      { label: "Stop", click: command("stop") }, line,
+      { label: "Leave the selected images out", click: inMain("leave-out") },
+      { label: "Take the selected images in again", click: inMain("take-in") },
+      { label: "Remove the selected images from the experiment", click: inMain("remove-images") }, line,
+      { label: "Show the image file in its folder", click: inMain("show-file") },
+      { label: "Open the image file with its program", click: inMain("open-file") },
     ] },
     { label: "&Help", submenu: [
       { label: "User manual", ...(MAC ? {} : { accelerator: "F1" }), click: () => outside(MANUAL) },
-      { label: "Keyboard shortcuts", click: inMain("keys") }, line,
+      { label: "Keyboard shortcuts", click: inMain("keys") },
+      { label: "What's new", click: inMain("whats-new") }, line,
       { label: "Check for updates", click: inMain("check-updates") },
       { label: "Report a problem", click: inMain("report") },
+      { label: "Show the log file", click: command("show-log") },
       { label: "Foci Analyzer on GitHub", click: () => outside(REPOSITORY) },
       { label: "Developer tools", accelerator: "CmdOrCtrl+Shift+I", click: (_i, win) => { if (win) win.webContents.toggleDevTools(); } },
       ...(MAC ? [] : [line, { label: "About Foci Analyzer", click: about }]),
@@ -331,8 +394,7 @@ function noticesAllowed() {
   session.defaultSession.setPermissionRequestHandler((contents, what, answer) => answer(ours(contents.getURL()) && ["clipboard-sanitized-write", "fullscreen"].includes(what)));
   session.defaultSession.setPermissionCheckHandler((_c, what, origin) => ours(origin) && ["clipboard-sanitized-write", "fullscreen"].includes(what));
   nativeTheme.on("updated", () => { if (places.theme !== nativeTheme.themeSource) { places.theme = nativeTheme.themeSource; writePlaces(); } });
-  menu = buildMenu();
-  Menu.setApplicationMenu(menu);
+  setMenu();
   // the program is still loading: the starting window; it runs already: the window
   let text = "";
   try { text = await (await net.fetch(URL0, { cache: "no-store" })).text(); } catch { /* the starting window waits for it */ }

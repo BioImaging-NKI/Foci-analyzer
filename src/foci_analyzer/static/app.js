@@ -613,6 +613,7 @@ function shortDay(when) {  // "2026-12-09 14:30" → "9 Dec" (with the year when
 async function loadHome() {
   try {
     const r = await (await api("/api/experiments")).json();
+    tellRecent(r);
     const box = $("home-cards");
     box.replaceChildren(...r.experiments.map((x) => homeCard(x, x.results === r.current)), dropCard());
     watchHomeThumbs();
@@ -671,6 +672,7 @@ function adoptExperiment(r) {
   if (V.id && !S.images.some((i) => i.id === V.id)) closeImage();
   if (settings) { settingsBefore = null; useAnalysisSettings(settings); }
   showHome(false);
+  refreshRecent();
   return missing;
 }
 async function openExperiment(body) {
@@ -721,7 +723,7 @@ $("home-open").onclick = () => openExperiment({ browse: true });
 $("exp-rename").onclick = async () => {
   const name = await askText("A name for this experiment, as it appears in the list of experiments.", { title: "Rename the experiment", value: S.name || "", ok: "Rename" });
   if (name === null || !name.trim()) return;
-  try { Object.assign(S, await (await api("/api/experiment/rename", { name })).json()); renderHead(); } catch (e) { status(e.message, true); }
+  try { Object.assign(S, await (await api("/api/experiment/rename", { name })).json()); renderHead(); refreshRecent(); } catch (e) { status(e.message, true); }
 };
 
 // ---------------------------------------------------------------- settings form
@@ -3035,10 +3037,18 @@ const COMMANDS = {
   "open-folder": () => { showPage("experiment"); showHome(false); press("quick-folder"); },
   "load-settings": () => { showPage("analyze"); press("load-settings"); },
   "save-settings": () => press("save-settings"),
+  "save-view": () => { showPage("analyze"); if (V.id) press("save-view"); else status("Open an image first", true); },
+  "open-recent": (results) => { showPage("experiment"); openExperiment({ results }); },
   "results-folder": async () => { try { await api("/api/results/open", {}); } catch (e) { status(e.message, true); } },
   "results-window": () => openResultsWindow(),
   "analyze-now": () => { showPage("analyze"); if (V.id) press("analyze-now"); else status("Choose an image first", true); },
   "analyze-all": () => { showPage("analyze"); press("run"); },
+  "analyze-chosen": () => selectedImages("analyze-chosen"),
+  "leave-out": () => selectedImages("leave-out"), "take-in": () => selectedImages("take-in"), "remove-images": () => selectedImages("remove-images"),
+  "show-file": () => showFile(false), "open-file": () => showFile(true),
+  "show-log": async () => { try { await api("/api/show", { what: "log" }); } catch (e) { status(e.message, true); } },
+  "clear-cells": () => { showPage("analyze"); V.multi.clear(); selectCell(0, null); },
+  "whats-new": () => whatsNew(),
   stop: () => { if ($("cancel").hidden) status("Nothing is being analyzed"); else press("cancel"); },
   keys: () => { showPage("analyze"); $("keys").open = true; },
   "check-updates": () => { showPage("settings"); press("upd-check"); },
@@ -3047,6 +3057,82 @@ const COMMANDS = {
   undo: () => undoCommand(false), redo: () => undoCommand(true),
   "theme-dark": () => setTheme("dark"), "theme-light": () => setTheme("light"), "theme-auto": () => setTheme("auto"),
 };
+// Images > the selected images: as the buttons above the images on the Experiment page
+function selectedImages(id) {
+  showPage("experiment");
+  if (!chosen.size) status("Select images first: tick them on the Experiment page", true);
+  else if ($(id).hidden) status(id === "take-in" ? "None of the selected images is left out" : "The selected images are left out already", true);
+  else press(id);
+}
+// Images > Show / Open the image file: the image in the viewer, or else the one selected image
+async function showFile(open) {
+  const id = V.id || (chosen.size === 1 ? [...chosen][0] : "");
+  if (!id) { status("Open an image first, or select one on the Experiment page", true); return; }
+  try { await api("/api/show", { what: "image", id, open }); } catch (e) { status(e.message, true); }
+}
+// a key of the Analyze page chosen in the menu (View, Images, Edit): as if it was pressed there
+function menuKey(k) {
+  showPage("analyze");
+  const entry = KEYS.find((x) => x.keys.includes(k));
+  if (!entry) return;
+  if (!V.id && !["l", "pageup", "pagedown"].includes(k)) status("Open an image first", true);
+  else if (entry.when && !entry.when()) status("Not possible for this image", true);
+  else entry.act(k);
+}
+// what the menu shows: the boxes of the overlays, Live and the channels ticked or not; what this image has
+const MENU_BOXES = { c: "show-cells", f: "show-foci", m: "show-markers", d: "rings", n: "show-numbers", t: "show-tracks", e: "smooth", o: "show-coloc", l: "live" };
+let toldMenu = "";
+function tellMenu() {
+  const checked = {}, enabled = {}, visible = {};
+  for (const [k, id] of Object.entries(MENU_BOXES)) checked[`key-${k}`] = $(id).checked;
+  enabled["key-t"] = !$("tracks-wrap").hidden; enabled["key-o"] = !$("coloc-wrap").hidden;
+  for (let c = 1; c <= 9; c++) {
+    const ch = (V.ch || [])[c - 1];
+    checked[`key-${c}`] = !!(ch && ch.on); enabled[`key-${c}`] = !!ch; visible[`key-${c}`] = c === 1 || !!ch;
+  }
+  const frames = hasFrames(), slices = !!(V.info && V.info.slices > 1);
+  for (const k of ["arrowleft", "arrowright", " "]) enabled[`key-${k}`] = frames;
+  for (const k of ["arrowup", "arrowdown", "p"]) enabled[`key-${k}`] = slices;
+  const state = { checked, enabled, visible }, text = JSON.stringify(state);
+  if (text !== toldMenu) { toldMenu = text; shell.menuState(state); }
+}
+function tellRecent(r) {
+  if (shell && r && r.experiments) shell.recent(r.experiments.map((x) => ({ name: x.name, results: x.results, found: x.found })));
+}
+async function refreshRecent() {
+  if (shell) try { tellRecent(await (await api("/api/experiments")).json()); } catch { /* the menu keeps the list it had */ }
+}
+// Help > What's new: the changes of this version, from CHANGELOG.md
+async function whatsNew() {
+  let r;
+  try { r = await (await api("/api/whats-new")).json(); } catch (e) { status(e.message, true); return; }
+  const inline = (t) => t.split(/(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`)/).map((x) =>
+    x.startsWith("**") ? el("b", { textContent: x.slice(2, -2) }) : x.startsWith("*") && x.length > 2 ? el("i", { textContent: x.slice(1, -1) })
+      : x.startsWith("`") && x.length > 2 ? el("code", { textContent: x.slice(1, -1) }) : x);
+  const body = (text) => {
+    const blocks = [];
+    for (const line of text.split("\n")) {
+      if (!line.trim()) blocks.push(null);
+      else if (line.startsWith("- ")) blocks.push({ li: true, text: line.slice(2) });
+      else if (blocks.length && blocks[blocks.length - 1]) blocks[blocks.length - 1].text += ` ${line.trim()}`;
+      else blocks.push({ li: false, text: line.trim() });
+    }
+    const out = [];
+    for (const b of blocks.filter(Boolean)) {
+      if (b.li) { if (!out.length || out[out.length - 1].tagName !== "UL") out.push(el("ul")); out[out.length - 1].append(el("li", {}, ...inline(b.text))); }
+      else out.push(el("p", {}, ...inline(b.text)));
+    }
+    return out;
+  };
+  const sections = r.sections.length ? r.sections.flatMap((x) => [el("h3", { textContent: x.title === "Unreleased" ? "Not released yet" : `Version ${x.title}` }), ...body(x.text)])
+    : [el("p", { textContent: `Foci Analyzer ${r.version}: the list of changes is not found.` })];
+  const ok = el("button", { class: "primary", textContent: "OK" });
+  const box = el("dialog", { class: "ask whats-new" }, el("h2", { textContent: "What's new" }), el("div", { class: "scroll" }, ...sections),
+    el("div", { class: "ask-buttons" }, el("a", { href: "https://github.com/BioImaging-NKI/Foci-analyzer/blob/main/CHANGELOG.md", target: "_blank", textContent: "All changes" }), ok));
+  const done = () => { box.close(); box.remove(); };
+  ok.onclick = done; box.oncancel = (e) => { e.preventDefault(); done(); }; box.onclick = (e) => { if (e.target === box) done(); };
+  document.body.append(box); box.showModal(); ok.focus();
+}
 function undoCommand(redo) {  // in a text box: of the typing; else of removing cells
   const a = document.activeElement, typing = a && (a.tagName === "TEXTAREA" || (a.tagName === "INPUT" && ["text", "number"].includes(a.type)));
   if (typing) shell.undoText(redo);
@@ -3055,10 +3141,13 @@ function undoCommand(redo) {  // in a text box: of the typing; else of removing 
 }
 const DURING_QUESTION = ["fullscreen", "theme-dark", "theme-light", "theme-auto", "undo", "redo"];
 if (shell) {
-  shell.onCommand((name) => {
-    if (leaving || !COMMANDS[name] || (document.querySelector("dialog[open]") && !DURING_QUESTION.includes(name))) return;
-    COMMANDS[name]();
+  shell.onCommand((name, ...args) => {
+    const keyed = typeof name === "string" && name.startsWith("key:");
+    if (leaving || (!COMMANDS[name] && !keyed) || (document.querySelector("dialog[open]") && !DURING_QUESTION.includes(name))) return;
+    if (keyed) menuKey(name.slice(4)); else COMMANDS[name](...args);
   });
+  setInterval(tellMenu, 500);
+  refreshRecent();
   shell.onResults((open) => {
     resultsApart = open;
     if (!open) reloadChoices();  // its graphs and choices, when the page is shown here again

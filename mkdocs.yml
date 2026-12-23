@@ -51,7 +51,7 @@ nav:
   - Reference:
       - All settings: reference/settings.md
       - Models: reference/models.md
-      - Keys: reference/keys.md
+      - Keys and menus: reference/keys.md
       - Table columns: reference/tables.md
       - How the analysis works: reference/analysis.md
   - Help:

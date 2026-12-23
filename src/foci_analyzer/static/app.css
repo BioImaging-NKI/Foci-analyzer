@@ -540,3 +540,9 @@ dialog.ask > input[type=text] { margin-bottom: 4px; }
 /* the Results page in a window of its own (results-window.js) */
 body.apart #tabs, body.apart #keys, body.apart #results-window { display: none; }
 body.apart .brand { margin-right: auto; }
+/* Help > What's new */
+dialog.whats-new { width: min(760px, 90vw); max-width: none; }
+dialog.whats-new .scroll { max-height: 62vh; overflow: auto; padding-right: 8px; }
+dialog.whats-new h3 { margin: 12px 0 6px; }
+dialog.whats-new li { margin-bottom: 6px; line-height: 1.4; }
+dialog.whats-new .ask-buttons { align-items: center; justify-content: space-between; }

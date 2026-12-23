@@ -22,6 +22,8 @@ contextBridge.exposeInMainWorld("fociShell", {
   closingSeen: () => ask("closingSeen"),
   onClosing: on("closing"),               // the user wants to close the window
   onCommand: on("command"),               // a choice in the menu bar
+  menuState: (state) => ask("menuState", state),  // which boxes in the menu are ticked, which items can be chosen
+  recent: (list) => ask("recent", list),  // the experiments opened last (File > Recent experiments)
   progress: (fraction) => ask("progress", fraction),   // on the taskbar: 0..1, -1 = busy, null = nothing
   notify: (title, body) => ask("notify", title, body), // when the window is not in front; tells whether it did
   theme: (name) => ask("theme", name),

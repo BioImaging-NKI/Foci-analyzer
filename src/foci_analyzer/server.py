@@ -2905,6 +2905,51 @@ class App:
             subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", folder])
         return {"folder": folder}
 
+    def show_file(self, body: dict) -> dict:
+        """Images > Show the file / Open the file, Help > Open the log folder: the file in its folder (selected), or
+        opened with the program the computer uses for it. Only an image of the experiment, or the log."""
+        if body.get("what") == "log":
+            path, opening = home() / report.LOG_NAME, False
+        else:
+            path, opening = Path(self.entry(str(body.get("id", ""))).path), bool(body.get("open"))
+        if not path.exists():
+            if body.get("what") == "log" and path.parent.is_dir():
+                path = path.parent
+            else:
+                raise ApiError(f"{path} is not found")
+        reveal(path, opening)
+        return {"path": str(path)}
+
+    def whats_new(self) -> dict:
+        """Help > What's new: the changes of this version (from CHANGELOG.md), in a checkout also those not released."""
+        root = Path(__file__).resolve().parents[2]
+        for f in (root / "CHANGELOG.md", Path(sys.prefix).parent / "program" / "CHANGELOG.md"):
+            if f.is_file():
+                break
+        else:
+            return {"version": __version__, "sections": []}
+        parts = re.split(r"^## +(.+)$", f.read_text(encoding="utf-8"), flags=re.MULTILINE)
+        sections = [{"title": t.strip(), "text": x.strip()} for t, x in zip(parts[1::2], parts[2::2], strict=False)]
+        want = [s for s in sections if s["title"].split()[0] == __version__]
+        if (root / ".git").exists():
+            want = [s for s in sections if s["title"] == "Unreleased" and s["text"]] + want
+        return {"version": __version__, "sections": want[:2]}
+
+
+def reveal(path: Path, opening: bool = False) -> None:
+    """A file in the file manager of the computer (selected, in its folder), or opened with its own program."""
+    if opening or path.is_dir():
+        if sys.platform == "win32":
+            os.startfile(str(path))
+        else:
+            subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(path)])
+    elif sys.platform == "win32":
+        subprocess.Popen(f'explorer /select,"{path}"')
+    elif sys.platform == "darwin":
+        subprocess.Popen(["open", "-R", str(path)])
+    else:
+        subprocess.Popen(["xdg-open", str(path.parent)])
+
 
 def choose(kind: str, start: str = "") -> dict:
     """The answer when the user has to choose a folder or file first: the page shows that dialog of the window
@@ -3034,6 +3079,7 @@ def make_handler(app: App):
                 "/api/experiments": lambda: self._json(app.experiments()),
                 "/api/experiments/thumb": lambda: self._thumb(app.experiment_thumb(q)),
                 "/api/runs": lambda: self._json(app.runs()),
+                "/api/whats-new": lambda: self._json(app.whats_new()),
             }
             if url.path in gets:
                 return self._api(gets[url.path])
@@ -3088,6 +3134,7 @@ def make_handler(app: App):
                 "/api/results/use-settings": lambda: app.use_run_settings(body),
                 "/api/results/use-images": lambda: app.use_run_images(body),
                 "/api/results/open": lambda: app.open_results_folder(body),
+                "/api/show": lambda: app.show_file(body),
                 "/api/results/save": lambda: app.save_text(body),
                 "/api/results/save-graph": lambda: app.save_graph_file(body),
                 "/api/results/save-tracks": lambda: app.save_tracks(body),

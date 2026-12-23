@@ -12,8 +12,13 @@ below), and for deconvolution with a *Sample medium* other than the immersion.
   Analyzer in the taskbar, and opens at the place and size you left it. The page no longer opens in a browser, and the
   setting *Open Foci Analyzer in a window of its own* is gone. Updating takes over the choices made in the page (theme,
   colors, graphs); installing with the setup starts with the default ones.
-- **Menu bar**: File, Edit, View, Analysis and Help, with keys that work everywhere (Ctrl+O open images, Ctrl+1 to Ctrl+3
-  for the pages, F1 for the manual; see Keys in the manual). View also makes the text larger or smaller.
+- **Menu bar**: File, Edit, View, Images and Help, with keys that work everywhere (Ctrl+O open images, Ctrl+1 to Ctrl+3
+  for the pages, F1 for the manual). Every key of the Analyze page is in it too, with its key: View has the overlays,
+  channels, zoom, slices and frames, with ticks for what is on; Images has the previous and next image, Analysis
+  preview, Live, and Leave out or Remove for the selected images. Also new: File › Recent experiments and Save the view
+  as a picture (Ctrl+Shift+S), Images › Show the image file in its folder or Open it with its program (for example
+  Fiji), Help › What's new and Show the log file. Theme and Full screen are in View instead of at the top of the page.
+  See Keys and menus in the manual.
 - **Results in a window of its own**: with **Own window** at the top, for example on a second screen next to the images.
   **Open in viewer** shows the cell in the main window.
 - **Dropped files and folders are always found**, also on a network drive: Foci Analyzer now gets their real place and no

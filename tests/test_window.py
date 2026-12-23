@@ -7,6 +7,7 @@ import json
 import re
 import sys
 import threading
+import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -160,9 +161,26 @@ def test_menu_and_page_agree():
     """Every command of the menu bar (main.js) is one the page knows (app.js)."""
     main = (window.APP / "main.js").read_text(encoding="utf-8")
     page = (STATIC / "app.js").read_text(encoding="utf-8")
-    sent = set(re.findall(r'\bcommand\("([\w-]+)"', main))
+    sent = set(re.findall(r'\b(?:command|inMain)\("([\w-]+)"', main))
     known = page[page.index("const COMMANDS"):]
     assert sent and all(re.search(rf'["\s{{,]{re.escape(c)}"?\s*[:(,]', known) for c in sent), sent
+    # the keys of the Analyze page in the menu: each one of the table KEYS
+    keys = re.findall(r'\b(?:key|box)\("[^"]+", "([^"]+)"', main)
+    table = page[page.index("const KEYS"):page.index("const MOUSE")]
+    assert len(keys) > 20 and all(f'"{k}"' in table for k in keys), keys
+    assert all(f'"{k}"' in main for k in re.findall(r'(\w)\s*:\s*"(?:show-|rings|smooth|live)', page))
+
+
+def test_whats_new_and_the_files(served, tmp_path):
+    app, url = served
+    r = json.loads(_get_api(app, url, "/api/whats-new"))
+    assert r["version"] and r["sections"] and all(x["text"] for x in r["sections"])
+    with pytest.raises(urllib.error.HTTPError):
+        _post(app, url, "/api/show", {"what": "image", "id": str(tmp_path / "not-in-the-experiment.tif")})
+
+
+def _get_api(app, url, path):
+    return _get(url + path, **{"X-Token": app.token})
 
 
 # ---- the installer
