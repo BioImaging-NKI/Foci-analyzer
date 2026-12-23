@@ -29,14 +29,21 @@ function renderConditions() {
   const box = $("conditions"); box.replaceChildren();
   S.conditions.forEach((c, i) => {
     const folders = el("div");
-    c.folders.forEach((f, j) => folders.append(el("div", { class: "folder" },
+    c.folders.forEach((f, j) => folders.append(folderRow(c, i, f, j,
       el("input", { type: "text", value: f, placeholder: "Folder or image file", "aria-label": "Folder", oninput: (e) => { c.folders[j] = e.target.value; } }),
       el("button", { class: "link", textContent: "Remove", onclick: () => { c.folders.splice(j, 1); renderConditions(); scan(); } }))));
+    /* removed: images of its folders taken out of the experiment (those moved to another condition do not count) */
+    const inExp = new Set(S.images.map((x) => x.id)), gone = (c.removed || []).filter((x) => !inExp.has(x));
     const card = el("div", { class: "condition", style: `--g: ${condColor(i)}`, title: "Drop image files or folders here, or paste paths (Explorer: Ctrl+Shift+C, Copy as path)",
       onpointerdown: () => { lastCond = i; },
-      ondragover: (e) => { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; card.classList.add("drop"); },
+      ondragover: (e) => { e.preventDefault(); e.dataTransfer.dropEffect = dragged || draggedFolder ? "move" : "copy"; card.classList.add("drop"); },
       ondragleave: (e) => { if (!card.contains(e.relatedTarget)) card.classList.remove("drop"); },
-      ondrop: (e) => { e.preventDefault(); card.classList.remove("drop"); lastCond = i; dropOn(c, e.dataTransfer); } });
+      ondrop: (e) => {
+        e.preventDefault(); card.classList.remove("drop"); lastCond = i;
+        if (dragged) placeImage(dragged.id, c.name, null);
+        else if (draggedFolder) moveFolder(draggedFolder, c, c.folders.length);
+        else dropOn(c, e.dataTransfer);
+      } });
     box.append(card);
     card.append(
       el("div", { class: "row" },
@@ -45,13 +52,46 @@ function renderConditions() {
         el("label", {}, el("input", { type: "checkbox", checked: c.recursive, onchange: (e) => { c.recursive = e.target.checked; scan(); } }), " with sub-folders"),
         el("button", { class: "link", textContent: "Remove condition", onclick: () => { S.conditions.splice(i, 1); renderConditions(); scan(); } })),
       folders,
-      (c.removed || []).length ? el("div", { class: "row muted" }, `${imgs(c.removed.length)} in these folders removed from the experiment `,
+      gone.length ? el("div", { class: "row muted" }, `${imgs(gone.length)} in these folders removed from the experiment `,
         el("button", { class: "link", textContent: "Put back", title: "Take the removed images of this condition into the experiment again",
-          onclick: () => { c.removed = []; renderConditions(); scan(); } })) : "",
+          onclick: () => { c.removed = c.removed.filter((x) => inExp.has(x)); renderConditions(); scan(); } })) : "",
       el("div", { class: "row" }, el("button", { textContent: "Add folder", onclick: () => addPaths(c, "folder") }),
         el("button", { textContent: "Add images", onclick: () => addPaths(c, "files") }),
         el("span", { class: "muted drop-hint", textContent: "or drop files or folders here" })));
   });
+}
+// A folder or file of a condition: it can be dragged to another place, also to another condition
+function folderRow(c, ci, f, j, ...rest) {
+  const grip = el("span", { class: "grip", textContent: "⠿", draggable: "true", title: "Drag to put it elsewhere, also in another condition",
+    ondragstart: (e) => { draggedFolder = { c, j }; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/x-fa-folder", f); },
+    ondragend: () => { draggedFolder = null; } });
+  const row = el("div", { class: "folder",
+    ondragover: (e) => {
+      if (!draggedFolder) return;
+      e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = "move";
+      const r = row.getBoundingClientRect(), after = e.clientY > r.top + r.height / 2;
+      row.classList.toggle("drop-after", after); row.classList.toggle("drop-before", !after);
+    },
+    ondragleave: () => row.classList.remove("drop-before", "drop-after"),
+    ondrop: (e) => {
+      const after = row.classList.contains("drop-after"); row.classList.remove("drop-before", "drop-after");
+      if (!draggedFolder) return;
+      e.preventDefault(); e.stopPropagation(); moveFolder(draggedFolder, c, j + (after ? 1 : 0));
+    } }, grip, ...rest);
+  return row;
+}
+// A folder or file to another place: the images of it removed from its condition go along
+function moveFolder({ c: from, j }, to, k) {
+  const [f] = from.folders.splice(j, 1);
+  if (from === to && k > j) k -= 1;
+  to.folders.splice(k, 0, f);
+  if (from !== to) {
+    const under = (id) => normPath(id.split("::")[0]).startsWith(normPath(f));
+    const going = (from.removed || []).filter(under);
+    from.removed = (from.removed || []).filter((x) => !under(x));
+    to.removed = [...new Set([...(to.removed || []), ...going])];
+  }
+  draggedFolder = null; renderConditions(); scan();
 }
 // Paths added to a condition: those not in it yet
 function addTo(c, paths) {
@@ -176,12 +216,15 @@ function renderImages() {
   if (listView) for (const [i, im] of S.images.entries()) {
     if (!show(states[i])) continue;
     const st = states[i];
-    body.append(el("tr", { class: "click" + (chosen.has(im.id) ? " chosen" : "") + (st.key === "out" ? " out" : ""), "data-id": im.id, onclick: () => { showPage("analyze"); openImage(im.id); } },
+    const row = el("tr", { class: "click" + (chosen.has(im.id) ? " chosen" : "") + (st.key === "out" ? " out" : ""), "data-id": im.id, onclick: () => { showPage("analyze"); openImage(im.id); },
+      title: "Drag to put it elsewhere, also in another condition", ...dragImage(im) },
       el("td", { class: "pick", onclick: (e) => e.stopPropagation() }, el("input", { type: "checkbox", checked: chosen.has(im.id), title: "Select this image (Shift+click: a range)", onclick: (e) => choose(e, i) })),
       el("td", { class: analyzedMark(im.id), textContent: { failed: "✕", out: "⊘", "": "" }[analyzedMark(im.id)] ?? "✓", title: analyzedTitle(im.id) }), el("td", { textContent: im.name }),
       el("td", { class: "isize xy muted", textContent: "…" }), el("td", { class: "isize z muted", textContent: "…" }), el("td", { class: "isize t muted", textContent: "…" }),
       el("td", {}, condDot(condIndex(im.condition)), im.condition), el("td", { class: "path", textContent: im.folder, title: im.folder }),
-      el("td", { class: `st st-${st.key}`, title: stateTitle(st) }, `${STATE[st.key].mark} ${STATE[st.key].text}`, st.cells !== undefined ? el("span", { class: "muted", textContent: ` · ${st.cells} cells` }) : "")));
+      el("td", { class: `st st-${st.key}`, title: stateTitle(st) }, `${STATE[st.key].mark} ${STATE[st.key].text}`, st.cells !== undefined ? el("span", { class: "muted", textContent: ` · ${st.cells} cells` }) : ""));
+    Object.assign(row, dropSpot(row, im, true));
+    body.append(row);
   }
   // the pictures, per condition
   const box = $("thumbs"); box.replaceChildren();
@@ -193,7 +236,9 @@ function renderImages() {
     const count = (k) => mine.filter(([, i]) => states[i].key === k).length;
     const parts = [["done", "analyzed"], ["other", "other settings"], ["changed", "out of date"], ["new", "not yet"], ["viewed", "previewed"], ["failed", "failed"], ["out", "left out"]]
       .map(([k, t]) => [count(k), k, t]).filter(([n]) => n);
-    box.append(el("div", { class: "thumb-group", style: `--g: ${condColor(ci)}` },
+    box.append(el("div", { class: "thumb-group", style: `--g: ${condColor(ci)}`,
+      ondragover: (e) => { if (dragged) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; } },
+      ondrop: (e) => { if (dragged) { e.preventDefault(); placeImage(dragged.id, c.name, null); } } },
       el("div", { class: "thumb-head" }, condDot(ci), el("b", { textContent: c.name }),
         el("span", { class: "muted", textContent: `${imgs(mine.length)} · ` }),
         el("span", { class: "muted", textContent: `${folders} ${folders === 1 ? "folder" : "folders"} = ${folders} ${folders === 1 ? "replicate" : "replicates"} ` }),
@@ -268,46 +313,73 @@ $("remove-images").onclick = async () => {
 };
 $("take-in").onclick = () => leaveOut(false);
 
-// Dragging a picture to another place in its condition: the order is kept with the experiment (Condition.order) and
-// used everywhere (the pictures, the list, Previous and Next, the analysis and its tables)
-let dragged = null;
-async function moveImage(id, target, after) {
-  const im = S.images.find((x) => x.id === id), c = S.conditions.find((x) => x.name === im.condition);
-  const ids = S.images.filter((x) => x.condition === c.name).map((x) => x.id).filter((x) => x !== id);
-  ids.splice(ids.indexOf(target) + (after ? 1 : 0), 0, id);
-  c.order = ids;
-  const rest = S.images.filter((x) => x.condition !== c.name), byId = new Map(S.images.map((x) => [x.id, x]));
-  const first = S.images.findIndex((x) => x.condition === c.name);
-  S.images = [...rest.slice(0, first), ...ids.map((x) => byId.get(x)), ...rest.slice(first)];
-  renderImages();  /* at once; then kept with the experiment */
-  try { Object.assign(S, await (await api("/api/experiment", { conditions: S.conditions, output: $("output").value })).json()); renderImages(); }
+// Dragging an image (a picture, a line of the list, or onto a condition) to another place, also in another condition.
+// The condition keeps the order (Condition.order); an image found in a folder that goes to another condition is
+// listed as removed in the first (it cannot leave its folder) and its file is added to the other.
+let dragged = null, draggedFolder = null;
+const normPath = (s) => s.trim().replace(/\//g, "\\").replace(/\\+$/, "").toLowerCase();
+async function placeImage(id, cname, target, after) {
+  const im = S.images.find((x) => x.id === id);
+  const from = im && S.conditions.find((c) => c.name === im.condition), to = S.conditions.find((c) => c.name === cname);
+  if (!from || !to || (target === id)) return;
+  if (from !== to) {
+    const j = from.folders.findIndex((f) => normPath(f) === normPath(im.path));
+    const alone = S.images.filter((x) => x.path === im.path && x.condition === from.name).length === 1;
+    if (j >= 0 && alone) from.folders.splice(j, 1);
+    else from.removed = [...new Set([...(from.removed || []), id])];
+    from.order = (from.order || []).filter((x) => x !== id);
+    const back = (to.removed || []).includes(id);  /* back to the condition whose folder holds it */
+    to.removed = (to.removed || []).filter((x) => x !== id);
+    if (!back && !to.folders.some((f) => normPath(f) === normPath(im.path))) {
+      to.folders.push(im.path);
+      const others = S.images.filter((x) => x.path === im.path && x.id !== id).map((x) => x.id);  /* a file with several images: only this one */
+      if (others.length) to.removed = [...new Set([...to.removed, ...others])];
+    }
+    im.condition = to.name;
+  }
+  const ids = S.images.filter((x) => x.condition === to.name && x.id !== id).map((x) => x.id);
+  ids.splice(target ? ids.indexOf(target) + (after ? 1 : 0) : ids.length, 0, id);
+  to.order = ids;
+  const byId = new Map(S.images.map((x) => [x.id, x]));
+  S.images = S.conditions.flatMap((c) => c === to ? ids.map((x) => byId.get(x)) : S.images.filter((x) => x.condition === c.name));
+  renderConditions(); renderImages();  /* at once; then kept with the experiment */
+  try { Object.assign(S, await (await api("/api/experiment", { conditions: S.conditions, output: $("output").value })).json()); renderConditions(); renderImages(); }
   catch (e) { status(e.message, true); }
 }
+// a place to drop on: a picture or a line of the list (before or after it, by where the mouse is)
+function dropSpot(node, im, vertical) {
+  const clear = () => node.classList.remove("drop-before", "drop-after");
+  return {
+    ondragover: (e) => {
+      if (!dragged || dragged.id === im.id) return;
+      e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = "move";
+      const r = node.getBoundingClientRect(), after = vertical ? e.clientY > r.top + r.height / 2 : e.clientX > r.left + r.width / 2;
+      node.classList.toggle("drop-after", after); node.classList.toggle("drop-before", !after);
+    },
+    ondragleave: clear,
+    ondrop: (e) => {
+      const after = node.classList.contains("drop-after"); clear();
+      if (!dragged || dragged.id === im.id) return;
+      e.preventDefault(); e.stopPropagation(); placeImage(dragged.id, im.condition, im.id, after);
+    },
+  };
+}
+const dragImage = (im) => ({
+  draggable: "true", ondragstart: (e) => { dragged = im; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/x-fa-image", im.id); },
+  ondragend: () => { dragged = null; },
+});
 
 // A picture: the image (or the part with the most cells), its state, a box to select it; a time-lapse shows ▶
 // and goes through its frames under the mouse.
 function thumbCard(im, i, st) {
   const cv = el("canvas", { width: 224, height: 224, class: "thumb-pic" });
   const pic = el("div", { class: "pic loading", "data-id": im.id, onclick: () => { showPage("analyze"); openImage(im.id); },
-    draggable: "true", ondragstart: (e) => { dragged = im; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/x-fa-image", im.id); },
-    ondragend: () => { dragged = null; },
-    ondragover: (e) => {
-      if (!dragged || dragged.condition !== im.condition || dragged.id === im.id) return;
-      e.preventDefault(); e.dataTransfer.dropEffect = "move";
-      const r = pic.getBoundingClientRect(), after = e.clientX > r.left + r.width / 2;
-      pic.classList.toggle("drop-after", after); pic.classList.toggle("drop-before", !after);
-    },
-    ondragleave: () => pic.classList.remove("drop-before", "drop-after"),
-    ondrop: (e) => {
-      const after = pic.classList.contains("drop-after");
-      pic.classList.remove("drop-before", "drop-after");
-      if (!dragged || dragged.condition !== im.condition || dragged.id === im.id) return;
-      e.preventDefault(); e.stopPropagation(); moveImage(dragged.id, im.id, after);
-    } }, cv,
+    ...dragImage(im) }, cv,
     el("span", { class: `badge st-${st.key}`, textContent: `${STATE[st.key].mark} ${st.key === "done" || st.key === "other" ? `${st.cells ?? 0} cells` : STATE[st.key].text}` }),
     el("input", { type: "checkbox", class: "thumb-check", checked: chosen.has(im.id), title: "Select this image (Shift+click: a range)", onclick: (e) => { e.stopPropagation(); choose(e, i); } }));
   pic.cv = cv;
-  pic.title = `${im.name}\n${stateTitle(st)}\nDrag to put it elsewhere in its condition`;
+  Object.assign(pic, dropSpot(pic, im, false));
+  pic.title = `${im.name}\n${stateTitle(st)}\nDrag to put it elsewhere, also in another condition`;
   const foci = Object.values(st.foci || {});
   return el("div", { class: "thumb" + (chosen.has(im.id) ? " chosen" : "") + (st.key === "out" ? " out" : "") + (st.key === "new" || st.key === "changed" ? " pale" : "") },
     pic, el("div", { class: "cap", title: im.path }, el("span", { class: "name", textContent: im.name }), foci.length && st.key !== "out" ? el("span", { class: "muted", textContent: ` · ${foci[0]}` , title: "Mean number of foci per cell" }) : ""),

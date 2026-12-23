@@ -222,3 +222,19 @@ def test_the_order_chosen_is_kept(tmp_path):
     conds = experiment.conditions_from_dicts([{"name": "x", "folders": [str(tmp_path)], "order": order}])
     assert [i.name for i in experiment.scan(conds)[0]] == ["c", "a", "b"]
     assert experiment.conditions_from_dicts([vars(c) for c in conds])[0].order == order
+
+
+def test_an_image_moved_from_a_folder_to_another_condition(tmp_path):
+    """Moved by dragging: removed in the condition of its folder, added as a file to the other; it belongs to the
+    other one only, whichever comes first."""
+    import numpy as np
+    import tifffile
+
+    from foci_analyzer import experiment
+    for name in ("a", "b"):
+        tifffile.imwrite(tmp_path / f"{name}.tif", np.zeros((8, 8), np.uint16))
+    b = str(tmp_path / "b.tif")
+    for first in (True, False):
+        conds = [{"name": "folder", "folders": [str(tmp_path)], "removed": [b]}, {"name": "other", "folders": [b]}]
+        images, remarks = experiment.scan(experiment.conditions_from_dicts(conds if first else conds[::-1]))
+        assert sorted((i.condition, i.name) for i in images) == [("folder", "a"), ("other", "b")] and not remarks

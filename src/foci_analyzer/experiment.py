@@ -62,6 +62,8 @@ def existing(paths: list[str]) -> dict:
 def scan(conditions: list[Condition]) -> tuple[list[ImageEntry], list[str]]:
     """The images of all conditions, and remarks about folders that could not be used."""
     images, remarks, seen = [], [], {}
+    unreadable: dict[str, bool] = {}
+    told: set[tuple[str, str]] = set()
     for cond in conditions:
         start = len(images)
         for folder in cond.folders:
@@ -81,21 +83,28 @@ def scan(conditions: list[Condition]) -> tuple[list[ImageEntry], list[str]]:
                     remarks.append(f"{cond.name}: no images in {folder}")
             for p in found:
                 key = str(p.resolve()).lower()
-                if key in seen:
-                    remarks.append(f"{p.name} is in both '{seen[key]}' and '{cond.name}'; kept in the first")
+                if unreadable.get(key):
                     continue
-                seen[key] = cond.name
                 try:
                     series = list_series(p)
                 except Exception as e:  # noqa: BLE001  a file that cannot be opened is a remark, not a failure
                     remarks.append(f"{p.name} cannot be read: {e}")
+                    unreadable[key] = True
                     continue
+                many = len(series) > 1
+                ids = [f"{p}::{i}" if many else str(p) for i in range(len(series))]
                 for i, s in enumerate(series):
-                    many = len(series) > 1
-                    if (f"{p}::{i}" if many else str(p)) in cond.removed:
+                    if ids[i] in cond.removed:
                         continue
+                    k = f"{key}::{i}"  # an image (a series of a file) belongs to one condition: the first that has it
+                    if k in seen:
+                        if seen[k] != cond.name and (key, cond.name) not in told:
+                            told.add((key, cond.name))
+                            remarks.append(f"{p.name} is in both '{seen[k]}' and '{cond.name}'; kept in the first")
+                        continue
+                    seen[k] = cond.name
                     images.append(ImageEntry(str(p), f"{p.stem} · {s}" if many else p.stem, cond.name, str(p.parent),
-                                             i, f"{p}::{i}" if many else str(p)))
+                                             i, ids[i]))
         if cond.order:  # the order chosen; images that came since keep their place after those
             rank, last = {i: n for n, i in enumerate(cond.order)}, len(cond.order)
             mine = sorted(enumerate(images[start:]), key=lambda ne: (rank.get(ne[1].id, last), ne[0]))

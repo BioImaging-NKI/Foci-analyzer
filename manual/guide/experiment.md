@@ -162,9 +162,14 @@ those that need analysis, the failed ones, or the ones left out.
 Click a picture to open the image on the Analyze page. The image list above the viewer marks the same states
 (✓ analyzed, ✕ failed, ⊘ left out).
 
-The images of a condition are sorted by file name. To put them in another order, **drag a picture** to its new
-place within its condition: the experiment keeps the order, and the list, the viewer (previous and next image),
-the analysis and its tables follow it. New images in the folders come after the ones you placed.
+The images of a condition are sorted by file name. To put them in another order, **drag a picture** (or a line
+of the list) to its new place: the experiment keeps the order, and the list, the viewer (previous and next
+image), the analysis and its tables follow it. New images in the folders come after the ones you placed.
+
+Drag a picture or a line to **another condition** (onto one of its pictures, or onto the condition in the
+Conditions card) to move the image there. An image added as a file moves with its line; one found in a folder
+stays in its folder, so it is left out of its first condition and added as a file to the other. In the
+Conditions card, the ⠿ in front of a folder or file drags it, with its images, to another place or condition.
 
 ### Analyzing some of the images
 
