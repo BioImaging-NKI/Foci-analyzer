@@ -107,6 +107,8 @@ def main(want_prefixes: list[str]) -> None:
             setup(page)
             page.goto(PAGE)  # the page reads the settings and the experiment when it opens
             page.wait_for_function("window.FA && window.FA.S.images.length === 2")
+            # as in the window, where Theme and Full screen are in the menu bar instead
+            page.add_style_tag(content="#theme, #fullscreen { display: none !important; }")
             if want("experiment"):
                 # the pictures of the images, made in the background (the first time from the files)
                 page.wait_for_function("document.querySelectorAll('#thumbs .pic').length === 2 && "

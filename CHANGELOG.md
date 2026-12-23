@@ -4,70 +4,55 @@ Every entry says whether results change.
 
 ## Unreleased
 
-Results change for widefield deconvolution (*Fewer out-of-focus rings*, below). Otherwise they do not change, except for stacks without a Z spacing in their file once you enter one (*Z spacing*,
-below), and for deconvolution with a *Sample medium* other than the immersion.
+## 2.0.0b29 (2026-12-23)
 
-- **Foci Analyzer has a window of its own** (Electron) instead of one of Edge, Chrome or your browser. The setup and the
-  update download it (150 MB; 0.4 GB on the disk). It looks and works the same on every computer, has the icon of Foci
-  Analyzer in the taskbar, and opens at the place and size you left it. The page no longer opens in a browser, and the
-  setting *Open Foci Analyzer in a window of its own* is gone. Updating takes over the choices made in the page (theme,
-  colors, graphs); installing with the setup starts with the default ones.
-- **Menu bar**: File, Edit, View, Images and Help, with keys that work everywhere (Ctrl+O open images, Ctrl+1 to Ctrl+3
-  for the pages, F1 for the manual). Every key of the Analyze page is in it too, with its key: View has the overlays,
-  channels, zoom, slices and frames, with ticks for what is on; Images has the previous and next image, Analysis
-  preview, Live, and Leave out or Remove for the selected images. Also new: File › Recent experiments and Save the view
-  as a picture (Ctrl+Shift+S), Images › Show the image file in its folder or Open it with its program (for example
-  Fiji), Help › What's new and Show the log file. Theme and Full screen are in View instead of at the top of the page.
-  See Keys and menus in the manual.
-- **Results in a window of its own**: with **Own window** at the top, for example on a second screen next to the images.
-  **Open in viewer** shows the cell in the main window.
-- **Dropped files and folders are always found**, also on a network drive: Foci Analyzer now gets their real place and no
-  longer searches for them by name.
-- **File and folder dialogs** open at once, and in front of the window.
-- **Closing the window stops Foci Analyzer** right away; the button Quit is gone. While Analyze all images is running it
-  asks first: finish without the window (it tells you when it is done), or stop.
-- The taskbar shows the progress of Analyze all images. The notice when it is done no longer needs permission.
-- **The size of every image on the Experiment page**: below each picture, and in the list, its width × height in
-  pixels, its number of slices (z) and its number of time points (t); of a file with several images, of each image.
+**Results change** for widefield deconvolution (Fewer out-of-focus rings, below). Otherwise they do not change, except
+for deconvolution with a Sample medium other than the immersion, and for stacks without a Z spacing in their file once
+you enter one.
+
+### A window of its own
+
+- **Foci Analyzer has its own window** (Electron) instead of one of Edge, Chrome or your browser. It looks and works the
+  same on every computer, has its own icon in the taskbar and opens where you left it. The setup and the update
+  download it (150 MB). Updating keeps your choices in the page (theme, colors, graphs).
+- **Menu bar**: File, Edit, View, Images and Help. Every key of the Analyze page is in it, with ticks for the overlays
+  and channels that are on. Also new: Recent experiments, Save the view as a picture (Ctrl+Shift+S), Show or Open the
+  image file (for example in Fiji), What's new and Show the log file. See Keys and menus in the manual.
+- **Results in a window of its own** (**Own window** at the top), for example on a second screen next to the images.
+- **Closing the window stops Foci Analyzer**; the button Quit is gone. While Analyze all images runs, it asks first:
+  finish without the window (it tells you when it is done), or stop. The taskbar shows the progress.
+- Dropped files and folders are always found, also on a network drive. File and folder dialogs open at once.
+
+### Experiment page
+
+- **Change the order of the images, or move them to another condition**, by dragging a picture, a line of the list,
+  or a folder or file in the Conditions card (⠿). The list, the viewer and the tables follow that order.
+- **Remove images from the experiment**: select them and press **Remove**. The files stay on the disk.
+- **The size of every image**: width × height in pixels, number of slices (z) and time points (t).
+
+### Deconvolution
+
 - **Fewer out-of-focus rings after widefield deconvolution**: the PSF now reaches 5 µm from its center instead of
-  2.5 µm, so the rings of out-of-focus light are put back into the foci they came from instead of staying in the
-  image. Compared with Huygens on stacks with 1 µm steps the result is much closer (correlation 0.89 to 0.95); the
-  deconvolution takes about 10 % longer. **Results change** for widefield deconvolution.
-- **Sample medium for deconvolution** (Foci, Advanced): what the cells are in, such as water, Vectashield or ProLong
-  Gold or Glass, or a refractive index. When it differs from the immersion, the PSF gets the spherical aberration
-  this gives at the middle of the stack, as in Huygens; *Coverslip to first slice* is for organoids or tissue that
-  lie higher. **Results change** only when you choose a medium; the default is *same as immersion*.
-- **What the deconvolution used is written down**: `deconvolution.tsv` in the results folder gives per image and
-  channel the optics, sampling and iterations as used, and which values were estimated. With *Also save images with
-  overlays* the PSFs go to the folder `images` as one TIFF with a channel per PSF (usually one file per experiment). Results do not change.
-- **Z spacing for stacks whose file has none** (often a TIFF saved by Fiji): the field *Z spacing* appears in the Image
-  settings for such a stack. With it, these stacks can be deconvolved, and sizes and distances in 3D are right; before,
-  the slices were taken one pixel size apart. **Results of these stacks change** once you enter it. Images whose file
-  gives a Z spacing keep their own and are not analyzed again.
-- **Delete a previous analysis**: **Delete…** on its card on the Results page removes it from the disk (its tables,
-  settings and outlines), after a warning that this cannot be undone.
-- **Fixed**: a double click on a row of the table opens the cell in the viewer again.
-- **Setup**: the folder page names the disk space the program needs (about 0.9 GB instead of 40 MB), and the last page
-  before installing lists in words what is installed and which networks come from your own environments.
-- **About 4 GB less on the disk with Cellpose 4**: it now uses the same PyTorch as the other networks, stored once,
-  when that PyTorch works with it. This applies to new installations of Cellpose 4: to free the space in an existing
-  one, delete the folder `cellpose4-env` in the program folder and install Cellpose 4 again with the setup.
-- **The folder of the networks is now called `networks-env`** (was `models-env`) in the program folder. Foci Analyzer
-  renames it by itself when it starts after the update, and a Python of your own chosen in that folder under
-  Preferences is still found. Results do not change.
-- **Setup**: all networks are ticked, Cellpose 4 too. Untick one to use a network already installed in an environment
-  of your own (the next page), also one the setup found on this computer.
-  An update no longer asks about the desktop shortcut: it keeps the one there is, and makes none when there is none.
-- **Less on the disk after an upgrade of the networks**: the setup, the update and Upgrade remove from the download
-  cache what no network uses any more, such as the PyTorch of before (often 4 to 8 GB). Results do not change.
-- **Change the order of the images, and move them to another condition**, by dragging (Experiment page): a picture,
-  a line of the list, or a folder or file in the Conditions card (⠿). The experiment keeps the order; the list, the
-  viewer and the tables follow it. Results do not change.
-- **Remove images from the experiment**: select them and press **Remove** (Experiment page). An image added as a file
-  leaves its condition; one found in a folder is listed as removed under that condition, with **Put back**. The
-  files stay on the disk. Results do not change.
-- **Settings, Own Python for this network**: the button **Installed** goes back to the network installed with Foci
-  Analyzer.
+  2.5 µm. Compared with Huygens the result is much closer (correlation 0.89 to 0.95); it takes about 10 % longer.
+  **Results change** for widefield deconvolution.
+- **Sample medium** (Foci, Advanced): water, Vectashield, ProLong Gold or Glass, or a refractive index. When it differs
+  from the immersion, the PSF gets the spherical aberration this causes, as in Huygens. **Results change** only when
+  you choose a medium.
+- **What the deconvolution used is written down** in `deconvolution.tsv`; with Also save images with overlays, the
+  PSFs are saved as a TIFF too.
+- **Z spacing for stacks whose file has none** (often a TIFF saved by Fiji): a field in the Image settings. With it these
+  stacks can be deconvolved, and 3D sizes and distances are right. **Results of these stacks change** once you enter it.
+
+### Other
+
+- **Delete a previous analysis**: **Delete…** on its card on the Results page.
+- **Less disk space**: Cellpose 4 shares the PyTorch of the other networks (about 4 GB less for a new installation of
+  Cellpose 4), and the setup, the update and Upgrade remove downloads that no network uses any more (often 4 to 8 GB).
+- **Setup**: all networks are ticked, Cellpose 4 too; the disk space needed is shown correctly (about 0.9 GB); an update
+  no longer asks about the desktop shortcut.
+- The folder of the networks is now called `networks-env` (was `models-env`); Foci Analyzer renames it by itself.
+- Preferences: **Installed** goes back from a Python of your own to the network installed with Foci Analyzer.
+- Fixed: a double click on a row of the table opens the cell in the viewer again.
 
 ## 2.0.0b28 (2026-12-17)
 
