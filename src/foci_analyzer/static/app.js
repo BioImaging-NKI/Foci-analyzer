@@ -91,6 +91,11 @@ function moveFolder({ c: from, j }, to, k) {
     from.removed = (from.removed || []).filter((x) => !under(x));
     to.removed = [...new Set([...(to.removed || []), ...going])];
   }
+  /* the images follow the folders: in the order of the folders, and within one as they were */
+  const of = (entry) => S.images.filter((im) => normPath(im.path) === normPath(entry) || normPath(im.path).startsWith(normPath(entry) + "\\")).map((im) => im.id);
+  const ids = [...new Set(to.folders.flatMap(of))];
+  to.order = ids;
+  if (from !== to) from.order = (from.order || []).filter((x) => !ids.includes(x));
   draggedFolder = null; renderConditions(); scan();
 }
 // Paths added to a condition: those not in it yet
