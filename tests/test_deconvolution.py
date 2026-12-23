@@ -19,13 +19,13 @@ def fwhm_lateral(p):
 
 def test_psf_shape_and_symmetry():
     p = dv.psf(WF, 0.1, 0.3, 10)
-    assert p.shape == (19, 51, 51)
+    assert p.shape == (19, 101, 101)
     assert p.dtype == np.float32
     assert abs(float(p.sum()) - 1) < 1e-5
-    assert np.unravel_index(np.argmax(p), p.shape) == (9, 25, 25)
+    assert np.unravel_index(np.argmax(p), p.shape) == (9, 50, 50)
     assert np.allclose(p, p[:, ::-1, :], atol=1e-7) and np.allclose(p, p[:, :, ::-1], atol=1e-7)
     assert np.allclose(p, p[::-1], atol=1e-7)  # no aberration: symmetric about focus
-    assert dv.psf(WF, 0.1, 0.3, 1).shape == (1, 51, 51)
+    assert dv.psf(WF, 0.1, 0.3, 1).shape == (1, 101, 101)
 
 
 def test_psf_widths():

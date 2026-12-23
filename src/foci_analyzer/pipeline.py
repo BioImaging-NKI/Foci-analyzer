@@ -214,12 +214,13 @@ def view_signatures(s: Settings) -> dict:
     dec, filt = {}, {}
     for fc in s.foci:
         dec[fc.channel] = sig(prepare_key(s.image), {k: g[k] for k in DECON_GENERAL}, fc.channel, fc.emission,
-                               fc.iterations) if g["deconvolve"] else ""
+                               fc.iterations, deconvolution.PSF_RADIUS) if g["deconvolve"] else ""
         filt[fc.channel] = sig(dec[fc.channel], cells, g["dimension"], g["z_elongation"], g["detect_on"],
                                {k: getattr(fc, k) for k in ("method", "size", "size_max", "filter", "threshold_scope")})
     if deconvolves_cells(s):
         for ch in cell_channels(s):
-            dec[ch] = dec.get(ch) or sig(prepare_key(s.image), {k: g[k] for k in DECON_GENERAL if k != "iterations"}, ch, "cells")
+            dec[ch] = dec.get(ch) or sig(prepare_key(s.image), {k: g[k] for k in DECON_GENERAL if k != "iterations"}, ch, "cells",
+                                         deconvolution.PSF_RADIUS)
     return {"cells": cells, "deconvolved": dec, "filtered": filt}
 
 
@@ -406,6 +407,7 @@ def deconvolution_rows(info: ImageInfo, s: Settings, r: FrameResult | None = Non
             "z_spacing_from": "Image settings" if info.z_entered else "file",
             "iterations": its, "method": "Richardson-Lucy", "psf_model": "Richards-Wolf" + (
                 " with Gibson-Lanni aberration" if optics.mismatched else ""),
+            "psf_radius_um": deconvolution.PSF_RADIUS["widefield" if optics.modality == "widefield" else "confocal"],
             "ran_on": where, "estimated": "; ".join(notes), "decon_id": did})
     return rows
 
@@ -571,7 +573,7 @@ def segmentation_key(s: Settings) -> dict:
         del out["projection"]
     if deconvolves_cells(s):
         g = s.foci_general
-        out["optics"] = [g.microscope, g.numerical_aperture, g.immersion, *medium_key(g)]
+        out["optics"] = [g.microscope, g.numerical_aperture, g.immersion, *medium_key(g), deconvolution.PSF_RADIUS["widefield"]]
         out["iterations"] = CELL_ITERATIONS  # another number in a later version: segmented again
     return out
 

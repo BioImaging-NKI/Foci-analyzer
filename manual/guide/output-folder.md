@@ -39,7 +39,7 @@ with `read.delim("cells.tsv")` and in Python with `pandas.read_csv("cells.tsv", 
   for, 0 without a sample medium), `emission_nm`, and for a confocal `excitation_nm` and `pinhole_AU`;
 - the sampling: `pixel_size_um` (after binning), `z_spacing_um` and `z_spacing_from` (the file, or *Z spacing* in the
   Image settings);
-- `iterations`, `method`, `psf_model`, `ran_on` (graphics card or CPU processor) and `estimated`: what the file did
+- `iterations`, `method`, `psf_model`, `psf_radius_um` (how far the PSF reaches), `ran_on` (graphics card or CPU processor) and `estimated`: what the file did
   not say and was assumed or estimated;
 - `not_deconvolved`: why a channel could not be deconvolved, instead of the rest;
 - `psf_file`: with **Also save images with overlays (Fiji)**, the PSFs of the image as one ImageJ TIFF in `images`,

@@ -44,7 +44,8 @@ of focus, which takes every pixel from the slice where it is sharpest):
 0. **Deconvolution** (only with *Deconvolve*, and only for stacks). Richardson-Lucy with scaled heavy-ball
    acceleration (as in DeconWolf; Wernersson et al., 2024), with free boundaries (light from outside the
    field of view and the stack is allowed for) and a constant background (the 1st percentile). The PSF is a
-   vectorial (Richards-Wolf) widefield PSF, integrated over the pixel; for a confocal, the excitation PSF
+   vectorial (Richards-Wolf) widefield PSF, integrated over the pixel, reaching 5 µm from its center (the
+   rings of out-of-focus light reach that far; up to 2.0.0b28: 2.5 µm); for a confocal (1.2 µm), the excitation PSF
    times the emission PSF blurred by the pinhole. With a *Sample medium* other than the immersion, the spherical
    aberration at the depth of the middle of the stack is added (the phase of Gibson and Lanni, with a coverslip
    that matches the immersion; rays beyond the critical angle die out), and the PSF is centered on its brightest

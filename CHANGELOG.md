@@ -4,7 +4,7 @@ Every entry says whether results change.
 
 ## Unreleased
 
-Results do not change, except for stacks without a Z spacing in their file once you enter one (*Z spacing*,
+Results change for widefield deconvolution (*Fewer out-of-focus rings*, below). Otherwise they do not change, except for stacks without a Z spacing in their file once you enter one (*Z spacing*,
 below), and for deconvolution with a *Sample medium* other than the immersion.
 
 - **Foci Analyzer has a window of its own** (Electron) instead of one of Edge, Chrome or your browser. The setup and the
@@ -24,6 +24,10 @@ below), and for deconvolution with a *Sample medium* other than the immersion.
 - The taskbar shows the progress of Analyze all images. The notice when it is done no longer needs permission.
 - **The size of every image on the Experiment page**: below each picture, and in the list, its width × height in
   pixels, its number of slices (z) and its number of time points (t); of a file with several images, of each image.
+- **Fewer out-of-focus rings after widefield deconvolution**: the PSF now reaches 5 µm from its center instead of
+  2.5 µm, so the rings of out-of-focus light are put back into the foci they came from instead of staying in the
+  image. Compared with Huygens on stacks with 1 µm steps the result is much closer (correlation 0.89 to 0.95); the
+  deconvolution takes about 10 % longer. **Results change** for widefield deconvolution.
 - **Sample medium for deconvolution** (Foci, Advanced): what the cells are in, such as water, Vectashield or ProLong
   Gold or Glass, or a refractive index. When it differs from the immersion, the PSF gets the spherical aberration
   this gives at the middle of the stack, as in Huygens; *Coverslip to first slice* is for organoids or tissue that

@@ -56,12 +56,20 @@ class Optics:
         return s + (f", sample medium n {self.sample_index:.3f} at {self.depth:.1f} µm deep" if self.mismatched else "")
 
 
+# How far the PSF reaches from its center (µm). Widefield: 5 µm since 2.0.0b29 (was 2.5): the rings of out-of-focus
+# light reach further, and a PSF that stops short leaves them in the result (compared with Huygens on stacks of 1 µm
+# steps: correlation 0.89 -> 0.95; 8 µm gave 0.96 but 10 % more time). Confocal: the pinhole stops that light.
+PSF_RADIUS = {"widefield": 5.0, "confocal": 1.2}
+
+
 def optics_key(optics: Optics) -> dict:
     """The optics for keys (also of deconvolutions kept on disk): without the sample medium when it matches the
-    immersion, so that the keys of before it existed still hold."""
+    immersion, so that the keys of before it existed still hold; with the radius of the widefield PSF (it changed)."""
     out = asdict(optics)
     if not optics.mismatched:
         del out["sample_index"], out["depth"]
+    if optics.modality == "widefield":
+        out["psf_radius"] = PSF_RADIUS["widefield"]
     return out
 
 
@@ -249,10 +257,10 @@ def focal_shift(optics: Optics, wavelength: float | None = None) -> float:
 
 @lru_cache(maxsize=16)
 def psf(optics: Optics, pixel_size: float, z_spacing: float, slices: int) -> np.ndarray:
-    """The PSF on the pixel grid of the image: lateral 2h+1 pixels (h for 2.5 µm in widefield, 1.2 µm confocal),
+    """The PSF on the pixel grid of the image: lateral 2h+1 pixels (h for PSF_RADIUS: 5 µm widefield, 1.2 µm confocal),
     axial 2 × slices - 1 planes (so light from any plane of the stack reaches any other); sum 1, float32."""
     sub = 3  # computed on a grid 3 × finer and summed over each pixel (the pixel integrates the light)
-    half = 2.5 if optics.modality == "widefield" else 1.2
+    half = PSF_RADIUS["widefield" if optics.modality == "widefield" else "confocal"]
     h = max(3, int(np.ceil(half / pixel_size)))
     nz = 2 * slices - 1 if slices > 1 else 1
     z = (np.arange(nz) - (nz - 1) / 2) * (z_spacing if slices > 1 else 0.0)
