@@ -12,7 +12,7 @@ spec.loader.exec_module(versions)
 PLAT = "win_amd64" if sys.platform == "win32" else "manylinux_2_28_x86_64"
 TORCH = "\n".join(f'<a href="x">torch-{v}+{t}-cp312-cp312-{PLAT}.whl</a>' for v, t in [
     ("2.5.1", "cu124"), ("2.6.0", "cu124"), ("2.6.0", "cu118"), ("2.6.0", "cpu"), ("2.9.1", "cu126"), ("2.9.1", "cu128"),
-    ("2.9.1", "cu130"), ("2.15.0", "cu132"), ("2.15.0", "cpu")])
+    ("2.9.1", "cu130"), ("2.15.0", "cu132"), ("2.15.0", "cpu"), ("2.16.0", "cu132"), ("2.16.0", "cpu")])
 VISION = "\n".join(f'<a href="x">torchvision-{v}+{t}-cp312-cp312-{PLAT}.whl</a>' for v, t in [
     ("0.21.0", "cu124"), ("0.24.0", "cu128"), ("0.24.1", "cu128"), ("0.24.1", "cu126")])
 
@@ -34,7 +34,7 @@ def card(driver, cc):
 def test_the_newest_build_that_fits(gpu, best):
     found = versions.torch_candidates("3.12", gpu, listing=TORCH)
     assert found[0] == best
-    assert all(versions._version(v)[:2] >= (2, 6) for v, _ in found)
+    assert all((2, 6) <= versions._version(v)[:2] < (2, 16) for v, _ in found)  # 2.16: no torch.jit.load (InstanSeg)
 
 
 @pytest.mark.skipif(sys.platform == "darwin", reason="no CUDA builds on a Mac")

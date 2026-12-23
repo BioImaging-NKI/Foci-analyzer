@@ -26,6 +26,9 @@ PYTORCH = "https://download.pytorch.org/whl/"
 PYPI = "https://pypi.org/simple"
 TESTED_TORCH = ("2.6.0", "0.21.0", "cu124")  # the versions of the setup up to 2.0.0b12 (torch, torchvision, CUDA)
 OLDEST_TORCH = (2, 6)  # older PyTorch is never chosen: the networks were tested from this one on
+# PyTorch from this version on is never chosen: 2.16 dropped torch.jit.load, with which InstanSeg loads its model.
+# Raise it once the networks have been checked with a newer one (installer/check.py on every system)
+TOO_NEW_TORCH = (2, 16)
 
 # The environment of the PyTorch networks was called models-env up to 2.0.0b28: an installation of before is renamed
 # (migrate), and where that failed (a file in use) the old name is used.
@@ -213,7 +216,7 @@ def wheels(package: str, python: str, listing: str | None = None) -> list[tuple[
 def torch_candidates(python: str, card: dict | None, cpu: bool = False, listing: str | None = None) -> list[tuple[str, str]]:
     """The PyTorch builds that fit, best first: the newest version, and of that the newest CUDA."""
     found = [(v, t) for v, t in wheels("torch", python, listing)
-             if _version(v)[:2] >= OLDEST_TORCH and (t == "cpu" if cpu or not card else t != "cpu" and fits(t, card))]
+             if OLDEST_TORCH <= _version(v)[:2] < TOO_NEW_TORCH and (t == "cpu" if cpu or not card else t != "cpu" and fits(t, card))]
     return sorted(found, key=lambda vt: (_version(vt[0]), cuda_of(vt[1]) or (0, 0)), reverse=True)
 
 
@@ -273,7 +276,7 @@ def choose_torch(uv: str, python: str, specs: list[str], env: dict, card: dict |
     """The newest PyTorch that fits the card and goes with these other requirements: (requirements with torch and
     torchvision, index options, what uv would install). Without the internet the tested versions."""
     if MAC:
-        reqs = [f"torch>={OLDEST_TORCH[0]}.{OLDEST_TORCH[1]}", "torchvision", *specs]
+        reqs = [f"torch>={OLDEST_TORCH[0]}.{OLDEST_TORCH[1]},<{TOO_NEW_TORCH[0]}.{TOO_NEW_TORCH[1]}", "torchvision", *specs]
         return reqs, [], dry_run(uv, python, reqs, [], env, ["torch", "torchvision", *upgrade])
     py = python_version(python)
     try:

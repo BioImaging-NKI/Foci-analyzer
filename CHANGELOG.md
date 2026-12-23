@@ -53,6 +53,8 @@ you enter one.
 - The folder of the networks is now called `networks-env` (was `models-env`); Foci Analyzer renames it by itself.
 - Preferences: **Installed** goes back from a Python of your own to the network installed with Foci Analyzer.
 - Fixed: a double click on a row of the table opens the cell in the viewer again.
+- Fixed for new installations and upgrades of the networks: PyTorch 2.16 is not installed (InstanSeg does not work with
+  it), and on a Mac Cellpose 4 found no nuclei on the graphics chip; it now computes there in 32 bits.
 
 ## 2.0.0b28 (2026-12-17)
 

@@ -135,7 +135,10 @@ def cellpose(arrays, p):
     key = ("cellpose", name, auto)
     if key not in _models:
         if major >= 4:
-            _models[key] = models.CellposeModel(gpu=gpu) if name == "cpsam" else models.CellposeModel(gpu=gpu, pretrained_model=name)
+            # on the graphics chip of a Mac (MPS) in 32 bits: with its 16-bit default Cellpose 4 found nothing there
+            import inspect
+            exact = {"use_bfloat16": False} if _device() == "mps" and "use_bfloat16" in inspect.signature(models.CellposeModel).parameters else {}
+            _models[key] = models.CellposeModel(gpu=gpu, **exact) if name == "cpsam" else models.CellposeModel(gpu=gpu, pretrained_model=name, **exact)
         elif auto:
             _models[key] = models.Cellpose(gpu=gpu, model_type=name)  # with the size model: finds the diameter
         elif name in ("nuclei", "cyto3", "cyto2", "cyto"):
