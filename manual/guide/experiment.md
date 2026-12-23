@@ -183,6 +183,13 @@ results stay in the analysis, so **Take in again** brings them back at once. The
 it does not use, and **Use them too** uses them anyway. The same holds for an image that is no longer in the
 experiment at all (its folder was removed, or the file moved).
 
+### Removing images
+
+**Remove** takes the selected images out of the experiment altogether; the files stay on the disk, and so do
+results already written. An image added as a file disappears from its condition. An image found in a folder
+cannot be taken out of the folder, so the condition says how many of its images were removed; **Put back**
+there takes them in again.
+
 ## Results folder
 
 Where the tables, pictures and settings of the analysis are written. Left empty, it is a folder

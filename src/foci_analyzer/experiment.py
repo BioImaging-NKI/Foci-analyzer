@@ -15,6 +15,7 @@ class Condition:
     folders: list[str] = field(default_factory=list)  # folders, or image files
     pattern: str = "*"  # file-name pattern, without the extension
     recursive: bool = False
+    removed: list[str] = field(default_factory=list)  # ids of images in its folders taken out of the experiment
 
 
 @dataclass
@@ -40,7 +41,8 @@ def conditions_from_dicts(items: list[dict]) -> list[Condition]:
             raise ValueError(f"two conditions are called '{name}'")
         seen.add(name)
         folders = [str(f).strip().strip('"') for f in d.get("folders", []) if str(f).strip()]
-        out.append(Condition(name, folders, str(d.get("pattern") or "*"), bool(d.get("recursive", False))))
+        removed = [str(i) for i in d.get("removed") or []]
+        out.append(Condition(name, folders, str(d.get("pattern") or "*"), bool(d.get("recursive", False)), removed))
     return out
 
 
@@ -87,6 +89,8 @@ def scan(conditions: list[Condition]) -> tuple[list[ImageEntry], list[str]]:
                     continue
                 for i, s in enumerate(series):
                     many = len(series) > 1
+                    if (f"{p}::{i}" if many else str(p)) in cond.removed:
+                        continue
                     images.append(ImageEntry(str(p), f"{p.stem} · {s}" if many else p.stem, cond.name, str(p.parent),
                                              i, f"{p}::{i}" if many else str(p)))
     return images, remarks

@@ -190,3 +190,21 @@ def test_the_cell_card_draws_the_foci_as_the_viewer_does(tmp_path, monkeypatch):
     assert (after[others, 5] == before[others, 5]).all() and not (after[~others, 5] == 2).any()
     red = card() - none
     assert (red[..., 0] - red[..., 1] > 100).any()
+
+
+def test_images_removed_from_a_folder_stay_out(tmp_path):
+    """An image found in a folder and removed on the Experiment page is listed in its condition and not scanned;
+    the condition keeps it after it is saved and read back."""
+    import numpy as np
+    import tifffile
+
+    from foci_analyzer import experiment
+    for name in ("a", "b"):
+        tifffile.imwrite(tmp_path / f"{name}.tif", np.zeros((8, 8), np.uint16))
+    removed = str(tmp_path / "b.tif")
+    conds = experiment.conditions_from_dicts([{"name": "c", "folders": [str(tmp_path)], "removed": [removed]}])
+    images, _ = experiment.scan(conds)
+    assert [i.name for i in images] == ["a"]
+    again = experiment.conditions_from_dicts([vars(c) for c in conds])
+    assert again[0].removed == [removed]
+    assert [i.name for i in experiment.scan(experiment.conditions_from_dicts([{"name": "c", "folders": [str(tmp_path)]}]))[0]] == ["a", "b"]

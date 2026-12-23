@@ -45,6 +45,9 @@ function renderConditions() {
         el("label", {}, el("input", { type: "checkbox", checked: c.recursive, onchange: (e) => { c.recursive = e.target.checked; scan(); } }), " with sub-folders"),
         el("button", { class: "link", textContent: "Remove condition", onclick: () => { S.conditions.splice(i, 1); renderConditions(); scan(); } })),
       folders,
+      (c.removed || []).length ? el("div", { class: "row muted" }, `${imgs(c.removed.length)} in these folders removed from the experiment `,
+        el("button", { class: "link", textContent: "Put back", title: "Take the removed images of this condition into the experiment again",
+          onclick: () => { c.removed = []; renderConditions(); scan(); } })) : "",
       el("div", { class: "row" }, el("button", { textContent: "Add folder", onclick: () => addPaths(c, "folder") }),
         el("button", { textContent: "Add images", onclick: () => addPaths(c, "files") }),
         el("span", { class: "muted drop-hint", textContent: "or drop files or folders here" })));
@@ -246,6 +249,23 @@ async function leaveOut(out) {
   } catch (e) { status(e.message, true); }
 }
 $("leave-out").onclick = () => leaveOut(true);
+// Remove: an image added as a file loses its line in the condition; one found in a folder is listed as removed there
+// (the condition shows it, with Put back)
+$("remove-images").onclick = async () => {
+  const ids = [...chosen], n = ids.length;
+  if (!n || !await ask(`Remove ${imgs(n)} from the experiment? The files stay on the disk, and so do their results.`, { ok: "Remove", danger: true })) return;
+  const norm = (s) => s.trim().replace(/\//g, "\\").replace(/\\+$/, "").toLowerCase();
+  for (const id of ids) {
+    const im = S.images.find((x) => x.id === id), c = im && S.conditions.find((x) => x.name === im.condition);
+    if (!c) continue;
+    const j = c.folders.findIndex((f) => norm(f) === norm(im.path));
+    const whole = S.images.filter((x) => x.path === im.path).every((x) => chosen.has(x.id));  /* all series of the file */
+    if (j >= 0 && whole) c.folders.splice(j, 1);
+    else c.removed = [...new Set([...(c.removed || []), id])];
+  }
+  chosen.clear();
+  if (await scan()) status(`${imgs(n)} removed from the experiment`);
+};
 $("take-in").onclick = () => leaveOut(false);
 
 // A picture: the image (or the part with the most cells), its state, a box to select it; a time-lapse shows ▶
@@ -442,7 +462,7 @@ async function scan() {
     return true;
   } catch (e) { status(e.message, true); return false; }
 }
-$("add-condition").onclick = () => { S.conditions.push({ name: `Condition ${S.conditions.length + 1}`, folders: [], pattern: "*", recursive: false }); renderConditions(); };
+$("add-condition").onclick = () => { S.conditions.push({ name: `Condition ${S.conditions.length + 1}`, folders: [], pattern: "*", recursive: false, removed: [] }); renderConditions(); };
 $("scan").onclick = scan;
 $("clear-all").onclick = async () => {
   if (!S.conditions.length) return;
