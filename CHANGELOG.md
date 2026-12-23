@@ -49,6 +49,8 @@ below), and for deconvolution with a *Sample medium* other than the immersion.
 - **Setup**: all networks are ticked, Cellpose 4 too. Untick one to use a network already installed in an environment
   of your own (the next page), also one the setup found on this computer.
   An update no longer asks about the desktop shortcut: it keeps the one there is, and makes none when there is none.
+- **Less on the disk after an upgrade of the networks**: the setup, the update and Upgrade remove from the download
+  cache what no network uses any more, such as the PyTorch of before (often 4 to 8 GB). Results do not change.
 - **Settings, Own Python for this network**: the button **Installed** goes back to the network installed with Foci
   Analyzer.
 

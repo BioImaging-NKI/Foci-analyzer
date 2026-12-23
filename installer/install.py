@@ -682,6 +682,13 @@ def finish_update(target: Path, ok: bool) -> None:
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
+def tidy_cache(target: Path) -> None:
+    """Removes what no environment uses any more from the download cache (an older PyTorch after an upgrade)."""
+    freed, removed = versions.prune_cache(target / "cache")
+    if removed:
+        say(f"The download cache: removed {freed / 1e9:.1f} GB that no environment uses any more ({removed} packages)")
+
+
 def change_env(args, target: Path, env: dict) -> None:
     """--upgrade ENV: the newest networks (of the same major version) and PyTorch, checked afterwards; when they
     do not work, the versions from before come back. --back ENV: the versions of the setup again."""
@@ -733,6 +740,7 @@ def change_env(args, target: Path, env: dict) -> None:
     if problem:
         raise SystemExit(f"The check afterwards failed: {problem}")
     got = versions.installed(py, [*moving, "torch"])
+    tidy_cache(target)
     say("Ready: " + ", ".join(f"{p} {v}" for p, v in got.items()))
 
 
@@ -935,6 +943,7 @@ def main(argv: list[str] | None = None) -> None:
                 say(f"  {name}: the installed one instead of your own environment")
         pj.write_text(json.dumps(program, indent=1), encoding="utf-8")
 
+    tidy_cache(target)
     if args.networks_only:
         say("\nReady.")
         PROGRESS.done()

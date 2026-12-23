@@ -12,10 +12,12 @@ convolution on the card, and the installer goes back when it fails.
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
 import sys
+import time
 import urllib.request
 from pathlib import Path
 
@@ -77,6 +79,56 @@ def moved(path: str) -> str:
     i = p.parts.index(OLD_NETWORKS_ENV)
     new = Path(*p.parts[:i], NETWORKS_ENV, *p.parts[i + 1:])
     return str(new) if new.exists() else path
+
+
+def _linked(folder: Path) -> bool:
+    """Whether a file in this folder has another name too (an environment that uv linked it into)."""
+    for dirpath, _, names in os.walk(folder):
+        for name in names:
+            try:
+                if os.stat(os.path.join(dirpath, name)).st_nlink > 1:
+                    return True
+            except OSError:
+                return True  # cannot tell: keep it
+    return False
+
+
+def prune_cache(cache: Path, min_age: float = 600.0) -> tuple[int, int]:
+    """Removes the unpacked packages of uv's download cache that no environment uses any more, for example the
+    PyTorch of before an upgrade: (bytes freed, packages removed). uv links the files of a package from the cache
+    into the environments, so a package of which no file has a second name is used by none; uv downloads it again
+    when it is needed. Nothing is removed when no package at all is linked (the cache on another disk: uv copies)
+    or when one was unpacked in the last `min_age` seconds (another installation may be busy)."""
+    archive = cache / "archive-v0"
+    try:
+        entries = [e for e in archive.iterdir() if e.is_dir()]
+    except OSError:
+        return 0, 0
+    now = time.time()
+    unused = []
+    for entry in entries:
+        try:
+            if now - entry.stat().st_mtime < min_age:
+                continue
+        except OSError:
+            continue
+        if not _linked(entry):
+            unused.append(entry)
+    if len(unused) == len(entries):
+        return 0, 0
+
+    def writable(func, path, _exc):  # read-only files (Windows)
+        os.chmod(path, 0o666)
+        func(path)
+    freed = removed = 0
+    for entry in unused:
+        size = sum(f.stat().st_size for f in entry.rglob("*") if f.is_file())
+        try:
+            shutil.rmtree(entry, onexc=writable) if sys.version_info >= (3, 12) else shutil.rmtree(entry, onerror=writable)
+        except OSError:
+            continue
+        freed, removed = freed + size, removed + 1
+    return freed, removed
 
 
 SETUP_RECORD = "foci-analyzer-setup.txt"  # in the environment: what the setup installed (uv pip freeze)

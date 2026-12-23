@@ -120,3 +120,25 @@ def test_the_program_renames_the_networks_environment(tmp_path, monkeypatch):
         assert models._pythons["cellpose"] == str(new)
     finally:
         models.set_pythons()
+
+
+def test_the_cache_keeps_only_what_an_environment_uses(tmp_path):
+    """After an upgrade the older PyTorch stays in uv's cache; a package of which no file is linked into an
+    environment is removed. Nothing goes when nothing is linked (the cache on another disk) or it is new."""
+    import os
+    import time
+    archive = tmp_path / "cache" / "archive-v0"
+    env = tmp_path / "env"
+    env.mkdir()
+    for name in ("used", "old", "new"):
+        (archive / name / "pkg").mkdir(parents=True)
+        (archive / name / "pkg" / "a.py").write_text("x" * 1000)
+    os.link(archive / "used" / "pkg" / "a.py", env / "a.py")
+    long_ago = time.time() - 3600
+    for name in ("used", "old"):
+        os.utime(archive / name, (long_ago, long_ago))
+    assert versions.prune_cache(tmp_path / "cache") == (1000, 1)
+    assert sorted(p.name for p in archive.iterdir()) == ["new", "used"]
+    (env / "a.py").unlink()  # nothing linked at all: nothing is removed
+    assert versions.prune_cache(tmp_path / "cache", min_age=0) == (0, 0)
+    assert versions.prune_cache(tmp_path / "nothing") == (0, 0)
