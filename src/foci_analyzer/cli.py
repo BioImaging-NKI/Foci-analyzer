@@ -223,6 +223,8 @@ def main(argv: list[str] | None = None) -> int:
             importlib.import_module(module)
         startup.next("Loading the analysis and the window")
         from . import models
+        if moved := models.migrate_env():  # before any network runs: models-env -> networks-env
+            print(moved)
         from .server import App, make_handler
 
         startup.next("Reading your settings and experiment")

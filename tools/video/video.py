@@ -285,7 +285,7 @@ class Program:
 
     def __enter__(self):
         self._unlink_left()  # left by a recording that was stopped
-        for env in ("stardist-env", "models-env", "cellpose4-env"):
+        for env in ("stardist-env", "networks-env", "cellpose4-env"):
             link, target = ROOT / env, INSTALLED / env
             if not link.exists() and target.exists():
                 subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)], check=True, stdout=subprocess.DEVNULL)

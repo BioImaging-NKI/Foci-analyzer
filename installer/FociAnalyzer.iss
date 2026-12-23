@@ -240,7 +240,8 @@ end;
 procedure ConsiderApp(Dir: String);
 begin
   if not DirExists(Dir) then Exit;
-  Consider(Dir + '\models-env');
+  Consider(Dir + '\networks-env');
+  Consider(Dir + '\models-env');  { its name up to 2.0.0b28 }
   Consider(Dir + '\stardist-env');
   Consider(Dir + '\cellpose4-env');
 end;
@@ -314,6 +315,8 @@ function HasPackage(Env, Dist: String): Boolean;
 var
   R: TFindRec;
 begin
+  { the networks environment was called models-env up to 2.0.0b28 (install.py renames it) }
+  if (Env = 'networks-env') and not DirExists(PrevDir + '\networks-env') then Env := 'models-env';
   Result := FindFirst(PrevDir + '\' + Env + '\Lib\site-packages\' + Dist + '-*.dist-info', R);
   if Result then FindClose(R);
 end;
@@ -334,10 +337,10 @@ begin
   if PrevDir = '' then Exit;
   RegQueryStringValue(HKCU, Key, 'DisplayVersion', PrevVersion);
   Installed[0] := HasPackage('stardist-env', 'stardist');
-  Installed[1] := HasPackage('models-env', 'cellpose');
-  Installed[2] := HasPackage('models-env', 'instanseg_torch');
-  Installed[3] := HasPackage('models-env', 'spotiflow');
-  Installed[4] := HasPackage('models-env', 'trackastra');
+  Installed[1] := HasPackage('networks-env', 'cellpose');
+  Installed[2] := HasPackage('networks-env', 'instanseg_torch');
+  Installed[3] := HasPackage('networks-env', 'spotiflow');
+  Installed[4] := HasPackage('networks-env', 'trackastra');
   Installed[5] := HasPackage('cellpose4-env', 'cellpose');
 end;
 

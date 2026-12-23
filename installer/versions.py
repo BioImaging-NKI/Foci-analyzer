@@ -25,10 +25,14 @@ PYPI = "https://pypi.org/simple"
 TESTED_TORCH = ("2.6.0", "0.21.0", "cu124")  # the versions of the setup up to 2.0.0b12 (torch, torchvision, CUDA)
 OLDEST_TORCH = (2, 6)  # older PyTorch is never chosen: the networks were tested from this one on
 
+# The environment of the PyTorch networks was called models-env up to 2.0.0b28: an installation of before is renamed
+# (migrate), and where that failed (a file in use) the old name is used.
+NETWORKS_ENV, OLD_NETWORKS_ENV = "networks-env", "models-env"
+
 # The environments installed with Foci Analyzer, what may be upgraded in them, and what stays.
 # "networks": network -> (the package, the versions an upgrade may choose)
 ENVS = {
-    "models-env": {"label": "Cellpose 3, InstanSeg, Spotiflow and Trackastra", "torch": True,
+    NETWORKS_ENV: {"label": "Cellpose 3, InstanSeg, Spotiflow and Trackastra", "torch": True,
                    "networks": {"cellpose": ("cellpose", ">=3,<4"), "instanseg": ("instanseg-torch", ""),
                                 "spotiflow": ("spotiflow", ""), "trackastra": ("trackastra", "")}},
     "cellpose4-env": {"label": "Cellpose 4", "torch": True, "networks": {"cellpose4": ("cellpose", ">=4,<5")}},
@@ -36,6 +40,45 @@ ENVS = {
     "stardist-env": {"label": "StarDist", "torch": False, "networks": {"stardist": ("stardist", "")},
                      "with": ["csbdeep"], "keep": ["tensorflow", "numpy"]},
 }
+
+
+def env_name(name: str) -> str:
+    """The name of an environment of ENVS (the old name of the networks environment gives the new one)."""
+    return NETWORKS_ENV if name == OLD_NETWORKS_ENV else name
+
+
+def env_dir(target: Path, name: str) -> Path:
+    """The folder of this environment in the installation `target`: the networks environment under its old name
+    when it is still there under that name only."""
+    name = env_name(name)
+    if name == NETWORKS_ENV and (target / OLD_NETWORKS_ENV).exists() and not (target / NETWORKS_ENV).exists():
+        return target / OLD_NETWORKS_ENV
+    return target / name
+
+
+def migrate(target: Path) -> str:
+    """Renames models-env to networks-env in this installation; what happened ('' when there was nothing to do).
+    When that fails (a file in use) the old name stays in use (env_dir)."""
+    old, new = target / OLD_NETWORKS_ENV, target / NETWORKS_ENV
+    if not old.exists() or new.exists():
+        return ""
+    try:
+        old.rename(new)
+    except OSError as e:
+        return f"{OLD_NETWORKS_ENV} stays under its old name ({e})"
+    return f"{OLD_NETWORKS_ENV} is now called {NETWORKS_ENV}"
+
+
+def moved(path: str) -> str:
+    """A path into the networks environment of an installation under its old name, when only the new name is there."""
+    p = Path(path)
+    if OLD_NETWORKS_ENV not in p.parts or p.exists():
+        return path
+    i = p.parts.index(OLD_NETWORKS_ENV)
+    new = Path(*p.parts[:i], NETWORKS_ENV, *p.parts[i + 1:])
+    return str(new) if new.exists() else path
+
+
 SETUP_RECORD = "foci-analyzer-setup.txt"  # in the environment: what the setup installed (uv pip freeze)
 BEFORE_RECORD = "foci-analyzer-before-upgrade.txt"
 
@@ -293,7 +336,7 @@ def shown(versions: dict[str, str], packages: list[str]) -> dict[str, str]:
 def upgrade_of(envdir: Path) -> tuple[list[str], list[str], list[str], dict[str, str]] | None:
     """For an upgrade of this environment: its networks, the requirements, the packages that may move, and the
     versions installed now. None when it holds none of its networks (or is not there)."""
-    spec = ENVS[envdir.name]
+    spec = ENVS[env_name(envdir.name)]
     py = python_of(envdir)
     if not py.is_file():
         return None
@@ -311,7 +354,7 @@ def upgrade_of(envdir: Path) -> tuple[list[str], list[str], list[str], dict[str,
 def plan(uv: str, envdir: Path, env: dict, cpu: bool = False, card: dict | None = None) -> dict | None:
     """The upgrade of one environment: what is there, what an upgrade would install, and whether it differs
     from the setup's versions. None when the environment is not there."""
-    spec = ENVS[envdir.name]
+    spec = ENVS[env_name(envdir.name)]
     py = python_of(envdir)
     what = upgrade_of(envdir)
     if what is None:

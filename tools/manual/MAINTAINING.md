@@ -57,7 +57,7 @@ they are stale). Wrong text there: fix it in `config.py` or `models.py`.
   StarDist lives in the installed `stardist-env`. Do **not** point `FOCI_ANALYZER_MODELS_PYTHON` at it for the
   screenshots: the Preferences page then shows that one Python for every network. Instead put junctions to
   the installed environments next to `.venv` for the run (`mklink /J stardist-env D:\Software\FociAnalyzer\stardist-env`,
-  the same for `models-env` and `cellpose4-env`, in the project root) and remove them afterwards (`rmdir`).
+  the same for `networks-env` and `cellpose4-env`, in the project root) and remove them afterwards (`rmdir`).
 
 **Numbers quoted in the text** (recount after a change to the example or the analysis):
 

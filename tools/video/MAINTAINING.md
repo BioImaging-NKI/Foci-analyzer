@@ -43,7 +43,7 @@ D:\ClaudeProjects\fa_manual\docs-env\Scripts\python.exe tools/video/make.py firs
 ```
 
 Starts a Foci Analyzer of its own (port 8784, home `<work>/home`, made new every time), with junctions to the
-installed networks (`stardist-env`, `models-env`, `cellpose4-env` next to `.venv`; made and removed by the tool,
+installed networks (`stardist-env`, `networks-env`, `cellpose4-env` next to `.venv`; made and removed by the tool,
 listed in `<work>/junctions.txt` until removed), copies the example images to a fresh folder, films the window
 headless at 1920 × 1080 (Edge, Chrome DevTools screencast; `--headed` to watch), and assembles. About 3-4
 minutes for the pilot. On failure `<work>/build/<name>/failed.png` shows the window.

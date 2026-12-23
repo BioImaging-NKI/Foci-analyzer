@@ -6,7 +6,7 @@ It needs only the standard library and uv. Without --networks and with a termina
 
 Everything goes into one folder (--target): the program environment (.venv), the window (electron/<version>:
 Electron, fetched from its releases on GitHub and checked), the network environments
-(models-env: PyTorch networks; cellpose4-env: Cellpose 4, which cannot live next to Cellpose 3; stardist-env:
+(networks-env, models-env up to 2.0.0b28: PyTorch networks; cellpose4-env: Cellpose 4, which cannot live next to Cellpose 3; stardist-env:
 StarDist, which needs TensorFlow), the Python versions and the
 download cache. Removing that folder removes the program. The program finds the network environments next
 to its own; environments of the user are written to program.json in the user's Foci Analyzer folder.
@@ -200,6 +200,7 @@ def nvidia() -> bool:
 def python_in(path: str) -> str:
     """The python of an environment folder (conda: python.exe; venv: Scripts/python.exe or bin/python), or `path`
     itself (a python, or empty)."""
+    path = versions.moved(path) if path else path  # renamed since (an installation of before 2.0.0b29)
     p = Path(path)
     if path and p.is_dir():
         for rel in ("python.exe", "Scripts/python.exe", ".venv/Scripts/python.exe", "bin/python", ".venv/bin/python"):
@@ -684,10 +685,10 @@ def finish_update(target: Path, ok: bool) -> None:
 def change_env(args, target: Path, env: dict) -> None:
     """--upgrade ENV: the newest networks (of the same major version) and PyTorch, checked afterwards; when they
     do not work, the versions from before come back. --back ENV: the versions of the setup again."""
-    name = args.upgrade or args.back
+    name = versions.env_name(args.upgrade or args.back)
     if name not in versions.ENVS:
         raise SystemExit(f"no such environment: {name} (one of {', '.join(versions.ENVS)})")
-    envdir, spec, full = target / name, versions.ENVS[name], {**os.environ, **env}
+    envdir, spec, full = versions.env_dir(target, name), versions.ENVS[name], {**os.environ, **env}
     for broken in versions.clean_broken(envdir):
         say(f"Removed the broken record {broken} (an earlier installation stopped halfway)")
     what = versions.upgrade_of(envdir)
@@ -772,6 +773,8 @@ def main(argv: list[str] | None = None) -> None:
     target.mkdir(parents=True, exist_ok=True)
     LOG = None if args.window_only else target / "install.log"
     PROGRESS = Progress(Path(args.progress) if args.progress else None)
+    if not args.window_only and not args.update and (moved := versions.migrate(target)):
+        say(moved)
     own = {}
     for item in args.own:
         name, _, path = item.partition("=")
@@ -788,7 +791,8 @@ def main(argv: list[str] | None = None) -> None:
            "UV_PYTHON_PREFERENCE": "only-managed"}
     if args.check_upgrades:
         card = None if args.device == "cpu" else versions.gpu()
-        plans = [versions.plan(args.uv, target / name, {**os.environ, **env}, cpu=args.device == "cpu", card=card)
+        plans = [versions.plan(args.uv, versions.env_dir(target, name), {**os.environ, **env}, cpu=args.device == "cpu",
+                               card=card)
                  for name in versions.ENVS]
         print(json.dumps({"envs": [x for x in plans if x], "gpu": card and card["name"]}))
         return
@@ -865,7 +869,8 @@ def main(argv: list[str] | None = None) -> None:
         for name in versions.clean_broken(envdir):
             say(f"  Removed the broken record {name} (an earlier installation stopped halfway)")
         there = versions.installed(py, ["torch", "torchvision"])
-        others = [target / n for n, s in versions.ENVS.items() if s["torch"] and n != envdir.name]
+        others = [versions.env_dir(target, n) for n, s in versions.ENVS.items()
+                  if s["torch"] and n != versions.env_name(envdir.name)]
         if "torch" in there and "torchvision" in there:  # another network next to those there: their PyTorch stays
             reqs = [f"torch=={there['torch']}", f"torchvision=={there['torchvision']}", *specs]
             index = versions.index_args(versions.tag_of(there["torch"]))
@@ -896,7 +901,7 @@ def main(argv: list[str] | None = None) -> None:
                  "the NVIDIA graphics card" if gpu else "the CPU processor (no NVIDIA graphics card found)")
         next_step(f"PyTorch networks ({', '.join(torch_nets)}), running on {where}; this takes a while",
                   "PyTorch and " + ", ".join(n.capitalize() for n in torch_nets))
-        torch_env(target / "models-env", [pkg for n in torch_nets for pkg in PACKAGES[n]], torch_nets)
+        torch_env(versions.env_dir(target, versions.NETWORKS_ENV), [pkg for n in torch_nets for pkg in PACKAGES[n]], torch_nets)
 
     if "cellpose4" in wanted:
         next_step("Cellpose 4 (its own environment); this takes a while", "Cellpose 4")

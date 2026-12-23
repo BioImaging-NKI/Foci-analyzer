@@ -1,6 +1,6 @@
 """The neural networks, in a process of their own.
 
-This file runs with the Python of the models environment (`python -u model_worker.py`) and must not import
+This file runs with the Python of the networks environment (`python -u model_worker.py`) and must not import
 foci_analyzer: that environment only has numpy and the networks. It reads one JSON request per line from
 stdin ({"op", "in", "out", "params"}; arrays travel as .npz files, or on Windows through shared memory: "shared")
 and answers with one JSON line. Models stay

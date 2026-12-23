@@ -20,7 +20,7 @@ from . import models
 _PYTHONS = (("python.exe", "Scripts/python.exe", ".venv/Scripts/python.exe", "venv/Scripts/python.exe")
             if sys.platform == "win32" else ("bin/python", ".venv/bin/python", "venv/bin/python"))
 # the environments a Foci Analyzer installation holds (installer/install.py)
-INSTALL_ENVS = ("models-env", "stardist-env", "cellpose4-env")
+INSTALL_ENVS = (models.NETWORKS_ENV, models.OLD_NETWORKS_ENV, "stardist-env", "cellpose4-env")
 APP_FOLDERS = ("FociAnalyzer", "Foci Analyzer", "Foci-Analyzer")
 CONDA_ROOTS = (".conda", "miniconda3", "anaconda3", "miniforge3", "mambaforge", "Miniconda3", "Anaconda3", "micromamba")
 

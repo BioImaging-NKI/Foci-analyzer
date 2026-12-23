@@ -304,7 +304,7 @@ class App:
     @staticmethod
     def _installer() -> tuple[str, str, str] | None:
         """(uv, install.py, the program folder) when networks can be installed from the window."""
-        target = Path(sys.prefix).parent  # the folder that holds .venv, models-env, ...
+        target = Path(sys.prefix).parent  # the folder that holds .venv, networks-env, ...
         exe = "uv.exe" if sys.platform == "win32" else "uv"
         uv = next((str(p) for p in (target / "bin" / exe,) if p.is_file()), None) or shutil.which("uv")
         script = next((p for p in (target / "program" / "installer" / "install.py",

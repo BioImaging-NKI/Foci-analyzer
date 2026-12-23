@@ -1,7 +1,7 @@
 """Richardson-Lucy deconvolution: one implementation for numpy (scipy.fft) and for PyTorch (graphics card).
 
 This file stands alone (numpy, and scipy or torch): foci_analyzer.deconvolution imports it, and so does
-model_worker.py, which runs in the models environment and cannot import foci_analyzer.
+model_worker.py, which runs in the networks environment and cannot import foci_analyzer.
 
 - Scaled heavy ball acceleration as in DeconWolf (Wernersson et al., Nat Methods 2024): α = (k - 1) / (k + 2).
 - Free boundaries: the object is estimated on a domain larger than the image (image + PSF - 1), so light from
@@ -230,7 +230,7 @@ def noise_model(y: np.ndarray) -> tuple[float, float]:
     m = m.ravel()
     qs = np.quantile(m, np.linspace(0.01, 0.99, 41))
     xs, vs = [], []
-    for lo, hi in zip(qs[:-1], qs[1:]):  # noqa: RUF007 (pairwise: not in every Python of a models environment)
+    for lo, hi in zip(qs[:-1], qs[1:]):  # noqa: RUF007 (pairwise: not in every Python of a networks environment)
         sel = (m >= lo) & (m < hi)
         if sel.sum() > 500:
             rr = r[sel]

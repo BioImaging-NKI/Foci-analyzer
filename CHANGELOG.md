@@ -43,6 +43,9 @@ below), and for deconvolution with a *Sample medium* other than the immersion.
 - **About 4 GB less on the disk with Cellpose 4**: it now uses the same PyTorch as the other networks, stored once,
   when that PyTorch works with it. This applies to new installations of Cellpose 4: to free the space in an existing
   one, delete the folder `cellpose4-env` in the program folder and install Cellpose 4 again with the setup.
+- **The folder of the networks is now called `networks-env`** (was `models-env`) in the program folder. Foci Analyzer
+  renames it by itself when it starts after the update, and a Python of your own chosen in that folder under
+  Preferences is still found. Results do not change.
 - **Setup**: all networks are ticked, Cellpose 4 too. Untick one to use a network already installed in an environment
   of your own (the next page), also one the setup found on this computer.
 

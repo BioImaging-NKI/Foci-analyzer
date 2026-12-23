@@ -5,7 +5,7 @@ objective, for widefield, or for a confocal microscope (excitation PSF × emissi
 It is integrated over the camera pixel. When the sample medium has another refractive index than the immersion
 (Sample medium), the spherical aberration this gives at the depth of the middle of the stack is added (the phase of
 Gibson and Lanni, with a coverslip that matches the immersion), and the PSF is centered on its brightest plane. Richardson-Lucy (deconvolution_core.py) runs on the graphics card in the
-models environment when there is one, else on the CPU processor.
+networks environment when there is one, else on the CPU processor.
 
 The choices below come from the benchmark in tools/decon_benchmark (simulated nuclei with texture, and real
 widefield and confocal stacks):
@@ -304,7 +304,7 @@ def deconvolve(img: np.ndarray, kernel: np.ndarray, iterations: int, engine: str
                stop=None, progress=None) -> tuple[np.ndarray, str]:
     """The deconvolved image (Z, Y, X; float32) and where it ran ("graphics card (cuda)", "CPU processor", ...).
 
-    engine: "auto" (the models environment when it has PyTorch, else numpy), "torch" or "numpy". stop: asked
+    engine: "auto" (the networks environment when it has PyTorch, else numpy), "torch" or "numpy". stop: asked
     during the computation; True stops it (stages.Canceled). progress(done, total, text): after every iteration. Cancel in the window also ends the models process:
     that stops the computation on the graphics card, and is not a reason to start again on the CPU processor. A crash
     of that process is: PyTorch 2.15 for the CPU processor sometimes crashes in its Fourier transform on Windows."""
@@ -324,7 +324,7 @@ def deconvolve(img: np.ndarray, kernel: np.ndarray, iterations: int, engine: str
                 raise Canceled("stopped") from None
             if engine == "torch":
                 raise
-            print(f"deconvolution in the models environment failed, now on the CPU processor: {e}", file=sys.stderr)
+            print(f"deconvolution in the networks environment failed, now on the CPU processor: {e}", file=sys.stderr)
     try:
         out = core.deconvolve(img, kernel, iterations, bg, core.NumpyBackend(), NUMPY_MAX_VOXELS, progress, stop)
     except core.Canceled:
@@ -392,7 +392,7 @@ def _best_iterations(part: np.ndarray, kernel: np.ndarray, py: str, stop, progre
                 raise Canceled("stopped") from None
             if "noise" in str(e) or "too few pixels" in str(e):
                 raise
-            print(f"the estimate in the models environment failed, now on the CPU processor: {e}", file=sys.stderr)
+            print(f"the estimate in the networks environment failed, now on the CPU processor: {e}", file=sys.stderr)
     try:
         r = core.best_iterations(part, kernel, core.NumpyBackend(), 200, 30, stop=stop,
                                  tick=progress and (lambda it: progress(it, 200, f"iteration {it}")))

@@ -3,7 +3,8 @@
 The networks run in a worker process with its own Python (`model_worker.py`), so their heavy packages stay
 out of the environment of the window and an existing environment can be used. Which Python:
 the setting 'Python of the models', else the environment variable FOCI_ANALYZER_MODELS_PYTHON, else the
-`models-env` next to the environment of Foci Analyzer, else this Python when it has PyTorch.
+`networks-env` next to the environment of Foci Analyzer (`models-env` up to 2.0.0b28: renamed when the program
+starts, `migrate_env`), else this Python when it has PyTorch.
 """
 
 from __future__ import annotations
@@ -160,16 +161,46 @@ def catalog() -> dict:
     return {"models": models, "docs": DOCS}
 
 
+# The environment of the PyTorch networks next to the program's; called models-env up to 2.0.0b28
+NETWORKS_ENV, OLD_NETWORKS_ENV = "networks-env", "models-env"
+
+
+def migrate_env() -> str:
+    """When the program starts (no network runs yet): renames models-env next to the program's environment to
+    networks-env; what happened, '' when there was nothing to do. When it fails (a file in use, for example by a
+    second Foci Analyzer) the old name stays in use."""
+    root = Path(sys.prefix).parent
+    old, new = root / OLD_NETWORKS_ENV, root / NETWORKS_ENV
+    if not old.exists() or new.exists():
+        return ""
+    try:
+        old.rename(new)
+    except OSError as e:
+        return f"{OLD_NETWORKS_ENV} stays under its old name ({e})"
+    return f"{old} is now called {NETWORKS_ENV}"
+
+
+def _moved(path: str) -> str:
+    """A Python in the networks environment of an installation under its old name, when only the new name is there
+    (a setting made before the rename)."""
+    p = Path(path)
+    if OLD_NETWORKS_ENV not in p.parts or p.exists():
+        return path
+    i = p.parts.index(OLD_NETWORKS_ENV)
+    new = Path(*p.parts[:i], NETWORKS_ENV, *p.parts[i + 1:])
+    return str(new) if new.exists() else path
+
+
 def set_pythons(python: str = "", per_network: dict | None = None) -> None:
     _pythons.clear()
-    _pythons["all"] = str(python or "").strip().strip('"')
+    _pythons["all"] = _moved(str(python or "").strip().strip('"'))
     for name, path in (per_network or {}).items():
         if name in NETWORKS and str(path or "").strip():
-            _pythons[name] = str(path).strip().strip('"')
+            _pythons[name] = _moved(str(path).strip().strip('"'))
 
 
 def python_for(op: str = "") -> str:
-    """The Python that runs this network: its own, the general one, or the models environment."""
+    """The Python that runs this network: its own, the general one, or the networks environment."""
     if op in ("stardist", "cellpose4") and not _pythons.get(op):  # its own environment goes before the general one
         own = default_python(op)
         if f"{op}-env" in own:
@@ -179,7 +210,7 @@ def python_for(op: str = "") -> str:
         if py and _major(_versions_in(py).get("cellpose")) >= 4:
             return py
     if op == "deconvolve":
-        # Any PyTorch will do: that of the models environment installed with Foci Analyzer, or of a network with
+        # Any PyTorch will do: that of the networks environment installed with Foci Analyzer, or of a network with
         # another environment (Preferences, for example the shared one of a server). The first one built for the
         # graphics card, else the first one there is.
         general = _pythons.get("all") or default_python(op)
@@ -199,7 +230,7 @@ def default_python(op: str = "") -> str:
     env = os.environ.get("FOCI_ANALYZER_MODELS_PYTHON")
     if env and Path(env).is_file():
         return env
-    for folder in ([f"{op}-env"] if op in ("stardist", "cellpose4") else []) + ["models-env"]:
+    for folder in ([f"{op}-env"] if op in ("stardist", "cellpose4") else []) + [NETWORKS_ENV, OLD_NETWORKS_ENV]:
         for sub in ("Scripts/python.exe", "bin/python"):
             p = Path(sys.prefix).parent / folder / sub
             if p.is_file():
@@ -359,7 +390,7 @@ def clean_old(days: float = 1.0) -> None:
 
 def _friendly(error: str, op: str) -> str:
     if "ModuleNotFoundError" in error or "No module named" in error:
-        return f"{op} is not installed in the models environment ({error.split(':')[-1].strip()})"
+        return f"{op} is not installed in the networks environment ({error.split(':')[-1].strip()})"
     if "dinov3" in error:
         return ("CellposeDINO needs the dinov3 package of Meta in the Cellpose 4 environment, which is not installed with "
                 "Foci Analyzer: pip install git+https://github.com/facebookresearch/dinov3 (in that environment)")

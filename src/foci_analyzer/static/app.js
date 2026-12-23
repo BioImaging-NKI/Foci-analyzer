@@ -2595,7 +2595,7 @@ function upgradesBox(p) {
     el("td", {}, Object.keys(e.upgrade).length ? el("button", { textContent: "Upgrade", disabled: busy,
       title: "Download and install the newer versions (a few GB); the versions from before come back if the networks fail",
       onclick: async () => {
-        const shared = e.env === "models-env" ? "\n\nCellpose 3, InstanSeg, Spotiflow and Trackastra share this environment: all of them get the newer PyTorch." : "";
+        const shared = ["networks-env", "models-env"].includes(e.env) ? "\n\nCellpose 3, InstanSeg, Spotiflow and Trackastra share this environment: all of them get the newer PyTorch." : "";
         if (await ask(`Upgrade ${e.label} to ${pkgList(e.upgrade)}?${shared}\n\nResults can differ slightly with other versions.`, { ok: "Upgrade" }))
           installNetwork(e.env, e.label, { action: "upgrade", env: e.env });
       } }) : "",

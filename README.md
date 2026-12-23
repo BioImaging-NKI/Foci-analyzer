@@ -82,7 +82,7 @@ Installers: `installer/install.py` does the work on every system; `installer/bui
 Windows setup (needs Inno Setup 6). The GitHub workflow `build` tests on Windows, Linux and macOS, and
 builds and tries the installers when run by hand or for a version tag.
 
-The networks live in separate environments next to the program environment: `models-env` (PyTorch: Cellpose,
+The networks live in separate environments next to the program environment: `networks-env` (PyTorch: Cellpose,
 InstanSeg, Spotiflow, Trackastra) and `stardist-env` (TensorFlow 2.15: StarDist). Another Python can be given
 on the Preferences page, or with `FOCI_ANALYZER_MODELS_PYTHON`. To check an installation:
 `<install folder>/.venv/Scripts/python.exe installer/check.py` (on macOS and Linux `.venv/bin/python`) runs

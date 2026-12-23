@@ -48,7 +48,7 @@ def test_torchvision_belongs_to_torch():
 def test_the_pytorch_of_the_other_environment(tmp_path, monkeypatch):
     """A second PyTorch environment takes the PyTorch of the first (one copy on disk), only of the same kind and
     only when it goes with its networks."""
-    other = tmp_path / "models-env"
+    other = tmp_path / "networks-env"
     versions.python_of(other).parent.mkdir(parents=True)
     versions.python_of(other).write_text("")
     there = {"torch": "2.9.1+cu128", "torchvision": "0.24.1+cu128"}
@@ -71,3 +71,52 @@ def test_build_of_an_installed_torch():
         assert versions.tag_of("2.6.0+cu124") == "cu124" and versions.tag_of("2.6.0") == "cpu"
     assert versions.cuda_of("cu128") == (12, 8) and versions.cuda_of("cu130") == (13, 0) and versions.cuda_of("cpu") is None
     assert versions.frozen("torch==2.6.0+cu124\ncellpose==4.2.1.1\n") == {"torch": "2.6.0+cu124", "cellpose": "4.2.1.1"}
+
+
+def test_the_networks_environment_gets_its_new_name(tmp_path, monkeypatch):
+    """models-env (up to 2.0.0b28) becomes networks-env; where that fails, the old name stays in use, and paths in
+    the settings to the old name are followed to the new one."""
+    old = tmp_path / "models-env"
+    versions.python_of(old).parent.mkdir(parents=True)
+    versions.python_of(old).write_text("")
+    assert versions.env_dir(tmp_path, "networks-env") == old  # not renamed (yet): the old name
+    assert versions.env_dir(tmp_path, "models-env") == old
+    assert versions.ENVS[versions.env_name(old.name)]["torch"]
+    py_old = str(versions.python_of(old))
+    assert versions.moved(py_old) == py_old
+    assert "now called networks-env" in versions.migrate(tmp_path)
+    new = tmp_path / "networks-env"
+    assert not old.exists() and versions.python_of(new).is_file()
+    assert versions.env_dir(tmp_path, "networks-env") == versions.env_dir(tmp_path, "models-env") == new
+    assert versions.moved(py_old) == str(versions.python_of(new))
+    assert versions.migrate(tmp_path) == ""  # once
+    old.mkdir()  # both there (should not happen): nothing is moved, the new one is used
+    assert versions.migrate(tmp_path) == "" and versions.env_dir(tmp_path, "networks-env") == new
+
+    def fail(self, target):
+        raise OSError("in use")
+    other = tmp_path / "other"
+    (other / "models-env").mkdir(parents=True)
+    monkeypatch.setattr(Path, "rename", fail)
+    assert "stays under its old name" in versions.migrate(other)
+    assert versions.env_dir(other, "networks-env") == other / "models-env"
+
+
+def test_the_program_renames_the_networks_environment(tmp_path, monkeypatch):
+    from foci_analyzer import models
+    prefix = tmp_path / ".venv"
+    prefix.mkdir()
+    old = tmp_path / "models-env" / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
+    old.parent.mkdir(parents=True)
+    old.write_text("")
+    monkeypatch.setattr(sys, "prefix", str(prefix))
+    monkeypatch.delenv("FOCI_ANALYZER_MODELS_PYTHON", raising=False)
+    assert models.default_python() == str(old)  # not renamed (yet): still found
+    assert "now called networks-env" in models.migrate_env()
+    new = tmp_path / "networks-env" / old.relative_to(tmp_path / "models-env")
+    assert models.default_python() == str(new) and models.migrate_env() == ""
+    models.set_pythons("", {"cellpose": str(old)})  # a setting made before the rename
+    try:
+        assert models._pythons["cellpose"] == str(new)
+    finally:
+        models.set_pythons()

@@ -26,7 +26,7 @@ def test_python_in_a_folder(tmp_path):
 
 
 def test_networks_of_an_environment(tmp_path):
-    py = _env(tmp_path / "models-env", {"cellpose": "3.1.1.3", "instanseg-torch": "0.1.2", "spotiflow": "0.6.5"}, conda=False)
+    py = _env(tmp_path / "networks-env", {"cellpose": "3.1.1.3", "instanseg-torch": "0.1.2", "spotiflow": "0.6.5"}, conda=False)
     assert envs.networks_of(py) == {"cellpose": "3.1.1.3", "instanseg": "0.1.2", "spotiflow": "0.6.5"}
     py4 = _env(tmp_path / "cellpose4-env", {"cellpose": "4.0.6"}, conda=False)
     assert envs.networks_of(py4) == {"cellpose4": "4.0.6"}
@@ -35,12 +35,12 @@ def test_networks_of_an_environment(tmp_path):
 def test_search_in_a_folder_of_environments(tmp_path):
     """A Foci Analyzer folder (or any folder of environments): its environments with networks."""
     app = tmp_path / "FociAnalyzer"
-    _env(app / "models-env", {"cellpose": "3.1.1", "trackastra": "0.5.6"}, conda=False)
+    _env(app / "networks-env", {"cellpose": "3.1.1", "trackastra": "0.5.6"}, conda=False)
     _env(app / "stardist-env", {"stardist": "0.9.2"}, conda=False)
     _env(app / "empty-env", {}, conda=False)
     found = envs.search(str(app))
     assert {Path(f["folder"]).name: f["networks"] for f in found} == {
-        "models-env": {"cellpose": "3.1.1", "trackastra": "0.5.6"}, "stardist-env": {"stardist": "0.9.2"}}
+        "networks-env": {"cellpose": "3.1.1", "trackastra": "0.5.6"}, "stardist-env": {"stardist": "0.9.2"}}
     assert all(f["where"] == "your folder" for f in found)
 
 
