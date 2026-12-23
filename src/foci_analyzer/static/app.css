@@ -457,6 +457,8 @@ button.chip.on { background: color-mix(in srgb, var(--accent) 22%, var(--panel))
 .thumb.pale .pic canvas { opacity: .62; }
 .thumb.out .pic canvas { opacity: .3; filter: grayscale(1); }
 .thumb.chosen .pic { outline: 3px solid #ffd400; }
+.thumb .pic.drop-before { box-shadow: inset 5px 0 0 var(--accent); }
+.thumb .pic.drop-after { box-shadow: inset -5px 0 0 var(--accent); }
 .thumb .badge { position: absolute; top: 6px; left: 6px; padding: 1px 8px; border-radius: 999px; font-size: 12px; background: #000a; }
 .thumb .badge.st-done { color: #7fe0a8; } .thumb .badge.st-other, .thumb .badge.st-new, .thumb .badge.st-out { color: #c3c9d3; }
 .thumb .badge.st-changed { color: #f2c46d; } .thumb .badge.st-failed { color: #ff9b9b; } .thumb .badge.st-viewed { color: #8ccaff; }

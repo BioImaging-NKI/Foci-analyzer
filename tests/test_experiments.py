@@ -208,3 +208,17 @@ def test_images_removed_from_a_folder_stay_out(tmp_path):
     again = experiment.conditions_from_dicts([vars(c) for c in conds])
     assert again[0].removed == [removed]
     assert [i.name for i in experiment.scan(experiment.conditions_from_dicts([{"name": "c", "folders": [str(tmp_path)]}]))[0]] == ["a", "b"]
+
+
+def test_the_order_chosen_is_kept(tmp_path):
+    """Pictures dragged to another place: the condition keeps their order; images that came since go after them."""
+    import numpy as np
+    import tifffile
+
+    from foci_analyzer import experiment
+    for name in ("a", "b", "c"):
+        tifffile.imwrite(tmp_path / f"{name}.tif", np.zeros((8, 8), np.uint16))
+    order = [str(tmp_path / "c.tif"), str(tmp_path / "a.tif")]
+    conds = experiment.conditions_from_dicts([{"name": "x", "folders": [str(tmp_path)], "order": order}])
+    assert [i.name for i in experiment.scan(conds)[0]] == ["c", "a", "b"]
+    assert experiment.conditions_from_dicts([vars(c) for c in conds])[0].order == order

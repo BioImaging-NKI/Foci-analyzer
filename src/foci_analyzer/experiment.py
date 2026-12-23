@@ -16,6 +16,7 @@ class Condition:
     pattern: str = "*"  # file-name pattern, without the extension
     recursive: bool = False
     removed: list[str] = field(default_factory=list)  # ids of images in its folders taken out of the experiment
+    order: list[str] = field(default_factory=list)  # ids of its images in the order chosen (dragged); new ones after them
 
 
 @dataclass
@@ -42,7 +43,8 @@ def conditions_from_dicts(items: list[dict]) -> list[Condition]:
         seen.add(name)
         folders = [str(f).strip().strip('"') for f in d.get("folders", []) if str(f).strip()]
         removed = [str(i) for i in d.get("removed") or []]
-        out.append(Condition(name, folders, str(d.get("pattern") or "*"), bool(d.get("recursive", False)), removed))
+        order = [str(i) for i in d.get("order") or []]
+        out.append(Condition(name, folders, str(d.get("pattern") or "*"), bool(d.get("recursive", False)), removed, order))
     return out
 
 
@@ -61,6 +63,7 @@ def scan(conditions: list[Condition]) -> tuple[list[ImageEntry], list[str]]:
     """The images of all conditions, and remarks about folders that could not be used."""
     images, remarks, seen = [], [], {}
     for cond in conditions:
+        start = len(images)
         for folder in cond.folders:
             root = Path(folder)
             if root.is_file():
@@ -93,4 +96,8 @@ def scan(conditions: list[Condition]) -> tuple[list[ImageEntry], list[str]]:
                         continue
                     images.append(ImageEntry(str(p), f"{p.stem} · {s}" if many else p.stem, cond.name, str(p.parent),
                                              i, f"{p}::{i}" if many else str(p)))
+        if cond.order:  # the order chosen; images that came since keep their place after those
+            rank, last = {i: n for n, i in enumerate(cond.order)}, len(cond.order)
+            mine = sorted(enumerate(images[start:]), key=lambda ne: (rank.get(ne[1].id, last), ne[0]))
+            images[start:] = [e for _, e in mine]
     return images, remarks

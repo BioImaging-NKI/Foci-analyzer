@@ -268,15 +268,46 @@ $("remove-images").onclick = async () => {
 };
 $("take-in").onclick = () => leaveOut(false);
 
+// Dragging a picture to another place in its condition: the order is kept with the experiment (Condition.order) and
+// used everywhere (the pictures, the list, Previous and Next, the analysis and its tables)
+let dragged = null;
+async function moveImage(id, target, after) {
+  const im = S.images.find((x) => x.id === id), c = S.conditions.find((x) => x.name === im.condition);
+  const ids = S.images.filter((x) => x.condition === c.name).map((x) => x.id).filter((x) => x !== id);
+  ids.splice(ids.indexOf(target) + (after ? 1 : 0), 0, id);
+  c.order = ids;
+  const rest = S.images.filter((x) => x.condition !== c.name), byId = new Map(S.images.map((x) => [x.id, x]));
+  const first = S.images.findIndex((x) => x.condition === c.name);
+  S.images = [...rest.slice(0, first), ...ids.map((x) => byId.get(x)), ...rest.slice(first)];
+  renderImages();  /* at once; then kept with the experiment */
+  try { Object.assign(S, await (await api("/api/experiment", { conditions: S.conditions, output: $("output").value })).json()); renderImages(); }
+  catch (e) { status(e.message, true); }
+}
+
 // A picture: the image (or the part with the most cells), its state, a box to select it; a time-lapse shows ▶
 // and goes through its frames under the mouse.
 function thumbCard(im, i, st) {
   const cv = el("canvas", { width: 224, height: 224, class: "thumb-pic" });
-  const pic = el("div", { class: "pic loading", "data-id": im.id, onclick: () => { showPage("analyze"); openImage(im.id); } }, cv,
+  const pic = el("div", { class: "pic loading", "data-id": im.id, onclick: () => { showPage("analyze"); openImage(im.id); },
+    draggable: "true", ondragstart: (e) => { dragged = im; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/x-fa-image", im.id); },
+    ondragend: () => { dragged = null; },
+    ondragover: (e) => {
+      if (!dragged || dragged.condition !== im.condition || dragged.id === im.id) return;
+      e.preventDefault(); e.dataTransfer.dropEffect = "move";
+      const r = pic.getBoundingClientRect(), after = e.clientX > r.left + r.width / 2;
+      pic.classList.toggle("drop-after", after); pic.classList.toggle("drop-before", !after);
+    },
+    ondragleave: () => pic.classList.remove("drop-before", "drop-after"),
+    ondrop: (e) => {
+      const after = pic.classList.contains("drop-after");
+      pic.classList.remove("drop-before", "drop-after");
+      if (!dragged || dragged.condition !== im.condition || dragged.id === im.id) return;
+      e.preventDefault(); e.stopPropagation(); moveImage(dragged.id, im.id, after);
+    } }, cv,
     el("span", { class: `badge st-${st.key}`, textContent: `${STATE[st.key].mark} ${st.key === "done" || st.key === "other" ? `${st.cells ?? 0} cells` : STATE[st.key].text}` }),
     el("input", { type: "checkbox", class: "thumb-check", checked: chosen.has(im.id), title: "Select this image (Shift+click: a range)", onclick: (e) => { e.stopPropagation(); choose(e, i); } }));
   pic.cv = cv;
-  pic.title = `${im.name}\n${stateTitle(st)}`;
+  pic.title = `${im.name}\n${stateTitle(st)}\nDrag to put it elsewhere in its condition`;
   const foci = Object.values(st.foci || {});
   return el("div", { class: "thumb" + (chosen.has(im.id) ? " chosen" : "") + (st.key === "out" ? " out" : "") + (st.key === "new" || st.key === "changed" ? " pale" : "") },
     pic, el("div", { class: "cap", title: im.path }, el("span", { class: "name", textContent: im.name }), foci.length && st.key !== "out" ? el("span", { class: "muted", textContent: ` · ${foci[0]}` , title: "Mean number of foci per cell" }) : ""),
@@ -462,7 +493,7 @@ async function scan() {
     return true;
   } catch (e) { status(e.message, true); return false; }
 }
-$("add-condition").onclick = () => { S.conditions.push({ name: `Condition ${S.conditions.length + 1}`, folders: [], pattern: "*", recursive: false, removed: [] }); renderConditions(); };
+$("add-condition").onclick = () => { S.conditions.push({ name: `Condition ${S.conditions.length + 1}`, folders: [], pattern: "*", recursive: false, removed: [], order: [] }); renderConditions(); };
 $("scan").onclick = scan;
 $("clear-all").onclick = async () => {
   if (!S.conditions.length) return;

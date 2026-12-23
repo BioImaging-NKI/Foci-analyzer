@@ -51,6 +51,8 @@ below), and for deconvolution with a *Sample medium* other than the immersion.
   An update no longer asks about the desktop shortcut: it keeps the one there is, and makes none when there is none.
 - **Less on the disk after an upgrade of the networks**: the setup, the update and Upgrade remove from the download
   cache what no network uses any more, such as the PyTorch of before (often 4 to 8 GB). Results do not change.
+- **Change the order of the images**: drag a picture to another place in its condition (Experiment page). The
+  experiment keeps the order; the list, the viewer and the tables follow it. Results do not change.
 - **Remove images from the experiment**: select them and press **Remove** (Experiment page). An image added as a file
   leaves its condition; one found in a folder is listed as removed under that condition, with **Put back**. The
   files stay on the disk. Results do not change.
