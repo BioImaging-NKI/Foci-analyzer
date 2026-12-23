@@ -2499,7 +2499,8 @@ async function loadProgram(change) {
           el("td", { class: n.error ? "bad" : "", textContent: device(n) }), el("td", { textContent: framework(n) }),
           el("td", { class: "path", textContent: n.python, title: n.python + (n.python_version ? `\nPython ${n.python_version}` : "") }),
           el("td", { class: "own" }, el("div", {}, inputs[n.name] = el("input", { type: "text", value: p.pythons[n.name] || "", placeholder: "installed with Foci Analyzer", "aria-label": `Environment for ${n.name}`,
-            onchange: apply }), browse(inputs[n.name]))))))),
+            onchange: apply }), browse(inputs[n.name]), p.pythons[n.name] ? el("button", { class: "browse", textContent: "Installed",
+              title: "Use the one installed with Foci Analyzer again instead of this Python", onclick: () => { inputs[n.name].value = ""; apply(); } }) : "")))))),
       upgradesBox(p),
       el("pre", { id: "program-log", hidden: !(p.install.running || p.install.ok === false) || !p.install.lines.length, textContent: p.install.lines.join("\n") }),
       envFinder(p, inputs, apply));

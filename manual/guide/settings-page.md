@@ -19,7 +19,7 @@ Opening the page asks the networks themselves, which takes a few seconds.
   Cellpose installation or another Foci Analyzer: give the folder of the environment (**Browse…**, or type
   or paste it), and press Enter. Foci Analyzer finds the Python in it (`python.exe` or
   `Scripts\python.exe` on Windows, `bin/python` on macOS and Linux); giving the Python itself works too.
-  Empty: the environment installed with Foci Analyzer. To take several networks from one environment at
+  Empty: the environment installed with Foci Analyzer; **Installed** empties it. To take several networks from one environment at
   once, use **Find environments** or **Look in a folder…** (below) and press **Use**.
 - **Newer versions**: for the environments installed with Foci Analyzer, the page looks (once per start,
   or again with **Look again**) for newer versions: of the same Cellpose (3 stays 3, 4 stays 4), of
