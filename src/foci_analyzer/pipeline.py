@@ -23,7 +23,7 @@ from scipy import ndimage as ndi
 
 from . import analysis as an
 from . import deconvolution, keep, models
-from .config import Settings, prepare_key, used
+from .config import Settings, image_key, prepare_key, used
 from .io import ImageInfo
 from .stages import StageCache, stage_key
 
@@ -208,7 +208,9 @@ def view_signatures(s: Settings) -> dict:
     def sig(*parts):
         return json.dumps(parts, sort_keys=True, default=str)
     g = asdict(s.foci_general)
-    cells = sig(segmentation_key(s), asdict(s.image))
+    if medium_key(s.foci_general):  # the sample medium only when it is used
+        g["deconvolve"] = [g["deconvolve"], *medium_key(s.foci_general)]
+    cells = sig(segmentation_key(s), image_key(s.image))
     dec, filt = {}, {}
     for fc in s.foci:
         dec[fc.channel] = sig(prepare_key(s.image), {k: g[k] for k in DECON_GENERAL}, fc.channel, fc.emission,
@@ -221,13 +223,35 @@ def view_signatures(s: Settings) -> dict:
     return {"cells": cells, "deconvolved": dec, "filtered": filt}
 
 
+def medium_key(general) -> list:
+    """The Sample medium settings that are used (none for 'same as immersion'), for keys: those made before the
+    setting existed still hold."""
+    if deconvolution.sample_index(general) == 0:
+        return []
+    return [general.medium, general.medium_index if general.medium == "other" else 0, general.coverslip_distance]
+
+
 def cell_channels(s: Settings) -> list[int]:
     """The channels the nuclei or cells are found in (1-based)."""
     return list(dict.fromkeys(c for c in (s.image.cell_channel, s.image.nuclei_channel) if c))
 
 
+def entered_z(info: ImageInfo, s: Settings) -> float | None:
+    """The Z spacing of the Image settings when this image uses it: a stack with a pixel size but without a Z spacing
+    in its file."""
+    z = s.image.z_spacing
+    return z if z > 0 and info.slices > 1 and info.unit == "µm" and (info.z_spacing is None or info.z_entered) else None
+
+
+def calibrated(info: ImageInfo, s: Settings) -> ImageInfo:
+    """The image information with the Z spacing of the Image settings filled in when the file has none."""
+    z = entered_z(info, s)
+    return replace(info, z_spacing=z, z_entered=True) if z and (z, True) != (info.z_spacing, info.z_entered) else info
+
+
 def _prepare(data: np.ndarray, info: ImageInfo, s: Settings):
     """Channels (C, Z, Y, X) after removing the border and binning, with the calibration that then holds."""
+    info = calibrated(info, s)
     b, n = s.image.crop_border, s.image.xy_binning
     if b and min(data.shape[-2:]) > 2 * b + 8:
         data = data[..., b:-b, b:-b]
@@ -315,14 +339,18 @@ def _segment(data: np.ndarray, cal: an.Calibration, s: Settings, name: str,
     return labels, notes
 
 
-def decon_id(channel: int, optics, its: int) -> str:
-    return json.dumps({"ch": channel, "optics": asdict(optics), "it": its}, sort_keys=True, default=str)
+def decon_id(channel: int, optics, its: int, info: ImageInfo | None = None) -> str:
+    """What a deconvolution of a channel depends on (also on disk, see keep.py); a Z spacing entered in the Image
+    settings too (one in the file belongs to the image itself)."""
+    z = {"z": info.z_spacing} if info is not None and info.z_entered else {}
+    return json.dumps({"ch": channel, "optics": deconvolution.optics_key(optics), "it": its} | z, sort_keys=True, default=str)
 
 
 def wanted_deconvolutions(info: ImageInfo, s: Settings) -> list[tuple[str, int, bool]]:
     """What an analysis with these settings deconvolves: per channel the decon_id, the channel, and whether it is for
     the foci (else only for finding the nuclei or cells)."""
     general = s.foci_general
+    info = calibrated(info, s)
     px = (info.pixel_size or 1.0) * s.image.xy_binning
     cal = an.Calibration(px, info.z_spacing or px, info.unit)  # as _prepare gives
     wanted = [(fc.channel, True, fc) for fc in s.foci] if general.deconvolve else []
@@ -335,9 +363,51 @@ def wanted_deconvolutions(info: ImageInfo, s: Settings) -> list[tuple[str, int, 
             continue
         its = CELL_ITERATIONS[optics.modality] if not foci else deconvolution.iterations_for(
             optics.modality, general.dimension, fc.iterations or general.iterations, cal.pixel_size)
-        did = decon_id(ch, optics, its)
+        did = decon_id(ch, optics, its, info)
         out.setdefault(did, (did, ch, foci))
     return list(out.values())
+
+
+def deconvolution_rows(info: ImageInfo, s: Settings, r: FrameResult | None = None) -> list[dict]:
+    """How the channels of an image are deconvolved with these settings, one row per channel, for the table
+    deconvolution.tsv: the optics as used (from the settings, the file or estimated: `estimated` says which), the
+    sampling and the iterations; with the result `r` of a frame also where it ran. Channels that cannot be
+    deconvolved get a row that says why."""
+    general = s.foci_general
+    info = calibrated(info, s)
+    px = (info.pixel_size or 1.0) * s.image.xy_binning
+    cal = an.Calibration(px, info.z_spacing or px, info.unit)
+    wanted = [(fc.channel, "foci", fc) for fc in s.foci] if general.deconvolve else []
+    if deconvolves_cells(s):
+        what = "cells" if s.image.cell_channel else "nuclei"
+        wanted += [(ch, what, SimpleNamespace(channel=ch, emission=0.0, iterations=0)) for ch in cell_channels(s)]
+    rows, seen = [], set()
+    for ch, purpose, fc in wanted:
+        if ch > info.channels or (ch, purpose) in seen:
+            continue
+        seen.add((ch, purpose))
+        optics, notes = deconvolution.resolve(info, cal, general, fc)
+        row = {"channel": ch, "for": purpose}
+        if optics is None:
+            rows.append(row | {"not_deconvolved": "; ".join(notes).replace("no deconvolution: ", "")})
+            continue
+        its = CELL_ITERATIONS[optics.modality] if purpose != "foci" else deconvolution.iterations_for(
+            optics.modality, general.dimension, fc.iterations or general.iterations, cal.pixel_size)
+        did = decon_id(ch, optics, its, info)
+        where = (r.decon.get(did) or (None, ""))[1] if r is not None else ""
+        rows.append(row | {
+            "microscope": optics.modality, "NA": optics.NA, "immersion_index": optics.immersion_index,
+            "sample_index": optics.sample_index if optics.mismatched else optics.immersion_index,
+            "psf_depth_um": optics.depth if optics.mismatched else 0.0,
+            "emission_nm": round(optics.emission * 1000, 1),
+            "excitation_nm": round((optics.excitation or optics.emission - 0.03) * 1000, 1) if optics.modality == "confocal" else "",
+            "pinhole_AU": optics.pinhole if optics.modality == "confocal" else "",
+            "pixel_size_um": round(cal.pixel_size, 5), "z_spacing_um": round(cal.z_spacing, 5),
+            "z_spacing_from": "Image settings" if info.z_entered else "file",
+            "iterations": its, "method": "Richardson-Lucy", "psf_model": "Richards-Wolf" + (
+                " with Gibson-Lanni aberration" if optics.mismatched else ""),
+            "ran_on": where, "estimated": "; ".join(notes), "decon_id": did})
+    return rows
 
 
 def kept_deconvolutions(data: np.ndarray, info: ImageInfo, s: Settings, look_only: bool = False,
@@ -392,15 +462,15 @@ def _look_at(channel: int, raw: np.ndarray, dstack: np.ndarray, key: str, method
 
 
 def _decon_key(k_prep: str, ch: int, optics, its: int) -> str:
-    return stage_key("deconvolve", {"ch": ch, "optics": asdict(optics), "it": its}, k_prep)
+    return stage_key("deconvolve", {"ch": ch, "optics": deconvolution.optics_key(optics), "it": its}, k_prep)
 
 
 def _decon_stage(cache: StageCache, k_prep: str, data: np.ndarray, cal: an.Calibration, ch: int, optics, its: int,
-                 step: tuple[int, int], known: dict | None = None) -> tuple[str, np.ndarray, str]:
+                 step: tuple[int, int], known: dict | None = None, info: ImageInfo | None = None) -> tuple[str, np.ndarray, str]:
     """Channel `ch` deconvolved (a stage: the key, the stack, where it ran): from `known` (cut from a larger part),
     kept on disk from before, or computed (and kept when that took a while). One stage for the same channel,
     optics and iterations, whether it is for the foci or for the nuclei."""
-    did = decon_id(ch, optics, its)
+    did = decon_id(ch, optics, its, info)
 
     def run_decon():
         if known and did in known:
@@ -418,7 +488,7 @@ def _decon_stage(cache: StageCache, k_prep: str, data: np.ndarray, cal: an.Calib
             keep.put(name, *out)
         return out
 
-    k_dec, (dstack, where) = cache.run("deconvolve", {"ch": ch, "optics": asdict(optics), "it": its}, (k_prep,),
+    k_dec, (dstack, where) = cache.run("deconvolve", {"ch": ch, "optics": deconvolution.optics_key(optics), "it": its}, (k_prep,),
                                        run_decon, f"Deconvolving channel {ch}", step)
     return k_dec, dstack, where
 
@@ -466,7 +536,11 @@ def auto_projection(s: Settings, info: ImageInfo) -> tuple[str, str]:
 
 
 def for_image(s: Settings, info: ImageInfo) -> Settings:
-    """The settings with the automatic projection to segment filled in for this image."""
+    """The settings as they hold for this image: the automatic projection to segment filled in, and the Z spacing of
+    the Image settings left out when the image does not use it (its file gives one, or it is a single plane), so that
+    changing it does not analyze such images again."""
+    if s.image.z_spacing and not entered_z(info, s):
+        s = replace(s, image=replace(s.image, z_spacing=0.0))
     if s.segmentation.projection != "automatic":
         return s
     how = auto_projection(s, info)[0] if info.slices > 1 else "max projection"
@@ -497,7 +571,7 @@ def segmentation_key(s: Settings) -> dict:
         del out["projection"]
     if deconvolves_cells(s):
         g = s.foci_general
-        out["optics"] = [g.microscope, g.numerical_aperture, g.immersion]
+        out["optics"] = [g.microscope, g.numerical_aperture, g.immersion, *medium_key(g)]
         out["iterations"] = CELL_ITERATIONS  # another number in a later version: segmented again
     return out
 
@@ -546,11 +620,11 @@ def _deconvolved_for_cells(cache: StageCache, k_prep: str, data: np.ndarray, inf
                            + "; ".join(notes).replace("no deconvolution: ", ""))
             continue
         its = CELL_ITERATIONS[optics.modality]
-        did = decon_id(ch, optics, its)
+        did = decon_id(ch, optics, its, info)
         if only_if_there and not (known and did in known) and not cache.has(_decon_key(k_prep, ch, optics, its)) \
                 and not keep.has(keep.key(data[ch - 1], did)):
             continue
-        k_dec, dstack, where = _decon_stage(cache, k_prep, data, cal, ch, optics, its, step, known)
+        k_dec, dstack, where = _decon_stage(cache, k_prep, data, cal, ch, optics, its, step, known, info)
         found[did] = (dstack, where)
         replaced[ch - 1], keys[ch] = dstack, k_dec
         views.append(_look_at(ch, data[ch - 1], dstack, k_dec))
@@ -580,8 +654,8 @@ def _deconvolved(cache: StageCache, k_prep: str, data: np.ndarray, info: ImageIn
     its = deconvolution.iterations_for(optics.modality, general.dimension, fc.iterations or general.iterations,
                                        cal.pixel_size)
 
-    did = decon_id(fc.channel, optics, its)
-    k_dec, dstack, where = _decon_stage(cache, k_prep, data, cal, fc.channel, optics, its, step, known)
+    did = decon_id(fc.channel, optics, its, info)
+    k_dec, dstack, where = _decon_stage(cache, k_prep, data, cal, fc.channel, optics, its, step, known, info)
     if found is not None:
         found[did] = (dstack, where)
     remarks.append(f"channel {fc.channel} deconvolved: {optics.describe()}, {its} iterations, on the "
@@ -603,6 +677,7 @@ def analyze_frame(cache: StageCache, image_key: str, data: np.ndarray, info: Ima
     image_key, and the rows and columns of this part in them): the filtered images are cut from them when they are still in the
     cache, instead of filtering again after zooming in."""
     asked, s = s, for_image(s, info)
+    info = calibrated(info, s)
     remarks: list[str] = []
     found: dict = {}
     views: list[ChannelResult] = []
@@ -613,7 +688,9 @@ def analyze_frame(cache: StageCache, image_key: str, data: np.ndarray, info: Ima
     if info.unit != "µm":
         remarks.append("no pixel size in the file: the sizes in µm in the settings are read as pixels")
     if info.slices > 1 and info.z_spacing is None and info.unit == "µm":
-        remarks.append("no Z spacing in the file: taken equal to the pixel size")
+        remarks.append("no Z spacing in the file: taken equal to the pixel size; enter it under Image, Z spacing")
+    elif info.z_entered:
+        remarks.append(f"no Z spacing in the file: {info.z_spacing:g} µm from the Image settings")
     if s.segmentation.dimension == "3D" and info.slices > 1 and s.foci_general.dimension != "3D":
         # cells in 3D and foci on a projection do not fit together: a projected focus has no slice to be in
         s = replace(s, foci_general=replace(s.foci_general, dimension="3D"))

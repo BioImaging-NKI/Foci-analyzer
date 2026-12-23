@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import threading
 from pathlib import Path
 
 import numpy as np
@@ -458,3 +459,45 @@ def write_imagej(path: Path, data: np.ndarray, info, frames: dict[int, FrameResu
     else:
         files.replace(tmp, path)
     return len(rois)
+
+
+def _psf_optics(row: dict):
+    from . import deconvolution
+    return deconvolution.Optics(row["microscope"], row["NA"], row["immersion_index"], row["emission_nm"] / 1000,
+                                (row["excitation_nm"] or 0) / 1000 if row["microscope"] == "confocal" else 0.0,
+                                row["pinhole_AU"] or 1.0 if row["microscope"] == "confocal" else 1.0,
+                                row["sample_index"] if row["psf_depth_um"] else 0.0, row["psf_depth_um"])
+
+
+def save_psfs(folder: Path, rows: list[dict], slices: int) -> str | None:
+    """The PSFs the channels of one image were deconvolved with (rows of pipeline.deconvolution_rows), as one ImageJ
+    TIFF with a channel per PSF in `folder`, with their parameters in the image info; returns its file name. Images
+    with the same PSFs share the file: usually one for an experiment."""
+    from . import deconvolution
+    rows = [r for r in rows if "decon_id" in r]
+    if not rows:
+        return None
+    px, z = rows[0]["pixel_size_um"], rows[0]["z_spacing_um"]
+    chans = {}  # one per channel and optics (a channel deconvolved for the nuclei and the foci alike: once)
+    for r in sorted(rows, key=lambda r: r["channel"]):
+        o = _psf_optics(r)
+        chans.setdefault(json.dumps([r["channel"], deconvolution.optics_key(o)], sort_keys=True), (r, o))
+    ident = json.dumps([list(chans), px, z, slices])
+    numbers = "-".join(str(r["channel"]) for r, _ in chans.values())
+    name = f"PSF ch{numbers} {hashlib.sha1(ident.encode()).hexdigest()[:6]}.tif"
+    path = Path(folder) / name
+    if not path.is_file():
+        kernel = np.stack([deconvolution.psf(o, px, z, slices) for _, o in chans.values()], axis=1)  # Z, C, Y, X
+        skip = ("decon_id", "ran_on", "estimated", "for", "psf_file")
+        info = "\n\n".join(f"[PSF channel {i + 1}: channel {r['channel']} of the image]\n"
+                            + "\n".join(f"{k} = {v}" for k, v in r.items() if k not in skip)
+                            + f"\nPSF of Foci Analyzer: {o.describe()}" for i, (r, o) in enumerate(chans.values()))
+        info += f"\n\nslices of the image = {slices}"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(path.name + f".{threading.get_ident()}.tmp")
+        tifffile.imwrite(tmp, kernel, imagej=True, resolution=(1 / px, 1 / px),
+                         metadata={"axes": "ZCYX", "spacing": z, "unit": "micron", "Info": info,
+                                   "Labels": [f"ch{r['channel']} {r['emission_nm']:.0f} nm" for r, _ in chans.values()]
+                                   * kernel.shape[0]})
+        files.replace(tmp, path)
+    return name

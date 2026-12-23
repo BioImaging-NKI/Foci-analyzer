@@ -7,7 +7,7 @@ unit) is all the window needs to draw the form, so a new setting is added in one
 from __future__ import annotations
 
 import tomllib
-from dataclasses import MISSING, dataclass, field, fields
+from dataclasses import MISSING, asdict, dataclass, field, fields
 from pathlib import Path
 from typing import Any
 
@@ -19,7 +19,7 @@ def opt(default: Any, label: str, help: str = "", *, advanced: bool = False, cho
         slider: bool = False, when: dict | None = None, off_when: dict | None = None, off_note: str = "", catalog: bool = False,
         range_of: str | None = None, zero: str | None = None, group: str | None = None, link: str | None = None,
         slider_max: tuple[float, float] | None = None, log: bool = False, stack: bool = False,
-        names: dict | None = None):
+        names: dict | None = None, missing: str | None = None):
     """A setting with what the window needs to show it. `help` is the context help (the ? in the form).
 
     `when` names settings of the same group and the values for which this one is shown; `off_when` those for
@@ -37,11 +37,13 @@ def opt(default: Any, label: str, help: str = "", *, advanced: bool = False, cho
     meta = {"label": label, "help": help, "advanced": advanced, "choices": choices, "min": min, "max": max,
             "step": step, "unit": unit, "slider": slider, "when": when, "off_when": off_when, "off_note": off_note,
             "catalog": catalog, "range_of": range_of, "zero": zero, "group": group, "link": link,
-            "slider_max": slider_max, "log": log, "stack": stack, "names": names}
+            "slider_max": slider_max, "log": log, "stack": stack, "names": names, "missing": missing}
     return field(default=default, metadata=meta)
 
 
 EDF_NAME = {"extended depth of focus": "EDF projection"}
+# Sample media with their refractive index in the name (deconvolution.SAMPLE_MEDIA has the numbers)
+MEDIA = ['water or culture medium (1.33)', 'Fluoromount-G (1.40)', 'SlowFade Diamond (1.42)', 'Vectashield (1.45)', 'ProLong Gold (1.46)', 'ProLong Diamond (1.47)', 'Vectashield Vibrance (1.47)', 'glycerol (1.47)', 'Mowiol (1.49)', 'ProLong Glass (1.52)', 'SlowFade Glass (1.52)']
 
 
 @dataclass
@@ -53,6 +55,11 @@ class ImageSettings:
                             "set, cells are segmented instead of nuclei and foci are counted per cell. "
                             "Empty (none, 0): no cell channel. With neither channel the whole image is treated as one cell.", min=0,
                             zero="none")
+    z_spacing: float = opt(0.0, "Z spacing", "The distance between the slices of a stack, for files that do not "
+                           "give it (often a TIFF saved by Fiji); only shown for those. It is needed for deconvolution "
+                           "and for sizes and distances in 3D. Images whose file gives the Z spacing keep their own. "
+                           "Empty: equal to the pixel size.", min=0, step=0.05, unit="µm", zero="pixel size",
+                           missing="z_spacing")
     xy_binning: int = opt(1, "XY binning", "Average n × n pixels before the analysis. Use it for images "
                           "sampled much finer than the foci size; it reduces noise and time.", advanced=True,
                           min=1)
@@ -201,6 +208,22 @@ class FociGeneralSettings:
                          "file': as the file says, or estimated from the numerical aperture.", advanced=True,
                          choices=["from file", "oil", "silicone", "glycerol", "water", "air"],
                          when={"deconvolve": [True]}, group="Deconvolution")
+    medium: str = opt("same as immersion", "Sample medium", "What the cells are in, for the PSF. When its refractive "
+                      "index differs from that of the immersion (oil 1.518), the light is bent at the coverslip: the "
+                      "PSF gets longer and lopsided in Z, the more so the deeper in the sample. The PSF is then made "
+                      "for the middle of the stack. Most important for an oil objective on living cells in water, "
+                      "less for mounting media close to oil. The numbers are the refractive indices after curing; "
+                      "ProLong and Mowiol have a lower one before. 'other': enter it.",
+                      choices=["same as immersion", *MEDIA, "other"], advanced=True,
+                      when={"deconvolve": [True]}, group="Deconvolution")
+    medium_index: float = opt(1.46, "Refractive index of the medium", "For Sample medium 'other'.", advanced=True,
+                              min=1.0, max=1.7, step=0.01, when={"deconvolve": [True], "medium": ["other"]},
+                              group="Deconvolution")
+    coverslip_distance: float = opt(0.0, "Coverslip to first slice", "How far above the coverslip the stack starts, "
+                                    "for a Sample medium other than the immersion: 0 for cells on the coverslip; more for "
+                                    "an organoid or tissue that lies higher. The first slice is taken to be the one "
+                                    "nearest to the coverslip.", advanced=True, min=0, step=1, unit="µm",
+                                    when={"deconvolve": [True], "medium": [*MEDIA, "other"]}, group="Deconvolution")
 
 
 @dataclass
@@ -385,7 +408,6 @@ def from_dict(data: dict) -> Settings:
 
 
 def to_dict(s: Settings) -> dict:
-    from dataclasses import asdict
     return asdict(s)
 
 
@@ -412,5 +434,21 @@ def used(group) -> dict:
 
 
 def prepare_key(image) -> dict:
-    """What preparing an image depends on (Image settings): not the nuclei and cell channel."""
-    return {"crop_border": image.crop_border, "xy_binning": image.xy_binning}
+    """What preparing an image depends on (Image settings): not the nuclei and cell channel. The Z spacing only when
+    it is used (see pipeline.for_image), so that the keys of before it existed still hold."""
+    return {"crop_border": image.crop_border, "xy_binning": image.xy_binning} | (
+        {"z_spacing": image.z_spacing} if image.z_spacing else {})
+
+
+def image_key(image) -> dict:
+    """The Image settings for keys and fingerprints: the Z spacing only when it is used, so that what was kept before
+    it existed (segmentations, stopped analyses) is still found."""
+    out = asdict(image)
+    if not out["z_spacing"]:
+        del out["z_spacing"]
+    return out
+
+
+def settings_key(s: Settings) -> dict:
+    """All settings for fingerprints, with the Image settings as image_key gives them."""
+    return to_dict(s) | {"image": image_key(s.image)}

@@ -277,3 +277,29 @@ def test_estimate_zoomed_in_uses_enough_nuclei(tmp_path, monkeypatch):
     ask["path"] = image
     app3.preview({"path": image, "settings": s, "box": [0, 0, 40, 40]})
     assert app3.estimate(ask)["part"] is True and 1 <= len(np.unique(seen[-1][1])) - 1 < n
+
+
+def test_z_spacing_entered_for_files_without_one():
+    """The Z spacing of the Image settings is for stacks whose file has none; images with their own are not analyzed
+    again when it changes, and the keys of before the setting existed still hold."""
+    from dataclasses import replace
+
+    from foci_analyzer.deconvolution import Optics
+    data, info, _ = synthetic()
+    s = settings()
+    assert "z_spacing" not in config.prepare_key(s.image) and "z_spacing" not in config.image_key(s.image)
+    cache = StageCache()
+    pipeline.analyze_frame(cache, "k", data, info, s)
+    cache.computed.clear()
+    s.image.z_spacing = 0.7
+    r = pipeline.analyze_frame(cache, "k", data, info, s)
+    assert cache.computed == [] and r.cal.z_spacing == info.z_spacing
+    bare = replace(info, z_spacing=None)
+    r = pipeline.analyze_frame(cache, "b", data, bare, s)
+    assert r.cal.z_spacing == 0.7 and any("0.7 µm from the Image settings" in x for x in r.remarks)
+    optics = Optics("widefield", 1.4, 1.518, 0.52)
+    assert pipeline.decon_id(2, optics, 20, pipeline.calibrated(bare, s)) != pipeline.decon_id(2, optics, 20, info)
+    assert pipeline.decon_id(2, optics, 20, info) == pipeline.decon_id(2, optics, 20)  # kept deconvolutions still found
+    s.image.z_spacing = 0.0
+    r = pipeline.analyze_frame(cache, "b", data, bare, s)
+    assert r.cal.z_spacing == r.cal.pixel_size and any("enter it under Image" in x for x in r.remarks)

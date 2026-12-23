@@ -21,6 +21,8 @@ Some things to know:
 
 - **Nuclei channel** and **Cell channel**: with a cell channel (cytoplasm or membrane), whole cells are
   segmented and foci are counted per cell; otherwise per nucleus.
+- **Z spacing** (Image) only appears for a stack whose file does not give the distance between its slices: see
+  [Stacks without a Z spacing](experiment.md#stacks-without-a-z-spacing).
 - **Model**: the pretrained model of the network, from a list. Models of a network that is not installed
   are grayed out. *Own model…* at the bottom of the list takes a model you trained yourself, with
   **Browse…**. The **?** links to the documentation of the models. See [Models](../reference/models.md).

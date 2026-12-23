@@ -19,7 +19,7 @@ import time
 import urllib.parse
 from collections import OrderedDict
 from contextlib import contextmanager
-from dataclasses import asdict, replace
+from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
 from pathlib import Path
@@ -972,7 +972,7 @@ class App:
             x0, y0, x1, y1 = max(0, x0), max(0, y0), min(im.info.width, x1), min(im.info.height, y1)
             if x1 - x0 < 32 or y1 - y0 < 32:
                 raise ApiError("the visible part of the image is too small to analyze")
-        seg_key = (image_id, t, json.dumps(pipeline.finding_key(settings) | asdict(settings.image), sort_keys=True,
+        seg_key = (image_id, t, json.dumps(pipeline.finding_key(settings) | config.image_key(settings.image), sort_keys=True,
                                            default=str))
         known, (x0, y0), by = self._known_cells(seg_key, x0, y0, x1, y1, im.info, settings)
         if known is None and not deconvolve_only and self._kept_cells(image_id, t, seg_key, im.info, settings):
@@ -1429,7 +1429,7 @@ class App:
         base = self._context(image_id, t, r, "cells", {})
         if base is None and not pipeline.deconvolves_cells(s):  # segmented as a whole before, perhaps by Analyze all images
             f = pipeline.for_image(s, info)
-            key = (image_id, t, json.dumps(pipeline.finding_key(f) | asdict(f.image), sort_keys=True, default=str))
+            key = (image_id, t, json.dumps(pipeline.finding_key(f) | config.image_key(f.image), sort_keys=True, default=str))
             self._kept_cells(image_id, t, key, info, f)
             if self._known_cells(key, 0, 0, info.width, info.height, info, f)[0] is not None:
                 base = self.frame(image_id, t, segment_only=True, show=False)
@@ -1471,7 +1471,7 @@ class App:
         prepared, cal, _ = pipeline._prepare(im.data[min(t, im.info.frames - 1)], im.info, s)
         channels, notes, coarse = [], [], None
         for fc in s.foci:
-            optics, why = deconvolution.resolve(im.info, cal, s.foci_general, fc)
+            optics, why = deconvolution.resolve(pipeline.calibrated(im.info, s), cal, s.foci_general, fc)
             if optics is None:
                 notes.append(f"channel {fc.channel}: " + "; ".join(why))
                 continue
@@ -2048,6 +2048,7 @@ class App:
                 found.setdefault("has no pixel size: the sizes in µm in the settings are read as pixels",
                                  []).append(e.name)
             if s.foci_general.deconvolve:
+                info = pipeline.calibrated(info, s)
                 px = (info.pixel_size or 1.0) * s.image.xy_binning
                 cal = an.Calibration(px, info.z_spacing or px, info.unit)
                 for fc in s.foci:

@@ -855,9 +855,14 @@ function rangeControl(f, g, group, sectionKey, index) {
     el("div", { class: "control" }, a, el("span", { class: "unit", textContent: "–" }), b, f.unit ? el("span", { class: "unit", textContent: f.unit }) : null),
     el("div", { class: "dual" }, el("div", { class: "track" }), fill, lo, hi));
 }
+// the Z spacing of the image: from the file, else as entered in the Image settings (0: not known)
+function zSpacing(i = V.info) {
+  return i?.z_spacing || (i?.slices > 1 && i?.unit === "µm" && S.settings.image?.z_spacing) || 0;
+}
 function fieldsOf(section, group, index) {
   const shown = section.fields.filter((f) => (!f.when || Object.entries(f.when).every(([k, values]) => values.includes(group[k])))
     && !(f.stack && V.info && V.info.slices === 1)  /* a choice for stacks only */
+    && !(f.missing && !(V.info && V.info.slices > 1 && V.info.unit === "µm" && !V.info[f.missing]))  /* e.g. Z spacing: when the file has none */
     && (f.group !== "Deconvolution" || S.settings.foci_general?.deconvolve));  // e.g. the emission of a foci channel
   const upper = (f) => shown.find((g) => g.range_of === f.key);  // f is the lower end of a range that is shown
   const one = (f) => (upper(f) ? rangeControl(f, upper(f), group, section.key, index) : control(f, group, section.key, index));
@@ -1052,6 +1057,7 @@ async function openImage(id, analyze = false) {
     wrap.classList.remove("reading");
     play(false); leaveImage(); V.filtered = "";
     for (const b of $("filter-mode").children) b.classList.toggle("on", b.dataset.f === "raw");
+    const shape = formShape(V.info);
     Object.assign(V, { id, info, z: Math.floor(info.slices / 2), t: 0, other: null, preview: null, cand: [], slots: {}, lastDim: "", lastOn: "", wantView: null, polys: {}, polysPrev: {}, sel: 0, selPt: null });
     V.multi.clear(); noTracks();
     const top = info.dtype === "uint8" ? 255 : 65535;
@@ -1073,11 +1079,14 @@ async function openImage(id, analyze = false) {
     $("part").checked = offered && info.width * info.height * info.slices >= LARGE;
     viewer.setImage(info.width, info.height); viewer.pixelSize = info.pixel_size; viewer.unit = info.unit;
     renderCellColor(); renderColorMode(); renderChannels(); syncMode(); syncLayers(); viewer.fit(); status("");
+    if (formShape(info) !== shape) renderSettings();
     previewInfo();
     if (analyze) runPreview();  // otherwise the user first checks the settings and presses Analysis preview,
     else await loadKnown(load);  // unless it was analyzed before (here, or by Analyze all images) with these settings
   } catch (e) { if (load === V.load) wrap.classList.remove("reading"); status(e.message, true); }
 }
+// what of the image decides which settings are shown: those for stacks only, and the Z spacing when the file has none
+function formShape(i) { return i ? `${i.slices > 1} ${i.slices > 1 && i.unit === "µm" && !i.z_spacing}` : ""; }
 function closeImage() {
   V.load++; $("canvas-wrap").classList.remove("reading"); Object.assign(V, { id: "", info: null, preview: null, cand: [], ch: [], slots: {}, polys: {}, polysPrev: {}, sel: 0, selPt: null });
   viewer.setImage(0, 0); $("viewer-empty").hidden = false; $("image-select").value = ""; tintSelect(); noTracks();
@@ -1422,7 +1431,7 @@ function imageFacts() {
   const size = `${i.width} × ${i.height} px` + (i.slices > 1 ? ` · ${i.slices} slices` : "") + ` · ${i.channels} ${i.channels === 1 ? "channel" : "channels"}`
     + (i.frames > 1 ? ` · ${i.frames} time points` : "");
   const px = !i.pixel_size || i.unit !== "µm" ? "not in the file" : `${n(i.pixel_size)} × ${n(i.pixel_size)} µm`
-    + (i.slices > 1 ? (i.z_spacing ? ` · Z ${n(i.z_spacing)} µm` : " · Z not in the file") : "");
+    + (i.slices > 1 ? (i.z_spacing ? ` · Z ${n(i.z_spacing)} µm` : zSpacing(i) ? ` · Z ${n(zSpacing(i))} µm (Image settings)` : " · Z not in the file") : "");
   const binned = S.settings.image.xy_binning > 1 && i.pixel_size ? ` (analyzed binned ${S.settings.image.xy_binning} × ${S.settings.image.xy_binning}: ${n(i.pixel_size * S.settings.image.xy_binning)} µm)` : "";
   return el("table", { class: "kv facts" },
     el("tr", {}, el("td", { textContent: "Size" }), el("td", { textContent: size })),
@@ -1765,7 +1774,7 @@ function syncMode() {
   $("t-wrap").hidden = !i || i.frames === 1; sizeThumbs();
   // the slice and its depth (from the first slice), or, in a projection, that all slices are in it
   $("z-label").textContent = !i ? "" : V.mode !== "slice" ? `all ${i.slices}`
-    : `${V.z + 1} / ${i.slices}` + (i.z_spacing ? ` · ${(V.z * i.z_spacing).toFixed(i.z_spacing < 1 ? 2 : 1)} ${i.unit}` : ""); $("t-label").textContent = i ? `${V.t + 1} / ${i.frames}` : "";
+    : `${V.z + 1} / ${i.slices}` + (zSpacing(i) ? ` · ${(V.z * zSpacing(i)).toFixed(zSpacing(i) < 1 ? 2 : 1)} ${i.unit}` : ""); $("t-label").textContent = i ? `${V.t + 1} / ${i.frames}` : "";
   syncViewButtons();
 }
 // Filtered and Deconvolved stay in their place, muted while that image is not there yet: a click computes it
@@ -2817,7 +2826,7 @@ const forResults = {
     if (V.id !== id) await openImage(id);
     if (frame) setT(frame - 1);
     if (typeof z === "number" && V.info.slices > 1) {  // a focus found in 3D: its slice (z is in µm)
-      V.mode = "slice"; setZ(Math.round(z / (V.info.z_spacing || V.info.pixel_size || 1)));
+      V.mode = "slice"; setZ(Math.round(z / (zSpacing() || V.info.pixel_size || 1)));
     }
     if (x !== undefined) viewer.centerOn(x, y, width);
     if (!V.preview) runPreview();  // after centring: of a large image only the part around the cell is analyzed

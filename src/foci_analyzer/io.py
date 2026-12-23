@@ -50,6 +50,7 @@ class ImageInfo:
     frame_interval: float | None = None  # seconds
     colors: list | None = None  # per channel the color the file gives it ("#rrggbb"), None for gray or unknown
     optics: dict | None = None  # the microscope as far as the file says; see `_optics` (for deconvolution)
+    z_entered: bool = False  # z_spacing is not from the file but from the Image settings (pipeline.calibrated)
 
     def to_dict(self) -> dict:
         return asdict(self)

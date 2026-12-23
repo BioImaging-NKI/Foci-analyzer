@@ -4,7 +4,8 @@ Every entry says whether results change.
 
 ## Unreleased
 
-Results do not change.
+Results do not change, except for stacks without a Z spacing in their file once you enter one (*Z spacing*,
+below), and for deconvolution with a *Sample medium* other than the immersion.
 
 - **Foci Analyzer has a window of its own** (Electron) instead of one of Edge, Chrome or your browser. The setup and the
   update download it (150 MB; 0.4 GB on the disk). It looks and works the same on every computer, has the icon of Foci
@@ -23,6 +24,17 @@ Results do not change.
 - The taskbar shows the progress of Analyze all images. The notice when it is done no longer needs permission.
 - **The size of every image on the Experiment page**: below each picture, and in the list, its width × height in
   pixels, its number of slices (z) and its number of time points (t); of a file with several images, of each image.
+- **Sample medium for deconvolution** (Foci, Advanced): what the cells are in, such as water, Vectashield or ProLong
+  Gold or Glass, or a refractive index. When it differs from the immersion, the PSF gets the spherical aberration
+  this gives at the middle of the stack, as in Huygens; *Coverslip to first slice* is for organoids or tissue that
+  lie higher. **Results change** only when you choose a medium; the default is *same as immersion*.
+- **What the deconvolution used is written down**: `deconvolution.tsv` in the results folder gives per image and
+  channel the optics, sampling and iterations as used, and which values were estimated. With *Also save images with
+  overlays* the PSFs go to the folder `images` as one TIFF with a channel per PSF (usually one file per experiment). Results do not change.
+- **Z spacing for stacks whose file has none** (often a TIFF saved by Fiji): the field *Z spacing* appears in the Image
+  settings for such a stack. With it, these stacks can be deconvolved, and sizes and distances in 3D are right; before,
+  the slices were taken one pixel size apart. **Results of these stacks change** once you enter it. Images whose file
+  gives a Z spacing keep their own and are not analyzed again.
 - **Delete a previous analysis**: **Delete…** on its card on the Results page removes it from the disk (its tables,
   settings and outlines), after a warning that this cannot be undone.
 - **Fixed**: a double click on a row of the table opens the cell in the viewer again.

@@ -7,7 +7,8 @@ part only*).
 ## 1. Preparation
 
 *Remove border* pixels are cut from every edge, and with *XY binning* n × n pixels are averaged. The pixel
-size and Z spacing come from the file; a stack without a Z spacing gets the pixel size, with a remark.
+size and Z spacing come from the file. A stack without a Z spacing gets the *Z spacing* of the Image settings, or,
+when that is empty, the pixel size, with a remark.
 
 ## 2. Nuclei or cells
 
@@ -44,7 +45,10 @@ of focus, which takes every pixel from the slice where it is sharpest):
    acceleration (as in DeconWolf; Wernersson et al., 2024), with free boundaries (light from outside the
    field of view and the stack is allowed for) and a constant background (the 1st percentile). The PSF is a
    vectorial (Richards-Wolf) widefield PSF, integrated over the pixel; for a confocal, the excitation PSF
-   times the emission PSF blurred by the pinhole. Widefield 40 iterations for a projection, 20 for 3D (40 with
+   times the emission PSF blurred by the pinhole. With a *Sample medium* other than the immersion, the spherical
+   aberration at the depth of the middle of the stack is added (the phase of Gibson and Lanni, with a coverslip
+   that matches the immersion; rays beyond the critical angle die out), and the PSF is centered on its brightest
+   plane, so the deconvolved stack is not shifted against the raw one. Widefield 40 iterations for a projection, 20 for 3D (40 with
    pixels of 0.11 µm or less); confocal 5; or *Iterations* (see [The number of
    iterations](#the-number-of-iterations)). With *Detect foci on image* `deconvolved` (the default), the (projected) deconvolved
    stack is the image of steps 1 to 5. With `deconvolved, raw heights`, the candidates are the local maxima of

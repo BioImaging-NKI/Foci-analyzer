@@ -11,12 +11,13 @@ a temporary name and renamed when complete, so an interrupted analysis never lea
 | `cells.tsv` | one row per nucleus or cell of every image and frame; see [Table columns](../reference/tables.md) |
 | `foci.tsv` | one row per focus |
 | `tracks.tsv` | a tracked time-lapse: one row per track (its frames, divisions and foci over time); see [Table columns](../reference/tables.md) |
+| `deconvolution.tsv` | with deconvolution: per image and channel how it was deconvolved; see [Deconvolution](#deconvolution) |
 | `settings.toml` | the settings of this analysis; **Load settings…** reads it back |
 | `run.json` | the name of the analysis, when it was started and last added to, with which version, its images (with what says whether each is still up to date) and the images that failed |
 | `experiment.json` | the experiment: its name, conditions and their folders, the images left out, the settings last used, and its images; **Open a results folder…** on the Experiment page opens it |
 | `removed_cells.tsv` | the cells removed by hand in the viewer, as clicked points (image, frame, x, y, z in pixels; z = −1 for a click in a projection) |
 | `labels/` | with **Also save label images**: per image `<condition>_<image>_cells.tif` and `<condition>_<image>_foci_ch<N>.tif` (T, Z, Y, X, 16-bit) |
-| `images/` | with **Also save images with overlays (Fiji)**, or **For Fiji**: the image as an ImageJ TIFF with the outlines as overlay, in a `.zip` that Fiji opens directly |
+| `images/` | with **Also save images with overlays (Fiji)**, or **For Fiji**: the image as an ImageJ TIFF with the outlines as overlay, in a `.zip` that Fiji opens directly; with deconvolution also the PSFs |
 | `pictures/` | **View** (PNG), **Full image** (RGB TIFF) and **Figure** (PNG and SVG) from the Save images section of the viewer |
 | `graph_<measure>.tsv` | **Save graph data** on the Results page |
 | `.viewer/` | the outlines and foci of the latest analysis, so the viewer can show an image without analyzing it again; can be deleted |
@@ -27,6 +28,27 @@ a temporary name and renamed when complete, so an interrupted analysis never lea
 
 The `.tsv` tables are tab-separated text. They open in Excel (double-click, or *Data → From Text*), in R
 with `read.delim("cells.tsv")` and in Python with `pandas.read_csv("cells.tsv", sep="\t")`.
+
+## Deconvolution
+
+`settings.toml` holds the settings as chosen, and these often say *from file* or *auto*. What was really used is in
+`deconvolution.tsv`, one row per image and deconvolved channel (`for`: the foci, or the nuclei or cells with
+*Deconvolve before segmenting*):
+
+- the optics: `microscope`, `NA`, `immersion_index`, `sample_index` and `psf_depth_um` (the depth the PSF is made
+  for, 0 without a sample medium), `emission_nm`, and for a confocal `excitation_nm` and `pinhole_AU`;
+- the sampling: `pixel_size_um` (after binning), `z_spacing_um` and `z_spacing_from` (the file, or *Z spacing* in the
+  Image settings);
+- `iterations`, `method`, `psf_model`, `ran_on` (graphics card or CPU processor) and `estimated`: what the file did
+  not say and was assumed or estimated;
+- `not_deconvolved`: why a channel could not be deconvolved, instead of the rest;
+- `psf_file`: with **Also save images with overlays (Fiji)**, the PSFs of the image as one ImageJ TIFF in `images`,
+  one channel per deconvolved channel (named like `PSF ch2-3 3fa1c2.tif`), with these numbers in its image info
+  (Fiji: *Image › Show Info*). Images with the same PSFs share one file, so an experiment usually has one, or one per
+  stack depth when its stacks have different numbers of slices. The PSF has the pixel size and Z spacing of the image
+  and about twice its number of slices.
+
+`run.json` also gives per image the Z spacing used and where it came from.
 
 ## Label images
 

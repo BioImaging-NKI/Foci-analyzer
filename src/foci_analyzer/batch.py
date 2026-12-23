@@ -125,7 +125,7 @@ def image_stamp(entry: ImageEntry, removed: pd.DataFrame) -> list[str]:
 def part_fingerprint(entry: ImageEntry, s: config.Settings, removed: pd.DataFrame, labels: bool, images) -> str:
     """What the tables of an image depend on: when it is the same, an earlier analysis of the image still holds."""
     mine = removed[removed["image"] == entry.id][curation.COLUMNS[1:]].astype(float).to_numpy().tolist()
-    return _fingerprint(config.to_dict(s), _file(entry), mine, bool(labels), images or False)
+    return _fingerprint(config.settings_key(s), _file(entry), mine, bool(labels), images or False)
 
 
 def segmentation_fingerprint(entry: ImageEntry, s: config.Settings, made: str = "") -> str | None:
@@ -137,7 +137,7 @@ def segmentation_fingerprint(entry: ImageEntry, s: config.Settings, made: str = 
         return None
     seg = (config.to_dict(s)["segmentation"] if made == "b18" else pipeline.segmentation_key(s) if made == "b26"
            else {"all sizes": pipeline.finding_key(s)})
-    return _fingerprint(config.to_dict(s)["image"], seg, _file(entry), _network(s))
+    return _fingerprint(config.image_key(s.image), seg, _file(entry), _network(s))
 
 
 def find_segmentation(folder: str | Path, entry: ImageEntry, s: config.Settings) -> tuple[list, list, str] | None:
@@ -253,6 +253,7 @@ def analyze_image(entry: ImageEntry, s: config.Settings, compute_lock: threading
     step("reading the image", 0.0, cache)  # then the stage being computed is shown (cache.now)
     data, info = read_image(entry.path, entry.series)
     s = pipeline.for_image(s, info)  # the automatic projection filled in
+    info = pipeline.calibrated(info, s)  # a Z spacing entered in the Image settings
     step("", 0.0)
     tracked = info.frames > 1 and s.timelapse.tracking != "off"
     share = 0.85 if tracked else 1.0  # of the time: the frames; the rest: tracking
@@ -331,13 +332,26 @@ def analyze_image(entry: ImageEntry, s: config.Settings, compute_lock: threading
             colors = export.default_colours(info.channels, s.image.nuclei_channel, s.image.cell_channel,
                                              info.colors if images != "fa" else None)
             export.write_imagej(Path(folder) / "images" / f"{base}.zip", data, info, dict(enumerate(results)), colors)
+    decon = pipeline.deconvolution_rows(info, s, results[0]) if results else []
+    if folder and images:
+        psf_file = export.save_psfs(Path(folder) / "images", decon, info.slices)
+        for row in decon:
+            if "decon_id" in row:
+                row["psf_file"] = psf_file
     meta = {"unit": info.unit, "pixel_size": r.cal.pixel_size, "frames": info.frames, "slices": info.slices,
             "frame_interval": info.frame_interval, "remark": remark}
+    if info.slices > 1:
+        meta["z_spacing"] = r.cal.z_spacing
+        meta["z_spacing_from"] = ("Image settings" if info.z_entered else "file" if info.z_spacing
+                                  else "not known: taken equal to the pixel size")
+    if decon:
+        meta["deconvolution"] = decon
     return cells, foci, meta
 
 
 EARLIER = "previous analyses"
-RUN_FILES = ("cells.tsv", "foci.tsv", "cells.csv", "foci.csv", "tracks.tsv", "tracks.csv", "settings.toml", "run.json", ".viewer")
+RUN_FILES = ("cells.tsv", "foci.tsv", "cells.csv", "foci.csv", "tracks.tsv", "tracks.csv", "deconvolution.tsv",
+             "settings.toml", "run.json", ".viewer")
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
 
@@ -537,6 +551,27 @@ class Results:
                          if isinstance(i, dict) and i.get("frame_interval")}
             tracks = timelapse.track_table(self.cells, intervals or None)
             _replace(folder / "tracks.tsv", lambda p: tracks.to_csv(p, sep="\t", index=False))
+        decon = deconvolution_table(self.meta, self.cells)
+        if len(decon):
+            _replace(folder / "deconvolution.tsv", lambda p: decon.to_csv(p, sep="\t", index=False))
+        elif (folder / "deconvolution.tsv").is_file():
+            (folder / "deconvolution.tsv").unlink(missing_ok=True)  # of an earlier analysis with deconvolution
+
+
+def deconvolution_table(meta: dict, cells: pd.DataFrame) -> pd.DataFrame:
+    """deconvolution.tsv: per image and channel how it was deconvolved (pipeline.deconvolution_rows, kept in
+    run.json), with the condition, image and folder of the image as in the cell table."""
+    where = {}
+    if len(cells) and {"path", "condition", "image", "folder"} <= set(cells.columns):
+        first = cells.drop_duplicates("path")
+        where = {p: (c, i, f) for p, c, i, f in zip(first["path"], first["condition"], first["image"], first["folder"], strict=True)}
+    rows = []
+    for image_id, m in (meta.get("images") or {}).items():
+        if isinstance(m, dict) and m.get("deconvolution"):
+            c, i, f = where.get(image_id, ("", Path(str(image_id)).name, ""))
+            rows += [{"condition": c, "image": i, "folder": f, **{k: v for k, v in r.items() if k != "decon_id"},
+                      "path": image_id} for r in m["deconvolution"]]
+    return pd.DataFrame(rows)
 
 
 def _merge(old: Results, ids: set, images: list[ImageEntry], experiment: list[ImageEntry] | None):

@@ -253,6 +253,17 @@ Foci Analyzer chooses everything else:
   wavelength from the channel color), and the remarks of the image name every estimate. When even the kind
   of microscope is unknown (plain TIFF), choose it under **Microscope**. The advanced settings
   *Numerical aperture*, *Immersion* and, per foci channel, *Emission wavelength* overrule the file.
+- **The sample medium**: the file does not say what the cells are in. When it differs from the immersion (an oil
+  objective on cells in water, or in a mounting medium such as ProLong Gold or Vectashield), choose it under
+  **Sample medium** (Advanced). The light is then bent at the coverslip, which makes the PSF longer and lopsided
+  in Z, the more so the deeper in the sample; the PSF is made for the middle of the stack. The list gives the
+  refractive index of common media after curing; *other* takes a number. For cells on the coverslip the stack is
+  taken to start at the coverslip (the first slice nearest to it); for an organoid or tissue higher up, set
+  *Coverslip to first slice*. On stacks of fixed cells in a medium of 1.45 (slices 1 µm apart) it brought the
+  result a little closer to that of Huygens with the same medium; it matters more for living cells in water.
+- **What was used** is written to `deconvolution.tsv` in the results folder, per image and channel, and with
+  **Also save images with overlays (Fiji)** the PSFs themselves go to the folder `images`; see
+  [The results folder](output-folder.md#deconvolution).
 - **The number of iterations**: widefield 40 for a projection and 20 for 3D (40 with pixels of 0.11 µm or less, a stack sampled finely enough
   to hold more detail), confocal 5. More iterations make
   the image sharper, but also turn noise and the texture of the nucleus into small spikes that pass the

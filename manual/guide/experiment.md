@@ -117,6 +117,14 @@ An image file without a pixel size is measured in pixels: the tables give sizes 
 the settings in µm (such as the foci size and the nucleus diameters) are read as pixels. The result of the
 preview says so. Set the pixel size in Fiji (*Image › Properties*) and save the image as TIFF to work in µm.
 
+## Stacks without a Z spacing
+
+Some files give the pixel size but not the distance between the slices of a stack: often a TIFF saved by Fiji
+after processing (deconvolution, cropping). The slices are then taken to be one pixel size apart, which makes
+sizes and distances in 3D wrong, and such a stack cannot be deconvolved. For these images, **Z spacing** appears
+in the Image settings: enter the step of the stack in µm. It holds for every image of the experiment whose file
+has no Z spacing; images whose file gives one keep their own. **Image info** in the viewer shows which one is used.
+
 ## The images and their state
 
 Below the conditions, every image of the experiment is shown as a small picture, per condition. **List** shows

@@ -2,7 +2,9 @@
 
 The point spread function (PSF) follows from the optics: the vectorial (Richards-Wolf) model of an aberration-free
 objective, for widefield, or for a confocal microscope (excitation PSF × emission PSF seen through the pinhole).
-It is integrated over the camera pixel. Richardson-Lucy (deconvolution_core.py) runs on the graphics card in the
+It is integrated over the camera pixel. When the sample medium has another refractive index than the immersion
+(Sample medium), the spherical aberration this gives at the depth of the middle of the stack is added (the phase of
+Gibson and Lanni, with a coverslip that matches the immersion), and the PSF is centered on its brightest plane. Richardson-Lucy (deconvolution_core.py) runs on the graphics card in the
 models environment when there is one, else on the CPU processor.
 
 The choices below come from the benchmark in tools/decon_benchmark (simulated nuclei with texture, and real
@@ -18,7 +20,7 @@ widefield and confocal stacks):
 from __future__ import annotations
 
 import sys
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from functools import lru_cache
 
 import numpy as np
@@ -41,10 +43,26 @@ class Optics:
     emission: float  # µm
     excitation: float = 0.0  # µm; confocal only (0: the emission wavelength - 0.03 µm)
     pinhole: float = 1.0  # Airy units; confocal only
+    sample_index: float = 0.0  # refractive index of the sample medium; 0: the same as the immersion
+    depth: float = 0.0  # µm from the coverslip to the middle of the stack (used with sample_index)
+
+    @property
+    def mismatched(self) -> bool:
+        return bool(self.sample_index) and abs(self.sample_index - self.immersion_index) > 1e-4
 
     def describe(self) -> str:
         s = f"{self.modality}, NA {self.NA:.2f}, n {self.immersion_index:.3f}, emission {self.emission * 1000:.0f} nm"
-        return s + (f", pinhole {self.pinhole:.2f} AU" if self.modality == "confocal" else "")
+        s += f", pinhole {self.pinhole:.2f} AU" if self.modality == "confocal" else ""
+        return s + (f", sample medium n {self.sample_index:.3f} at {self.depth:.1f} µm deep" if self.mismatched else "")
+
+
+def optics_key(optics: Optics) -> dict:
+    """The optics for keys (also of deconvolutions kept on disk): without the sample medium when it matches the
+    immersion, so that the keys of before it existed still hold."""
+    out = asdict(optics)
+    if not optics.mismatched:
+        del out["sample_index"], out["depth"]
+    return out
 
 
 FINE_PIXEL = 0.11  # µm: widefield stacks sampled this finely (about Nyquist at NA 1.4) get 40 iterations in 3D too
@@ -64,6 +82,18 @@ def iterations_for(modality: str, dimension: str, setting: int = 0, pixel_size: 
 
 # ---------------------------------------------------------------- the optics of a channel
 IMMERSION_INDEX = {"oil": 1.518, "silicone": 1.406, "glycerol": 1.47, "water": 1.333, "air": 1.0}
+# Sample media (Sample medium): refractive index; mounting media after curing, as their makers give it
+SAMPLE_MEDIA = {"water or culture medium (1.33)": 1.333, "Fluoromount-G (1.40)": 1.40,
+                "SlowFade Diamond (1.42)": 1.42, "Vectashield (1.45)": 1.45, "ProLong Gold (1.46)": 1.46,
+                "ProLong Diamond (1.47)": 1.47, "Vectashield Vibrance (1.47)": 1.47, "glycerol (1.47)": 1.47,
+                "Mowiol (1.49)": 1.49, "ProLong Glass (1.52)": 1.52, "SlowFade Glass (1.52)": 1.52}
+
+
+def sample_index(general) -> float:
+    """The refractive index of the sample medium of the settings; 0: the same as the immersion."""
+    if general.medium == "other":
+        return float(general.medium_index or 0.0)
+    return SAMPLE_MEDIA.get(general.medium, 0.0)
 
 
 def wavelength_of_color(color: str | None) -> float | None:
@@ -115,7 +145,7 @@ def resolve(info, cal, general, fc) -> tuple[Optics | None, list[str]]:
     if cal.unit != "µm":
         return None, ["no deconvolution: the file has no pixel size"]
     if info.z_spacing is None:
-        return None, ["no deconvolution: the file has no Z spacing"]
+        return None, ["no deconvolution: the file has no Z spacing; enter it under Image, Z spacing"]
     f = info.optics or {}
 
     def per_channel(key):
@@ -152,13 +182,23 @@ def resolve(info, cal, general, fc) -> tuple[Optics | None, list[str]]:
     pinhole = per_channel("pinhole") or 1.0
     if modality == "confocal" and not per_channel("pinhole"):
         notes.append("pinhole 1 Airy unit assumed")
-    return Optics(modality, float(NA), float(n), float(em) / 1000, float(ex) / 1000, float(pinhole)), notes
+    ns = sample_index(general)
+    depth = 0.0
+    if ns and abs(ns - n) > 1e-4:
+        depth = round(general.coverslip_distance + (info.slices - 1) / 2 * cal.z_spacing, 2)
+    else:
+        ns = 0.0
+    return Optics(modality, float(NA), float(n), float(em) / 1000, float(ex) / 1000, float(pinhole), float(ns),
+                  float(depth)), notes
 
 
 # ---------------------------------------------------------------- PSF
-def _radial_psf(r: np.ndarray, z: np.ndarray, NA: float, n: float, wavelength: float) -> np.ndarray:
+def _radial_psf(r: np.ndarray, z: np.ndarray, NA: float, n: float, wavelength: float, ns: float = 0.0,
+                depth: float = 0.0) -> np.ndarray:
     """Intensity of the vectorial PSF (unpolarized light; Richards and Wolf 1959) at distances r from the axis and
-    z from focus (µm); shape (len(z), len(r))."""
+    z from focus (µm); shape (len(z), len(r)). ns, depth: a sample medium of index ns, with the point `depth` µm
+    below the coverslip: the phase of Gibson and Lanni, depth × (ns cos θs - n cos θ), is added (rays beyond the
+    critical angle die out in the sample); z is then the movement of the stage, deeper for z > 0."""
     alpha = np.arcsin(min(NA / n, 0.999))
     k = 2 * np.pi * n / wavelength
     # Gauss-Legendre nodes over the aperture angle: about 10 per oscillation of the integrand
@@ -167,12 +207,15 @@ def _radial_psf(r: np.ndarray, z: np.ndarray, NA: float, n: float, wavelength: f
     th = 0.5 * alpha * (t + 1)
     w = 0.5 * alpha * w
     c, s = np.cos(th), np.sin(th)
-    a = np.sqrt(c) * s * w  # apodization (aplanatic) × the area element
+    a = (np.sqrt(c) * s * w).astype(complex)  # apodization (aplanatic) × the area element
+    if ns and depth:
+        cs = np.sqrt((ns ** 2 - (n * s) ** 2).astype(complex))  # ns cos θs; imaginary beyond the critical angle
+        a = a * np.exp(1j * (2 * np.pi / wavelength) * depth * (cs - n * c))
     kr = k * r[:, None] * s[None]  # (r, θ)
     j0, j1, j2 = special.j0(kr), special.j1(kr), special.jv(2, kr)
     out = np.empty((len(z), len(r)))
     for i, zz in enumerate(z):
-        ph = np.exp(1j * k * zz * c)  # (θ)
+        ph = np.exp(-1j * k * zz * c)  # (θ); the sign: z > 0 is deeper, as for the aberration
         i0 = (j0 * (a * (1 + c) * ph)).sum(1)
         i1 = (j1 * (a * s * ph)).sum(1)
         i2 = (j2 * (a * (1 - c) * ph)).sum(1)
@@ -180,13 +223,28 @@ def _radial_psf(r: np.ndarray, z: np.ndarray, NA: float, n: float, wavelength: f
     return out
 
 
-def _planes(h: int, step: float, z: np.ndarray, NA, n, wavelength) -> np.ndarray:
+def _planes(h: int, step: float, z: np.ndarray, NA, n, wavelength, ns: float = 0.0, depth: float = 0.0) -> np.ndarray:
     """The PSF on a square grid (len(z), 2h+1, 2h+1) with spacing `step`, by interpolating the radial profile."""
     yy, xx = np.mgrid[-h:h + 1, -h:h + 1] * step
     rr = np.hypot(yy, xx)
     rgrid = np.linspace(0, rr.max() + step, int(rr.max() / step * 4) + 8)
-    prof = _radial_psf(rgrid, z, NA, n, wavelength)
+    prof = _radial_psf(rgrid, z, NA, n, wavelength, ns, depth)
     return np.stack([np.interp(rr, rgrid, p) for p in prof])
+
+
+def focal_shift(optics: Optics, wavelength: float | None = None) -> float:
+    """Where along z (stage movement, µm) the PSF of a mismatched sample medium is brightest: the PSF is centered
+    there, so that the deconvolved stack is not shifted against the raw one. 0 without a mismatch."""
+    if not optics.mismatched or not optics.depth:
+        return 0.0
+    wl = wavelength or optics.emission
+    args = (optics.NA, optics.immersion_index, wl, optics.sample_index, optics.depth)
+    span = 0.5 * optics.depth * abs(optics.immersion_index / optics.sample_index - 1) + 2.0
+    zs = np.linspace(-span, span, 161)
+    on_axis = _radial_psf(np.zeros(1), zs, *args)[:, 0]
+    best = zs[int(np.argmax(on_axis))]
+    fine = np.linspace(best - zs[1] + zs[0], best + zs[1] - zs[0], 41)
+    return float(fine[int(np.argmax(_radial_psf(np.zeros(1), fine, *args)[:, 0]))])
 
 
 @lru_cache(maxsize=16)
@@ -201,9 +259,11 @@ def psf(optics: Optics, pixel_size: float, z_spacing: float, slices: int) -> np.
     fine = pixel_size / sub
     hf = sub * h + (sub - 1) // 2  # the fine grid covers the 2h+1 pixels exactly
     NA, n = optics.NA, optics.immersion_index
+    mm = (optics.sample_index, optics.depth) if optics.mismatched else (0.0, 0.0)
+    z = z + focal_shift(optics)  # centered on the brightest plane (0 without a mismatch)
     if optics.modality == "confocal":
         ex = optics.excitation or optics.emission - 0.03
-        em = _planes(hf, fine, z, NA, n, optics.emission)
+        em = _planes(hf, fine, z, NA, n, optics.emission, *mm)
         # the pinhole, back-projected to the sample: a disk with a radius of `pinhole` Airy units
         radius = optics.pinhole * 0.61 * optics.emission / NA
         q = int(np.ceil(radius / fine))
@@ -211,9 +271,9 @@ def psf(optics: Optics, pixel_size: float, z_spacing: float, slices: int) -> np.
         disk = (np.hypot(dy, dx) <= radius).astype(np.float64)
         from scipy.signal import fftconvolve
         seen = np.stack([fftconvolve(p, disk, mode="same") for p in em]) if q > 0 else em
-        p_fine = _planes(hf, fine, z, NA, n, ex) * seen
+        p_fine = _planes(hf, fine, z, NA, n, ex, *mm) * seen
     else:
-        p_fine = _planes(hf, fine, z, NA, n, optics.emission)
+        p_fine = _planes(hf, fine, z, NA, n, optics.emission, *mm)
     m = 2 * h + 1
     p = p_fine.reshape(nz, m, sub, m, sub).sum(axis=(2, 4))
     return (p / p.sum()).astype(np.float32)

@@ -558,3 +558,78 @@ def test_part_after_an_analysis_is_cut_from_the_kept_deconvolution(tmp_path, mon
     assert r.decon.keys() == whole.decon.keys()
     s.foci_general.iterations = 7  # other settings: not kept
     assert pipeline.kept_deconvolutions(data, info, s) is None
+
+
+def test_sample_medium():
+    """A sample medium with another refractive index than the immersion makes the PSF longer, lopsided and focused
+    deeper (oil into water); the same index changes nothing, also not the keys of deconvolutions kept before."""
+    oil = dv.Optics("widefield", 1.4, 1.518, 0.6)
+    same = dataclasses.replace(oil, sample_index=1.518, depth=5.0)
+    assert not same.mismatched and dv.optics_key(same) == dv.optics_key(oil) and "sample_index" not in dv.optics_key(oil)
+    assert np.array_equal(dv.psf(same, 0.1, 0.3, 15), dv.psf(oil, 0.1, 0.3, 15))
+    water = dataclasses.replace(oil, sample_index=1.333, depth=5.0)
+    assert water.mismatched and "sample medium n 1.333 at 5.0 µm deep" in water.describe()
+    assert 0.5 < dv.focal_shift(water) < 2.5 and dv.focal_shift(oil) == 0
+    p, q = dv.psf(oil, 0.1, 0.3, 15), dv.psf(water, 0.1, 0.3, 15)
+    c = p.shape[0] // 2
+    assert np.argmax(q.max(axis=(1, 2))) == c  # centered on its brightest plane
+    assert q[c].max() < 0.8 * p[c].max()  # spread out
+    deeper, higher = q[c + 1:].max(axis=(1, 2)), q[:c].max(axis=(1, 2))[::-1]
+    assert np.abs(deeper - higher).max() > 0.2 * deeper.max()  # lopsided: rings on the deep side, a smooth tail above
+    # the settings: the medium, and the depth of the middle of the stack above the coverslip
+    from types import SimpleNamespace
+
+    from foci_analyzer import analysis as an
+    from foci_analyzer import config
+    g = config.FociGeneralSettings(deconvolve=True, microscope="widefield", medium="ProLong Glass (1.52)")
+    info = SimpleNamespace(slices=11, z_spacing=1.0, optics={}, colors=None)
+    fc = SimpleNamespace(channel=1, emission=600.0)
+    optics, _ = dv.resolve(info, an.Calibration(0.1, 1.0, "µm"), g, fc)
+    assert optics.sample_index == 1.52 and optics.depth == 5.0
+    g.medium, g.medium_index, g.coverslip_distance = "other", 1.40, 20.0
+    optics, _ = dv.resolve(info, an.Calibration(0.1, 1.0, "µm"), g, fc)
+    assert optics.sample_index == 1.40 and optics.depth == 25.0
+
+
+def test_deconvolution_table_and_psf(tmp_path):
+    """An analysis says per image and channel how it was deconvolved (deconvolution.tsv), and with Save images
+    writes the PSFs as one TIFF with a channel each; images with the same PSFs share it."""
+    import threading
+
+    import pandas as pd
+    import tifffile
+
+    from foci_analyzer import batch, config
+    from foci_analyzer.experiment import ImageEntry
+    img, _ = _camera_stack()
+    data = np.stack([img, img]).transpose(1, 0, 2, 3).astype(np.uint16)  # Z, C, Y, X
+    for name in ("a", "b"):
+        tifffile.imwrite(tmp_path / f"{name}.tif", data, imagej=True, resolution=(10, 10),
+                         metadata={"axes": "ZCYX", "spacing": 0.3, "unit": "micron"})
+    s = config.Settings()
+    s.image.nuclei_channel = 0
+    s.foci = [config.FociChannelSettings(channel=2), config.FociChannelSettings(channel=1)]
+    s.foci_general.deconvolve, s.foci_general.microscope, s.foci_general.iterations = True, "widefield", 3
+    s.foci_general.medium = "Vectashield (1.45)"
+    out = tmp_path / "out"
+    per_image, cells = {}, []
+    for name in ("a", "b"):
+        e = ImageEntry(str(tmp_path / f"{name}.tif"), name, "c", str(tmp_path), id=str(tmp_path / f"{name}.tif"))
+        c, _, meta = batch.analyze_image(e, s, threading.Lock(), str(out), False, True)
+        per_image[e.id], cells = meta, [*cells, c]
+    row, row1 = per_image[e.id]["deconvolution"]
+    assert row["channel"] == 2 and row["sample_index"] == 1.45 and row["psf_depth_um"] == 1.65 and row["iterations"] == 3
+    assert row["z_spacing_from"] == "file" and "emission 520 nm assumed" in row["estimated"]
+    assert per_image[e.id]["z_spacing"] == 0.3
+    psfs = list((out / "images").glob("PSF *.tif"))
+    assert [p.name for p in psfs] == [row["psf_file"]] == [row1["psf_file"]] and psfs[0].name.startswith("PSF ch1-2 ")
+    with tifffile.TiffFile(psfs[0]) as f:
+        k, md = f.asarray(), f.imagej_metadata
+        assert k.shape[:2] == (2 * 12 - 1, 2) and abs(k[:, 1].sum() - 1) < 1e-3 and md["spacing"] == 0.3
+        assert "sample_index = 1.45" in md["Info"] and "PSF channel 2: channel 2 of the image" in md["Info"]
+        assert md["Labels"][:2] == ["ch1 520 nm", "ch2 520 nm"]
+    r = batch.Results()
+    r.cells, r.meta = pd.concat(cells), {"images": per_image}
+    r.save(out, s)
+    table = pd.read_csv(out / "deconvolution.tsv", sep="\t")
+    assert list(table["image"]) == ["a", "a", "b", "b"] and list(table.columns[:4]) == ["condition", "image", "folder", "channel"]
