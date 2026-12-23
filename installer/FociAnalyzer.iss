@@ -57,7 +57,7 @@ Source: "build\uv.exe"; DestDir: "{app}\bin"; Flags: ignoreversion
 
 [Icons]
 Name: "{userprograms}\Foci Analyzer"; Filename: "{app}\Foci Analyzer.exe"; WorkingDir: "{app}"; IconFilename: "{app}\program\installer\FociAnalyzer.ico"; Comment: "Foci in nuclei and cells"; AppUserModelID: "NKI.FociAnalyzer"
-Name: "{userdesktop}\Foci Analyzer"; Filename: "{app}\Foci Analyzer.exe"; WorkingDir: "{app}"; IconFilename: "{app}\program\installer\FociAnalyzer.ico"; Tasks: desktopicon; AppUserModelID: "NKI.FociAnalyzer"
+Name: "{userdesktop}\Foci Analyzer"; Filename: "{app}\Foci Analyzer.exe"; WorkingDir: "{app}"; IconFilename: "{app}\program\installer\FociAnalyzer.ico"; Check: DesktopShortcut; AppUserModelID: "NKI.FociAnalyzer"
 
 [UninstallDelete]
 ; the environments, Python, the download cache and the log were made by install.py, not copied by the setup
@@ -544,6 +544,16 @@ begin
   end;
 end;
 
+{ a new installation: as ticked; an update: only when the shortcut is there (it gets the new icon; one the user
+  deleted is not made again) }
+function DesktopShortcut: Boolean;
+begin
+  if PrevDir = '' then
+    Result := WizardIsTaskSelected('desktopicon')
+  else
+    Result := FileExists(ExpandConstant('{userdesktop}\Foci Analyzer.lnk'));
+end;
+
 function ShouldSkipPage(PageID: Integer): Boolean;
 var
   i: Integer;
@@ -551,6 +561,8 @@ begin
   Result := False;
   if (PageID = wpSelectDir) and (PrevDir <> '') then
     Result := True;  { an update goes into the folder that is there }
+  if (PageID = wpSelectTasks) and (PrevDir <> '') then
+    Result := True;  { an update does not ask about the desktop shortcut again (DesktopShortcut) }
   if PageID = OwnPage.ID then
   begin
     Result := True;

@@ -48,6 +48,7 @@ below), and for deconvolution with a *Sample medium* other than the immersion.
   Preferences is still found. Results do not change.
 - **Setup**: all networks are ticked, Cellpose 4 too. Untick one to use a network already installed in an environment
   of your own (the next page), also one the setup found on this computer.
+  An update no longer asks about the desktop shortcut: it keeps the one there is, and makes none when there is none.
 
 ## 2.0.0b28 (2026-12-17)
 
