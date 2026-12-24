@@ -74,7 +74,10 @@ sh install.sh
 The script fetches [uv](https://docs.astral.sh/uv/) (a small tool that installs Python and packages),
 asks which networks to install, and adds Foci Analyzer to Applications (macOS) or the applications menu
 (Linux). No Apple developer account is involved: files fetched in the terminal are not blocked by macOS.
-On a Mac with an Intel processor, CZI files cannot be read.
+
+On a Mac with an Intel processor, CZI files cannot be read, and Cellpose (3 and 4), InstanSeg, Spotiflow and
+Trackastra cannot be installed: recent versions of PyTorch no longer support these Macs. Leave them out when
+the script asks which networks to install; otherwise the installation stops.
 
 ## Adding networks later
 

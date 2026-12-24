@@ -55,6 +55,9 @@ you enter one.
 - Fixed: a double click on a row of the table opens the cell in the viewer again.
 - Fixed for new installations and upgrades of the networks: PyTorch 2.16 is not installed (InstanSeg does not work with
   it), and on a Mac Cellpose 4 found no nuclei on the graphics chip; it now computes there in 32 bits.
+- **Macs with an Intel processor**: Cellpose (3 and 4), InstanSeg, Spotiflow and Trackastra cannot be installed, because
+  recent versions of PyTorch no longer support these Macs. Leave them out when the setup asks which networks to install;
+  otherwise the installation stops.
 
 ## 2.0.0b28 (2026-12-17)
 
